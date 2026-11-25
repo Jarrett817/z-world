@@ -2602,15 +2602,15 @@ func _build_life_props() -> void:
 	var blanket_cols := [Color(0.30, 0.21, 0.18), Color(0.21, 0.27, 0.25), Color(0.33, 0.28, 0.20)]
 	var sleepers := [
 		[Vector3(-1.02, -0.02, 1.82), 0],
-		[Vector3(1.02, -0.02, 1.82), 1],
+		[Vector3(1.02, 0.88, 1.82), 1],
 		[Vector3(0.90, 0.78, -0.28), 2],
 	]
 	for sl in sleepers:
 		var sp: Vector3 = sl[0]
 		var bc: Color = blanket_cols[sl[1]]
 		# 毯下身体：纵向长条隆起 + 膝部起伏
-		box.call(Vector3(0.50, 0.11, 0.92), sp + Vector3(0, 0.05, -0.16), bc, 1.0)
-		box.call(Vector3(0.42, 0.08, 0.26), sp + Vector3(0.02, 0.11, -0.34), bc.lightened(0.05), 1.0)
+		box.call(Vector3(0.50, 0.14, 0.92), sp + Vector3(0, 0.10, -0.16), bc, 1.0)
+		box.call(Vector3(0.42, 0.10, 0.26), sp + Vector3(0.02, 0.16, -0.34), bc.lightened(0.05), 1.0)
 		# 枕边露出的头 + 头发
 		var head := MeshInstance3D.new()
 		var sph := SphereMesh.new()
@@ -2621,7 +2621,7 @@ func _build_life_props() -> void:
 		hm2.albedo_color = sleeper_skin
 		hm2.roughness = 0.85
 		head.material_override = hm2
-		head.position = sp + Vector3(0, 0.12, 0.38)
+		head.position = sp + Vector3(0, 0.17, 0.38)
 		interior.add_child(head)
 		var hair := MeshInstance3D.new()
 		var hs := SphereMesh.new()
@@ -2632,7 +2632,7 @@ func _build_life_props() -> void:
 		hm3.albedo_color = sleeper_hair
 		hm3.roughness = 0.95
 		hair.material_override = hm3
-		hair.position = sp + Vector3(0, 0.16, 0.42)
+		hair.position = sp + Vector3(0, 0.21, 0.42)
 		interior.add_child(hair)
 	# 车窗布帘：后侧窗垂挂暖色织物，压住大片灰白钢墙
 	var curtain_col := Color(0.46, 0.29, 0.24)
