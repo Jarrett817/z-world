@@ -2596,6 +2596,44 @@ func _build_life_props() -> void:
 			for i in 2:
 				box.call(Vector3(0.30, 0.11, 0.24), Vector3(bunk_x + (float(i) - 0.5) * 0.34, layer_y, 2.22), pillow_cols[(i + (0 if bunk_x < 0.0 else 1)) % 3], 1.0)
 			box.call(Vector3(0.62, 0.07, 0.34), Vector3(bunk_x, layer_y + 0.01, 1.42), pillow_cols[(1 if bunk_x < 0.0 else 2)], 1.0)
+	# 铺位上有人：毯子盖身的睡眠轮廓（头朝车尾枕位），避免床铺空置
+	var sleeper_skin := Color(0.79, 0.63, 0.51)
+	var sleeper_hair := Color(0.20, 0.15, 0.12)
+	var blanket_cols := [Color(0.30, 0.21, 0.18), Color(0.21, 0.27, 0.25), Color(0.33, 0.28, 0.20)]
+	var sleepers := [
+		[Vector3(-1.02, -0.02, 1.82), 0],
+		[Vector3(1.02, -0.02, 1.82), 1],
+		[Vector3(0.90, 0.78, -0.28), 2],
+	]
+	for sl in sleepers:
+		var sp: Vector3 = sl[0]
+		var bc: Color = blanket_cols[sl[1]]
+		# 毯下身体：纵向长条隆起 + 膝部起伏
+		box.call(Vector3(0.50, 0.11, 0.92), sp + Vector3(0, 0.05, -0.16), bc, 1.0)
+		box.call(Vector3(0.42, 0.08, 0.26), sp + Vector3(0.02, 0.11, -0.34), bc.lightened(0.05), 1.0)
+		# 枕边露出的头 + 头发
+		var head := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.115
+		sph.height = 0.23
+		head.mesh = sph
+		var hm2 := StandardMaterial3D.new()
+		hm2.albedo_color = sleeper_skin
+		hm2.roughness = 0.85
+		head.material_override = hm2
+		head.position = sp + Vector3(0, 0.12, 0.38)
+		interior.add_child(head)
+		var hair := MeshInstance3D.new()
+		var hs := SphereMesh.new()
+		hs.radius = 0.12
+		hs.height = 0.13
+		hair.mesh = hs
+		var hm3 := StandardMaterial3D.new()
+		hm3.albedo_color = sleeper_hair
+		hm3.roughness = 0.95
+		hair.material_override = hm3
+		hair.position = sp + Vector3(0, 0.16, 0.42)
+		interior.add_child(hair)
 	# 车窗布帘：后侧窗垂挂暖色织物，压住大片灰白钢墙
 	var curtain_col := Color(0.46, 0.29, 0.24)
 	for side in [-1.0, 1.0]:
@@ -2810,6 +2848,102 @@ func _build_life_props() -> void:
 	_add_interior_collision(Vector3(0.37, 0.62, 0.06), Vector3(1.07, -0.09, 1.75 - 0.02))
 	_add_interior_collision(Vector3(0.06, 0.02, 0.40), Vector3(0.90, 0.17, (0.90 + 1.30) * 0.5))
 	_add_interior_collision(Vector3(0.06, 0.02, 0.40), Vector3(0.90, 0.17, (1.35 + 1.75) * 0.5))
+	# 驾驶区：真皮方向盘 + 全车真皮座椅（替换导入的细铁环与蓝色方块椅）
+	var leather := Color(0.12, 0.11, 0.11)
+	var chrome := Color(0.30, 0.30, 0.32)
+	var steer_ref := interior.find_child("steer", true, false) as Node3D
+	var wheel_c := Vector3(0.0, -0.115, -2.34)
+	if steer_ref != null:
+		wheel_c = steer_ref.position
+		steer_ref.visible = false
+	var wheel_root := Node3D.new()
+	wheel_root.position = wheel_c
+	wheel_root.rotation.x = PI * 0.5
+	interior.add_child(wheel_root)
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.09, 0.08, 0.08)
+	rim_mat.roughness = 0.58
+	var rim := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.155
+	tm.outer_radius = 0.20
+	tm.rings = 28
+	tm.ring_segments = 12
+	rim.mesh = tm
+	rim.material_override = rim_mat
+	wheel_root.add_child(rim)
+	var hub_mat := StandardMaterial3D.new()
+	hub_mat.albedo_color = chrome
+	hub_mat.metallic = 0.65
+	hub_mat.roughness = 0.30
+	var hub := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.055
+	hm.bottom_radius = 0.062
+	hm.height = 0.05
+	hub.mesh = hm
+	hub.material_override = hub_mat
+	wheel_root.add_child(hub)
+	for ang in [0.0, PI, PI * 1.5]:
+		var dir := Vector3(cos(ang), sin(ang), 0.0)
+		var spoke := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = 0.016
+		sm.bottom_radius = 0.016
+		sm.height = 0.145
+		spoke.mesh = sm
+		spoke.material_override = hub_mat
+		spoke.position = dir * 0.095
+		spoke.basis = Basis(Quaternion(Vector3.UP, dir))
+		wheel_root.add_child(spoke)
+	# 真皮座椅：隐藏导入座椅，按原 x/z 位置生成座垫 + 后仰靠背 + 头枕 + 侧翼
+	# 导入座椅网格名被自动化，按包围盒中心落在驾驶区识别并隐藏，再用程序化真皮座椅替换
+	for mi in interior.find_children("*", "MeshInstance3D", true, false):
+		var mmi := mi as MeshInstance3D
+		var rel2 := Transform3D.IDENTITY
+		var pn2: Node3D = mmi
+		while pn2 != null and pn2 != interior:
+			rel2 = pn2.transform * rel2
+			pn2 = pn2.get_parent()
+		var wab: AABB = rel2 * mmi.get_aabb()
+		var cc := wab.get_center()
+		var ss := wab.size
+		if ss.x < 1.6 and ss.y < 1.6 and ss.z < 1.6 and cc.y > -0.7 and cc.y < 0.45 and absf(cc.x) > 0.25 and absf(cc.x) < 1.15 and cc.z > -3.7 and cc.z < -2.5:
+			mmi.visible = false
+	# 主驾/副驾真皮座椅：按站位坐标补靠背、头枕、侧翼（导入座椅本体经上面改色）
+	var seat_part := func(root: Node3D, size: Vector3, pos: Vector3, color: Color, rot_x := 0.0, metallic := 0.0) -> void:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = size
+		mi.mesh = bm
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.66 if metallic < 0.1 else 0.32
+		m.metallic = metallic
+		mi.material_override = m
+		mi.position = pos
+		mi.rotation.x = rot_x
+		root.add_child(mi)
+	# 主驾 z=-2.85（drive 动画定版位）、副驾 z=-3.05（sit 髋部在 root 后 0.33）
+	for spx in [Vector2(-0.55, -2.85), Vector2(0.55, -3.38)]:
+		var sr := Node3D.new()
+		sr.position = Vector3(spx.x, -0.42, spx.y)
+		interior.add_child(sr)
+		# 金属底座
+		seat_part.call(sr, Vector3(0.40, 0.18, 0.40), Vector3(0, -0.03, 0.02), Color(0.18, 0.18, 0.19), 0.0, 0.5)
+		# 座垫
+		seat_part.call(sr, Vector3(0.54, 0.14, 0.54), Vector3(0, 0.09, 0.02), leather)
+		# 靠背（后仰 12°）
+		seat_part.call(sr, Vector3(0.54, 0.62, 0.12), Vector3(0, 0.40, 0.22), leather, -0.21)
+		# 头枕
+		seat_part.call(sr, Vector3(0.28, 0.16, 0.11), Vector3(0, 0.74, 0.27), leather, -0.21)
+		# 座垫侧翼 + 靠背侧翼
+		for sx in [-0.27, 0.27]:
+			seat_part.call(sr, Vector3(0.06, 0.16, 0.52), Vector3(sx, 0.11, 0.02), leather)
+			seat_part.call(sr, Vector3(0.06, 0.58, 0.11), Vector3(sx, 0.40, 0.23), leather, -0.21)
+		# 头枕立柱
+		for sx in [-0.11, 0.11]:
+			seat_part.call(sr, Vector3(0.022, 0.10, 0.022), Vector3(sx, 0.65, 0.25), chrome, 0.0, 0.6)
 
 ## 车内宠物角：尾墙中央软垫 + 按 pet_species 摆放的静态猫狗兔（内饰本地坐标，地板顶 y=-0.4）
 func _refresh_pet_corner() -> void:
@@ -3168,15 +3302,14 @@ func _start_banter() -> void:
 
 ## 舱内生活位队员自行走动：非战斗时隔段时间起身走到过道另一处，站几秒再走回岗位（漫游中不参与开火）
 var _wander_points := [
-	Vector3(-0.20, -0.4, -1.40) * INTERIOR_SCALE,
-	Vector3(-0.20, -0.4, -0.70) * INTERIOR_SCALE,
-	Vector3(-0.20, -0.4, 0.00) * INTERIOR_SCALE,
-	Vector3(-0.20, -0.4, 0.70) * INTERIOR_SCALE,
+	Vector3(-0.20, -0.4, -0.30) * INTERIOR_SCALE,
+	Vector3(-0.20, -0.4, 0.35) * INTERIOR_SCALE,
+	Vector3(-0.20, -0.4, 0.95) * INTERIOR_SCALE,
 ]
 
 ## 岗位微动作：非战斗时随机让生活位队员用现成动画张望/伸懒腰/低声交谈，避免全员静止
 func _update_idle_motions(delta: float) -> void:
-	if combat_active or rv_walk_active or game_over or story_active:
+	if combat_active or game_over or story_active:
 		return
 	_idle_motion_t -= delta
 	if _idle_motion_t > 0.0:
@@ -3210,7 +3343,7 @@ func _update_idle_motions(delta: float) -> void:
 	, CONNECT_ONE_SHOT)
 
 func _update_crew_wander(delta: float) -> void:
-	if combat_active or rv_walk_active or game_over or story_active or crew_members.size() <= ARMED_STATIONS:
+	if combat_active or game_over or story_active or crew_members.size() <= ARMED_STATIONS:
 		return
 	_wander_t -= delta
 	if _wander_t > 0.0:

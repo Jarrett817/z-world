@@ -16,7 +16,7 @@ const GUN_POS_PRONE := Vector3(-0.3043, 0.1447, 0.4909)   # 免费卧姿第 0 �
 const FPS_EYE := 1.62        # 站立眼高
 const FPS_EYE_CROUCH := 1.05 # 下蹲眼高
 const FPS_EYE_PRONE := 0.56  # 与站立视角一致：相机高于 M4 枪线约 0.16m
-const FPS_ARM_STRETCH := 1.28  # 第一人称把武器推远后，手臂沿骨轴轻微拉长补足握持距离（视角模型惯例）
+const FPS_ARM_STRETCH := 1.10  # 第一人称轻微补臂展；过大非均匀缩放会让前臂/手变形
 
 enum Mode { ON_FOOT, SUNROOF, RV_WALK }
 
@@ -63,6 +63,7 @@ var _recoil := 0.0
 var fps := false             # 第一人称视角（V / HUD 视角按钮）
 var _skel: Skeleton3D        # hero 骨架（FPS 时缩 Head 骨隐头）
 var _head_bone := -1
+var _hood_bones: Array[int] = []   # 兜帽骨骼：第一人称一并缩零，否则大兜帽会罩住镜头
 var touch_move := Vector2.ZERO   # HUD 虚拟摇杆输入（-1..1），与键盘并存
 var _airborne := false           # 跳跃滞空中（落地才恢复贴地）
 var _crouching := false
@@ -150,6 +151,9 @@ func _ready() -> void:
 	if not skels.is_empty():
 		_skel = skels[0]
 		_head_bone = _skel.find_bone("J_Bip_C_Head")
+		for bi in _skel.get_bone_count():
+			if String(_skel.get_bone_name(bi)).contains("Hood"):
+				_hood_bones.append(bi)
 		_skel.pose_updated.connect(_on_pose_updated)
 		# 复用同一人物骨架的 drive 指骨屈曲；记录 aim 手骨基准供 FPS 双手贴枪
 		var drive_pose: Dictionary = {}
@@ -190,6 +194,7 @@ func _ready() -> void:
 	_equip_current()
 	cam = Camera3D.new()
 	cam.fov = 68.0
+	cam.near = 0.16   # 第一人称裁掉贴脸的兜帽/衣领内壁，枪与手在 0.3m 外不受影响
 	cam.current = false
 	add_child(cam)
 	# 下车第三人称使用原生伸缩臂；相机仍由玩家脚本控制，车内/车顶专用机位不受影响
@@ -341,6 +346,8 @@ func _on_pose_updated() -> void:
 	if not _first_person():
 		return
 	_skel.set_bone_pose_scale(_head_bone, Vector3.ZERO)
+	for hb in _hood_bones:
+		_skel.set_bone_pose_scale(hb, Vector3.ZERO)
 	for bone in _fps_finger_pose:
 		_skel.set_bone_pose_rotation(bone, _fps_finger_pose[bone])
 
@@ -594,7 +601,8 @@ func _apply_gun(delta: float) -> void:
 		run_env = clampf((_move_speed - WALK_SPEED * 1.05) / maxf(0.01, RUN_SPEED - WALK_SPEED * 1.05), 0.0, 1.0) * (1.0 - _ads_t)
 	var dip := reload_env * float(_anim_cfg.get("reload_dip", 0.16)) + switch_env * 0.22 + run_env * float(_anim_cfg.get("run_drop", 0.10))
 	gun.rotation.x = -view_pitch - _recoil * 0.22 + _look_sway.y + run_env * 0.25
-	gun.rotation.y = _look_sway.x
+	# 第一人称枪在视线右侧，向内收敛少量，让枪口对齐准星而不是平行外偏
+	gun.rotation.y = _look_sway.x + (0.19 if _first_person() and mode != Mode.SUNROOF else 0.0)
 	gun.rotation.z = _bob_roll + _look_sway.x * 0.3 + _breath_roll + reload_env * float(_anim_cfg.get("reload_roll", 0.55)) + run_env * float(_anim_cfg.get("run_tilt", 0.30))
 	gun.position.x = base_pos.x + _bob_x + _look_sway.x * 0.35
 	gun.position.z = base_pos.z - _recoil * 0.03
