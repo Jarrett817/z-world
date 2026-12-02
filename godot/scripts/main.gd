@@ -1879,19 +1879,29 @@ func _build_interior() -> void:
 		interior.add_child(strip)
 		var fill := OmniLight3D.new()
 		fill.light_color = Color(1.0, 0.86, 0.68)
-		fill.light_energy = 0.10
-		fill.omni_range = 3.0
+		fill.light_energy = 0.42
+		fill.omni_range = 4.6
 		fill.position = Vector3(side * 0.92, 1.70, 0.20)
 		interior.add_child(fill)
-	# 双排座椅前移 1.47m；椅背放在坐垫后缘，避免髋部和腰背陷入椅背
+	# 车厢中部顶光：右侧座椅与床架背光面在纯天光下会发黑发蓝，补一盏暖色柔和光
+	var mid_fill := OmniLight3D.new()
+	mid_fill.light_color = Color(1.0, 0.88, 0.72)
+	mid_fill.light_energy = 0.34
+	mid_fill.omni_range = 4.2
+	mid_fill.position = Vector3(0.0, 1.55, 0.9)
+	interior.add_child(mid_fill)
+	# 右侧座椅/床架面向过道的一侧背对车窗，单靠顶光仍偏冷，补一盏贴右墙的暖光
+	var right_fill := OmniLight3D.new()
+	right_fill.light_color = Color(1.0, 0.85, 0.66)
+	right_fill.light_energy = 0.30
+	right_fill.omni_range = 3.2
+	right_fill.position = Vector3(0.75, 1.15, 1.3)
+	interior.add_child(right_fill)
+	# 导入的蓝色连排座椅/头枕：已被程序化长椅与真皮座椅替换，直接按名隐藏，避免与长椅叠成深蓝大块
 	for sn in ["seat_c0", "seat_c1", "seat_b0", "seat_b1", "headrest0", "headrest1"]:
 		var seat_mesh: Node3D = interior.find_child(sn, true, false)
 		if seat_mesh != null:
-			seat_mesh.position.z -= 1.47
-	for sn in ["seat_b0", "seat_b1", "headrest0", "headrest1"]:
-		var seat_back: Node3D = interior.find_child(sn, true, false)
-		if seat_back != null:
-			seat_back.position.z += 0.08
+			seat_mesh.visible = false
 	# steer_col 导入后拆成静态碰撞体与 steer 网格；与方向盘同步移到 drive 动画的腕部高度
 	var steer_col: Node3D = interior.find_child("steer", true, false)
 	if steer_col != null:
@@ -2363,6 +2373,26 @@ func _build_roof_props() -> void:
 		pad.position = Vector3(side * 0.82, RV_RAISED_ROOF_Y, 0.55)
 		roof_rig.add_child(pad)
 
+## 床架去蓝：导入 BunkBed1 是整块深蓝贴图材质，直接按 surface 强制覆盖木色/金属色（材质带贴图，颜色判定不可靠）
+func _retint_bunk(root: Node3D) -> void:
+	var wood := Color(0.42, 0.33, 0.24)
+	var metal := Color(0.32, 0.32, 0.33)
+	var idx := 0
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var mesh := mi.mesh
+		if mesh == null:
+			continue
+		for si in range(mesh.get_surface_count()):
+			var dup := StandardMaterial3D.new()
+			var is_metal := idx % 3 == 0
+			dup.albedo_color = metal if is_metal else wood
+			dup.metallic = 0.2 if is_metal else 0.0
+			dup.roughness = 0.5 if is_metal else 0.8
+			# 导入网格常带 material_override，surface override 会被压住，这里直接整体覆盖
+			mi.material_override = dup
+			idx += 1
+
 ## 生活道具：床铺/吊柜/地毯/水壶/罐头/盆栽/吊灯罩/照片墙/储物箱（纯装饰，随内饰显隐；坐标为 rv 本地，地板顶 y=-0.4）
 func _build_life_props() -> void:
 	# 现成家具：按目标尺寸自动缩放，底部贴地、中心对齐 pos，rot_y 绕 Y 旋转
@@ -2399,6 +2429,7 @@ func _build_life_props() -> void:
 		inst.scale = s
 		inst.rotation.y = rot_y
 		inst.position = pos - Basis(Vector3.UP, rot_y) * offset
+		inst.set_meta("keep", true)
 		return inst
 	# 程序化做旧纹理：木件/织物用三平面噪声打散纯色，避免死板方块感
 	var grain := FastNoiseLite.new()
@@ -2429,6 +2460,7 @@ func _build_life_props() -> void:
 			m.uv1_scale = Vector3(2.2, 2.2, 2.2)
 		mi.material_override = m
 		mi.position = pos
+		mi.set_meta("keep", true)
 		interior.add_child(mi)
 	var cyl := func(top_r: float, bot_r: float, h: float, pos: Vector3, color: Color, rough := 0.9) -> MeshInstance3D:
 		var mi := MeshInstance3D.new()
@@ -2452,7 +2484,7 @@ func _build_life_props() -> void:
 	box.call(Vector3(0.48, 0.05, 2.20), Vector3(-1.06, 0.47, -0.20), Color(0.65, 0.62, 0.54), 0.65)
 	_add_interior_collision(Vector3(0.48, 0.895, 2.20), Vector3(-1.06, 0.0475, -0.20))
 	# 左墙上下铺：现成 BunkBed1 替换程序化床体，保留爬梯与布帘
-	furn.call("bunk_bed", Vector3(0.0, 1.42, 1.62), Vector3(-1.02, -0.40, 1.92), 0.0)
+	_retint_bunk(furn.call("bunk_bed", Vector3(0.0, 1.42, 1.62), Vector3(-1.02, -0.40, 1.92), 0.0))
 	# 床尾爬梯：双竖杆 + 四级横档（立于半墙前的过道侧）
 	box.call(Vector3(0.04, 0.90, 0.04), Vector3(-0.60, 0.23, 0.96), wood.darkened(0.12))
 	box.call(Vector3(0.04, 0.90, 0.04), Vector3(-0.76, 0.23, 0.96), wood.darkened(0.12))
@@ -2603,7 +2635,6 @@ func _build_life_props() -> void:
 	var sleepers := [
 		[Vector3(-1.02, -0.02, 1.82), 0],
 		[Vector3(1.02, 0.88, 1.82), 1],
-		[Vector3(0.90, 0.78, -0.28), 2],
 	]
 	for sl in sleepers:
 		var sp: Vector3 = sl[0]
@@ -2651,75 +2682,73 @@ func _build_life_props() -> void:
 		read_lamp.position = Vector3(lx, 1.05, 2.18)
 		interior.add_child(read_lamp)
 	# 右后角第二组上下铺：替代与射手重叠的沙发，床沿提供两个高位休整席
-	furn.call("bunk_bed", Vector3(0.0, 1.42, 1.62), Vector3(1.02, -0.40, 1.92), PI)
+	_retint_bunk(furn.call("bunk_bed", Vector3(0.0, 1.42, 1.62), Vector3(1.02, -0.40, 1.92), PI))
 	_add_interior_collision(Vector3(0.62, 1.20, 1.66), Vector3(1.02, 0.20, 1.92))
-	# 左墙 3 连长椅：固定安装在墙体，焊接金属腿 + 深棕皮革坐垫（稳定性）
-	var bench_wood := Color(0.34, 0.24, 0.18)
-	var bench_leg_col := Color(0.20, 0.19, 0.17)
-	var bench_skin := Color(0.22, 0.14, 0.10)
-	# 左墙 bench 覆盖 z=-0.95, -0.40, 0.55 三个休整位
-	var lb_z_lo := -0.95 - 0.20
-	var lb_z_hi :=  0.55 + 0.20
+	# 车窗下沿车体内饰是整块冷蓝，压低整个车厢色调；换暖米棕护墙板
+	for sn in ["sill0", "sill1"]:
+		var sill := interior.find_child(sn, true, false) as MeshInstance3D
+		if sill != null and sill.mesh != null:
+			var dup := StandardMaterial3D.new()
+			dup.albedo_color = Color(0.52, 0.45, 0.36)
+			dup.roughness = 0.85
+			sill.material_override = dup
+	# 连排长椅：固定安装、木框 + 暖棕皮革坐垫 + 分块靠背（提亮基色，避免阴影里糊成黑块）
+	var bench_wood := Color(0.42, 0.30, 0.21)
+	var bench_leg_col := Color(0.22, 0.21, 0.19)
+	var bench_skin := Color(0.50, 0.33, 0.22)
+	var bench_skin_dk := Color(0.44, 0.29, 0.19)
+	# 左墙 3 连（覆盖 z=-0.95、-0.40、0.55 三个休整位）
+	var lb_z_lo := -1.15
+	var lb_z_hi := 0.75
 	var lb_z_c := (lb_z_lo + lb_z_hi) * 0.5
-	var lb_seat_x := -0.60 + 0.22   # 座面中心，靠背贴左墙 x=-0.60
-	box.call(Vector3(0.44, 0.06, lb_z_hi - lb_z_lo), Vector3(lb_seat_x, 0.02, lb_z_c), bench_skin, 0.72)
-	box.call(Vector3(0.04, 0.56, lb_z_hi - lb_z_lo), Vector3(-0.60 - 0.02, 0.31, lb_z_c), bench_skin, 0.72)
+	var lb_len := lb_z_hi - lb_z_lo
+	var lb_seat_x := -0.38
+	box.call(Vector3(0.46, 0.13, lb_len), Vector3(lb_seat_x, 0.02, lb_z_c), bench_skin, 0.68)
+	box.call(Vector3(0.06, 0.44, lb_len), Vector3(-0.57, 0.30, lb_z_c), bench_skin_dk, 0.68)
+	box.call(Vector3(0.05, 0.05, lb_len), Vector3(-0.57, 0.54, lb_z_c), bench_wood, 0.8)
+	for i in 3:
+		box.call(Vector3(0.07, 0.34, 0.50), Vector3(-0.55, 0.30, lb_z_c - 0.6 + float(i) * 0.6), bench_skin.lightened(0.04 * float(i)), 0.72)
 	for leg_z in [lb_z_lo + 0.10, lb_z_c, lb_z_hi - 0.10]:
-		box.call(Vector3(0.05, 0.42, 0.05), Vector3(lb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
-		box.call(Vector3(0.05, 0.42, 0.05), Vector3(lb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
-	_add_interior_collision(Vector3(0.50, 0.50, lb_z_hi - lb_z_lo), Vector3(lb_seat_x, 0.06, lb_z_c))
-	# 右墙双排 3 连长椅：两排固定安装，间距 0.45，靠背朝过道
-	var rb_z_lo := -0.95 - 0.20
-	var rb_z_hi :=  0.15 + 0.20
+		box.call(Vector3(0.06, 0.42, 0.06), Vector3(lb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
+		box.call(Vector3(0.06, 0.42, 0.06), Vector3(lb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
+	_add_interior_collision(Vector3(0.52, 0.52, lb_len), Vector3(lb_seat_x, 0.06, lb_z_c))
+	# 右墙单排 3 连（原双排占掉半个车厢，改单排把过道还给行走）
+	var rb_z_lo := -1.15
+	var rb_z_hi := 0.35
 	var rb_z_c := (rb_z_lo + rb_z_hi) * 0.5
-	for rb_x in [0.45 + 0.18, 0.90 + 0.18]:
-		box.call(Vector3(0.44, 0.06, rb_z_hi - rb_z_lo), Vector3(rb_x, 0.02, rb_z_c), bench_skin, 0.72)
-		box.call(Vector3(0.04, 0.56, rb_z_hi - rb_z_lo), Vector3(rb_x + 0.22, 0.31, rb_z_c), bench_skin, 0.72)
-		for leg_z in [rb_z_lo + 0.10, rb_z_c, rb_z_hi - 0.10]:
-			box.call(Vector3(0.05, 0.42, 0.05), Vector3(rb_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
-			box.call(Vector3(0.05, 0.42, 0.05), Vector3(rb_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
-		_add_interior_collision(Vector3(0.50, 0.50, rb_z_hi - rb_z_lo), Vector3(rb_x, 0.06, rb_z_c))
-	# 前舱独立小座：驾驶位周边 5 个保持原状（离驾驶舱太近，长 bench 会卡过道）
+	var rb_len := rb_z_hi - rb_z_lo
+	var rb_seat_x := 0.92
+	box.call(Vector3(0.46, 0.13, rb_len), Vector3(rb_seat_x, 0.02, rb_z_c), bench_skin, 0.68)
+	box.call(Vector3(0.06, 0.44, rb_len), Vector3(1.26, 0.30, rb_z_c), bench_skin_dk, 0.68)
+	box.call(Vector3(0.05, 0.05, rb_len), Vector3(1.26, 0.54, rb_z_c), bench_wood, 0.8)
+	for i in 2:
+		box.call(Vector3(0.07, 0.34, 0.56), Vector3(1.23, 0.30, rb_z_c - 0.35 + float(i) * 0.7), bench_skin.lightened(0.04 * float(i)), 0.72)
+	for leg_z in [rb_z_lo + 0.10, rb_z_c, rb_z_hi - 0.10]:
+		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
+		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
+	_add_interior_collision(Vector3(0.52, 0.52, rb_len), Vector3(rb_seat_x, 0.06, rb_z_c))
+	# 顶部行李架：座椅上方的吊柜，把垂直空间用起来（左右各一条，帆布储物箱暗色分层）
+	for side in [-1.0, 1.0]:
+		var rack_x: float = side * 1.03
+		box.call(Vector3(0.34, 0.04, 2.0), Vector3(rack_x, 1.26, -0.10), bench_wood, 0.85)
+		box.call(Vector3(0.04, 0.20, 2.0), Vector3(side * 1.24, 1.36, -0.10), bench_wood.darkened(0.12), 0.85)
+		for i in 3:
+			box.call(Vector3(0.26, 0.18, 0.40), Vector3(rack_x, 1.38, -0.75 + float(i) * 0.62), Color(0.34, 0.31, 0.26).lightened(0.04 * float(i)), 0.95)
+	# 前舱小座：隐藏导入的深蓝办公椅，改程序化真皮座（面朝车头，靠背在 +Z 侧）
 	var front_seats := [
 		Vector2(-0.55, -1.50), Vector2(0.55, -1.50), Vector2(-0.55, -2.05),
 		Vector2(0.55, -2.05), Vector2(0.45, -2.60),
 	]
 	for seat in front_seats:
 		var chair_pos := Vector3(seat.x, -0.40, seat.y + 0.28 / INTERIOR_SCALE.z)
-		furn.call("chair", Vector3(0.0, 0.92, 0.36), chair_pos, PI)
-		_add_interior_collision(Vector3(0.43, 0.92, 0.36), chair_pos + Vector3(0.0, 0.46, 0.0))
-	# 右排座椅上方第二层吊床：悬挂式上层卧铺，利用垂直空间（仅躺卧，不能直坐）
-	var hammock_frame := Color(0.25, 0.20, 0.15)
-	var hammock_matt := Color(0.62, 0.58, 0.48)
-	var rope_col := Color(0.40, 0.34, 0.24)
-	var hammock_z_lo := -0.95 - 0.15
-	var hammock_z_hi :=  0.80 - 0.05
-	var hammock_z_c := (hammock_z_lo + hammock_z_hi) * 0.5
-	for hx in [0.45, 0.90]:
-		# 床板：底 y=0.68，板厚 0.04，宽 0.38，长覆盖 3 连 bench + 延伸
-		box.call(Vector3(0.38, 0.04, hammock_z_hi - hammock_z_lo), Vector3(hx, 0.70, hammock_z_c), hammock_frame, 0.85)
-		# 床垫：薄棕垫，y=0.74 到 0.82
-		box.call(Vector3(0.34, 0.08, hammock_z_hi - hammock_z_lo - 0.10), Vector3(hx, 0.76, hammock_z_c), hammock_matt, 1.0)
-		# 护栏：沿外侧的小立柱（防翻身摔下）
-		for hz in [hammock_z_lo + 0.15, hammock_z_hi - 0.15]:
-			box.call(Vector3(0.03, 0.18, 0.03), Vector3(hx - 0.17, 0.87, hz), hammock_frame, 0.8)
-		box.call(Vector3(0.02, 0.02, hammock_z_hi - hammock_z_lo), Vector3(hx - 0.17, 0.95, hammock_z_c), rope_col, 1.0)
-		# 吊绳：4 根从天花板下挂到床板四角
-		for ro_idx in range(4):
-			var rx: float = hx + (0.17 if ro_idx % 2 == 0 else -0.17)
-			var rz: float = (hammock_z_lo + 0.12) if ro_idx < 2 else (hammock_z_hi - 0.12)
-			var rope := MeshInstance3D.new()
-			var rm := CylinderMesh.new()
-			rm.top_radius = 0.008
-			rm.bottom_radius = 0.008
-			rm.height = 1.92 - 0.72   # 从天花板 y≈1.92 到床板 y≈0.72
-			rope.mesh = rm
-			var rmat := StandardMaterial3D.new()
-			rmat.albedo_color = rope_col
-			rmat.roughness = 1.0
-			rope.material_override = rmat
-			rope.position = Vector3(rx, 1.32, rz)
-			interior.add_child(rope)
+		var ch: Node3D = furn.call("chair", Vector3(0.0, 0.92, 0.36), chair_pos, PI)
+		ch.visible = false
+		var fx: float = seat.x
+		var fz: float = seat.y + 0.28
+		box.call(Vector3(0.46, 0.13, 0.46), Vector3(fx, 0.02, fz), bench_skin, 0.68)
+		box.call(Vector3(0.06, 0.44, 0.42), Vector3(fx, 0.30, fz + 0.20), bench_skin_dk, 0.68)
+		box.call(Vector3(0.05, 0.05, 0.42), Vector3(fx, 0.54, fz + 0.20), bench_wood, 0.8)
+		_add_interior_collision(Vector3(0.43, 0.92, 0.36), Vector3(fx, 0.0, fz))
 	# 四处射击孔：深色开孔板 + 枪灰钢框（两侧窗前射孔 ×2、右后窗、尾门）；坐标为内饰本地
 	var port_metal := StandardMaterial3D.new()
 	port_metal.albedo_color = Color(0.22, 0.21, 0.19)
@@ -2908,7 +2937,12 @@ func _build_life_props() -> void:
 		var wab: AABB = rel2 * mmi.get_aabb()
 		var cc := wab.get_center()
 		var ss := wab.size
-		if ss.x < 1.6 and ss.y < 1.6 and ss.z < 1.6 and cc.y > -0.7 and cc.y < 0.45 and absf(cc.x) > 0.25 and absf(cc.x) < 1.15 and cc.z > -3.7 and cc.z < -2.5:
+		var keep := mmi.has_meta("keep")
+		var anc: Node = mmi.get_parent()
+		while not keep and anc != null and anc != interior:
+			keep = anc.has_meta("keep")
+			anc = anc.get_parent()
+		if not keep and ss.x < 1.6 and ss.y < 1.6 and ss.z < 1.6 and cc.y > -0.7 and cc.y < 0.45 and absf(cc.x) > 0.25 and absf(cc.x) < 1.15 and cc.z > -3.7 and cc.z < 1.2:
 			mmi.visible = false
 	# 主驾/副驾真皮座椅：按站位坐标补靠背、头枕、侧翼（导入座椅本体经上面改色）
 	var seat_part := func(root: Node3D, size: Vector3, pos: Vector3, color: Color, rot_x := 0.0, metallic := 0.0) -> void:
