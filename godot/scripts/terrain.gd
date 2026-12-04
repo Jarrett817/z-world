@@ -235,11 +235,11 @@ void fragment() {
 	// 越接近平视越亮：低角度看水面主要反射天空，俯视则透出底下深色
 	float fres = pow(1.0 - clamp(v.y, 0.0, 1.0), 2.2);
 	float ripple = sin(wpos.x * 2.7 + TIME * 1.6) * sin(wpos.z * 3.3 - TIME * 1.2);
-	vec3 sky = vec3(0.62, 0.78, 0.93);
-	vec3 deep = vec3(0.10, 0.13, 0.15);
-	vec3 col = mix(deep, sky, 0.30 + fres * 0.55 + ripple * 0.05);
+	vec3 sky = vec3(0.34, 0.47, 0.60);
+	vec3 deep = vec3(0.05, 0.07, 0.09);
+	vec3 col = mix(deep, sky, 0.22 + fres * 0.42 + ripple * 0.04);
 	ALBEDO = col;
-	ALPHA = 0.62 + fres * 0.28;
+	ALPHA = 0.42 + fres * 0.26;
 }
 """
 	var puddle_mat := ShaderMaterial.new()
@@ -702,7 +702,7 @@ func _road_puddles(start_z: float) -> Array:
 		var cx: float = _main.road_x(z0) + (_dh(z0, 10) - 0.5) * 9.5
 		var rx := 0.55 + _dh(z0, 11) * 1.25
 		var rz := 1.0 + _dh(z0, 12) * 2.4
-		var y: float = _main.ground_y(z0) + 0.018
+		var y: float = _main.ground_y(z0) + 0.010
 		var center := verts.size()
 		verts.append(Vector3(cx, y, z0))
 		normals.append(Vector3.UP)
@@ -764,14 +764,14 @@ func _road_decals(start_z: float) -> Array:
 			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0),
 				0.45 + _dh(z0, 44) * 1.3, 0.8 + _dh(z0, 45) * 2.1, 11, Color(0.045, 0.05, 0.058))
 		elif h < 0.72:
-			# 沥青修补块：比原路面略浅/略深的矩形补丁
+			# 沥青修补块：比原路面略深的冷灰补丁，避免暖光下发黄像土块
 			var off := (_dh(z0, 46) - 0.5) * 8.0
 			var l := 2.2 + _dh(z0, 47) * 4.0
-			var tone := 0.135 if _dh(z0, 48) > 0.5 else 0.095
-			var y := gy + 0.024
+			var tone := 0.100 if _dh(z0, 48) > 0.5 else 0.078
+			var y := gy + 0.012
 			_append_quad(verts, normals, colors, indices,
 				Vector3(rx + off, y, z0), Vector3(rx + off, y, z0 - l), 0.85 + _dh(z0, 49) * 0.5,
-				Color(tone, tone * 1.08, tone * 1.18))
+				Color(tone * 0.90, tone, tone * 1.16))
 		elif h < 0.82:
 			# 井盖：深色圆盘 + 外圈微亮边
 			var off := (_dh(z0, 50) - 0.5) * 9.0

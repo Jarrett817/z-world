@@ -8098,6 +8098,26 @@ func _spray_graffiti(root: Node3D, kind: int) -> void:
 ## 每公里道具密度预算（大致）：路灯 18、电线杆 21、路边设施/残骸 16、涂鸦墙 4、
 ## 公交亭 3、广告牌 7、小杂物 40。小杂物均为低模无碰撞，单个点位 2~5 个 mesh；
 ## 260m 视野内约 10~14 个点位，关闭投影后新增 draw call < 100，换来的近景信息密度显著提高。
+var _clutter_shadow_mat: StandardMaterial3D
+
+## 小杂物接地暗片：不投影的低成本接触阴影，避免木托盘/纸箱远处像贴地色块
+func _clutter_contact_shadow(root: Node3D) -> void:
+	if _clutter_shadow_mat == null:
+		_clutter_shadow_mat = StandardMaterial3D.new()
+		_clutter_shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_clutter_shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_clutter_shadow_mat.albedo_color = Color(0.02, 0.025, 0.03, 0.28)
+		_clutter_shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.7, 1.5)
+	q.mesh = qm
+	q.rotation.x = -PI * 0.5
+	q.position.y = 0.006
+	q.material_override = _clutter_shadow_mat
+	q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(q)
+
 func _spawn_road_clutter(z: float) -> void:
 	if _h1(z, 61) > 0.38:
 		return
@@ -8111,6 +8131,7 @@ func _spawn_road_clutter(z: float) -> void:
 	root.rotation.y = _h1(z, 64) * TAU
 	root.add_to_group("consumable")
 	add_child(root)
+	_clutter_contact_shadow(root)
 	match int(_h1(z, 65) * 7.0):
 		0:
 			# 纸箱堆：三只不同大小的潮湿纸箱
@@ -8153,11 +8174,12 @@ func _spawn_road_clutter(z: float) -> void:
 				_prop_box(root, Vector3(0.22, 0.01, 0.3), Vector3(_h1(z + float(p), 74) * 1.2 - 0.6, 0.02, _h1(z + float(p), 75) * 0.9 - 0.45),
 					Color(0.62, 0.60, 0.50), Vector3(0, _h1(z, 76) * TAU, 0))
 		4:
-			# 木托盘与散板
-			_prop_box(root, Vector3(1.2, 0.14, 0.9), Vector3(0, 0.07, 0), Color(0.38, 0.28, 0.18), Vector3(0, 0.3, 0))
-			for p in 3:
-				_prop_box(root, Vector3(1.15, 0.05, 0.16), Vector3(0, 0.16, float(p) * 0.32 - 0.32), Color(0.42, 0.31, 0.20))
-			_prop_box(root, Vector3(0.08, 0.05, 1.3), Vector3(0.75, 0.05, 0.2), Color(0.40, 0.30, 0.19), Vector3(0, 0.8, 0.08))
+			# 木托盘：三条纵梁 + 四条横板留缝，散一块板；不做整块实心，避免远处看成地面色块
+			for r in 3:
+				_prop_box(root, Vector3(0.10, 0.10, 0.85), Vector3(-0.45 + float(r) * 0.45, 0.05, 0), Color(0.31, 0.25, 0.18))
+			for s in 4:
+				_prop_box(root, Vector3(1.10, 0.04, 0.14), Vector3(0, 0.12, -0.30 + float(s) * 0.20), Color(0.36, 0.29, 0.21))
+			_prop_box(root, Vector3(0.08, 0.04, 1.15), Vector3(0.72, 0.04, 0.22), Color(0.34, 0.27, 0.19), Vector3(0, 0.8, 0.08))
 		5:
 			# 锈蚀油桶：一只立着、一只倒下
 			_prop_cyl(root, 0.30, 0.30, 0.92, Vector3(0, 0.46, 0), Color(0.40, 0.24, 0.12))
