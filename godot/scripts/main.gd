@@ -85,6 +85,7 @@ var roof_rig: Node3D   # 车顶护栏/踏板挂点：跟 rv_model 一起俯仰�
 var interior: Node3D
 var cam: Camera3D
 var sun: DirectionalLight3D
+var sky_fill: DirectionalLight3D  # 冷色天空补光，压住卡通明暗的暗部
 var sky_mat: ProceduralSkyMaterial
 var env: Environment
 var cloud_dome: MeshInstance3D
@@ -1310,17 +1311,17 @@ func _build_sky() -> void:
 	environment.fog_density = 0.00065
 	environment.fog_sky_affect = 0.12
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.45
-	environment.glow_bloom = 0.10
-	environment.glow_hdr_threshold = 0.9
+	environment.glow_intensity = 0.62
+	environment.glow_bloom = 0.06
+	environment.glow_hdr_threshold = 0.92
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 1.05
+	environment.tonemap_exposure = 1.03
 	# 卡通明暗保留接触阴影与间接光，用清晰色块而不是灰雾统一环境
 	environment.ssao_enabled = true
 	environment.ssil_enabled = true
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.12
-	environment.adjustment_contrast = 1.05
+	environment.adjustment_saturation = 1.07
+	environment.adjustment_contrast = 1.08
 	# SSR 仅雨天由 _update_sun 开启：晴天关闭省性能
 	environment.ssr_enabled = false
 	environment.ssr_max_steps = 48
@@ -1329,7 +1330,7 @@ func _build_sky() -> void:
 	environment.ssr_depth_tolerance = 0.2
 	# 体积雾默认关，晨昏与雨雾天气才开（正午晴天保持清澈）
 	environment.volumetric_fog_enabled = false
-	environment.volumetric_fog_length = 64.0
+	environment.volumetric_fog_length = 150.0
 	environment.volumetric_fog_temporal_reprojection_enabled = true
 	self.env = environment
 	get_viewport().world_3d.environment = environment
@@ -1344,6 +1345,13 @@ func _build_sky() -> void:
 	sun.light_angular_distance = 0.6
 	sun.rotation_degrees = Vector3(-42, 24, 0)
 	add_child(sun)
+	# 冷色天空补光：与低角度暖阳形成冷暖对照，给卡通暗部一点天光
+	sky_fill = DirectionalLight3D.new()
+	sky_fill.light_color = Color(0.38, 0.55, 0.92)
+	sky_fill.light_energy = 0.34
+	sky_fill.rotation_degrees = Vector3(-28, 18, 0)
+	sky_fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(sky_fill)
 	# 路灯灯头共享材质：夜间开自发光，靠 glow 发亮，不用真实光源
 	lamp_mat = StandardMaterial3D.new()
 	lamp_mat.albedo_color = Color(0.25, 0.22, 0.18)
@@ -1442,8 +1450,12 @@ func _update_sun() -> void:
 	var elev := -sin(deg_to_rad(deg))
 	var day_t := smoothstep(-0.12, 0.12, elev)
 	var noon := clampf(elev, 0.0, 1.0)  # 正午度：日色在晨昏暖橙与正午蓝白间插值
-	sun.light_energy = lerpf(0.15, 0.45 + noon * 0.85, day_t)
-	sun.light_color = Color(0.5, 0.58, 0.8).lerp(Color(1.0, 0.72, 0.5).lerp(Color(1.0, 0.94, 0.82), noon), day_t)
+	var sun_t := smoothstep(-0.08, 0.05, elev)
+	# 低角度暖阳也要够亮：地平线附近保留 1 以上的直射，正午再抬到峰值
+	sun.light_energy = lerpf(0.12, 1.35 + noon * 0.35, sun_t)
+	sun.light_color = Color(0.5, 0.58, 0.8).lerp(Color(1.0, 0.77, 0.52).lerp(Color(1.0, 0.94, 0.82), noon), sun_t)
+	if sky_fill != null:
+		sky_fill.light_energy = 0.06 + 0.28 * day_t
 	# 明媚末日：正午清澈蓝天，晨昏暖橙，深夜墨蓝——随太阳高度连续过渡
 	sky_mat.sky_top_color = Color(0.04, 0.05, 0.1).lerp(Color(0.42, 0.34, 0.32).lerp(Color(0.16, 0.46, 0.84), noon), day_t)
 	sky_mat.sky_horizon_color = Color(0.1, 0.11, 0.16).lerp(Color(0.92, 0.58, 0.36).lerp(Color(0.56, 0.78, 0.95), noon), day_t)
@@ -1477,7 +1489,8 @@ func _update_sun() -> void:
 			env.fog_density = 0.00065
 			env.fog_light_color = Color(0.58, 0.75, 0.9)
 	# 夜间/低能见度天气自动开灯：聚光远照 + 近场补光，亮度按能见度分级
-	var dark := deg > -15.0 or deg < -165.0
+	# 以太阳高度判夜，避免 17 点太阳仍高挂却提前切夜景光
+	var dark := elev < -0.06
 	var beams := 1.0 if dark else (0.8 if weather == "fog" else (0.55 if weather in ["heavy_rain", "snow"] else (0.35 if weather == "rain" else 0.0)))
 	headlight.light_energy = 22.0 * beams
 	headlight_fill.light_energy = 6.0 * beams
@@ -1521,12 +1534,38 @@ func _update_sun() -> void:
 	var dusk := elev > -0.02 and elev < 0.18
 	var misty := weather in ["fog", "rain", "heavy_rain"]
 	env.volumetric_fog_enabled = dusk or misty
-	if env.volumetric_fog_enabled:
-		env.volumetric_fog_density = 0.012
-		env.volumetric_fog_albedo = Color(0.82, 0.86, 0.9)
-		env.volumetric_fog_anisotropy = 0.35
-		env.volumetric_fog_ambient_inject = 0.2
-		env.fog_density *= 0.65
+	if dusk and weather == "clear":
+		# 黄昏定版：低角度暖阳 + 冷色天空补光，暖色体积雾拉开前后景
+		env.ambient_light_energy = 0.45
+		env.fog_light_color = Color(0.80, 0.55, 0.39)
+		env.fog_density = 0.00095
+		env.glow_intensity = 0.68
+		env.glow_bloom = 0.05
+		env.volumetric_fog_density = 0.0032
+		env.volumetric_fog_albedo = Color(1.0, 0.82, 0.66)
+		env.volumetric_fog_anisotropy = 0.5
+		env.volumetric_fog_ambient_inject = 0.10
+		sky_mat.sky_top_color = Color(0.12, 0.27, 0.57)
+		sky_mat.sky_horizon_color = Color(0.96, 0.53, 0.29)
+		sky_mat.ground_horizon_color = Color(0.48, 0.32, 0.23)
+		sky_mat.ground_bottom_color = Color(0.09, 0.10, 0.08)
+		sky_mat.sky_curve = 0.35
+		sky_mat.sun_angle_max = 3.0
+		sky_mat.sun_curve = 0.18
+	else:
+		env.glow_intensity = 0.62
+		env.glow_bloom = 0.06
+		sky_mat.ground_horizon_color = Color(0.55, 0.66, 0.52)
+		sky_mat.ground_bottom_color = Color(0.16, 0.22, 0.12)
+		sky_mat.sky_curve = 0.15
+		sky_mat.sun_angle_max = 45.0
+		sky_mat.sun_curve = 0.13
+		if env.volumetric_fog_enabled:
+			env.volumetric_fog_density = 0.012
+			env.volumetric_fog_albedo = Color(0.82, 0.86, 0.9)
+			env.volumetric_fog_anisotropy = 0.35
+			env.volumetric_fog_ambient_inject = 0.2
+			env.fog_density *= 0.65
 
 # ---------- 地形（无限重建） ----------
 func _build_terrain() -> void:

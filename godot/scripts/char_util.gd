@@ -9,7 +9,107 @@ const ROLE_SCENES := {
 }
 const AK_SCENE := preload("res://assets/guns/ak.glb")
 
+## 卡通三阶明暗：纹理保底，NdotL 切三段色阶，暖色轮廓光只落在受光侧
+const TOON_SHADER_CODE := """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+
+uniform vec4 albedo_color : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_texture = true;
+uniform float band_low = 0.18;
+uniform float band_high = 0.55;
+uniform float band_shadow = 0.42;
+uniform float band_mid = 0.74;
+uniform vec4 rim_color : source_color = vec4(1.0, 0.72, 0.44, 1.0);
+uniform float rim_strength = 0.5;
+
+void fragment() {
+	vec3 base = albedo_color.rgb;
+	float alpha = albedo_color.a;
+	if (has_texture) {
+		vec4 tex = texture(albedo_tex, UV);
+		base *= tex.rgb;
+		alpha *= tex.a;
+	}
+	ALBEDO = base;
+	ALPHA = alpha;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ROUGHNESS = 1.0;
+	METALLIC = 0.0;
+	SPECULAR = 0.0;
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float band = ndl < band_low ? band_shadow : (ndl < band_high ? band_mid : 1.0);
+	DIFFUSE_LIGHT += band * ATTENUATION * LIGHT_COLOR / PI;
+	// 菲涅尔暖边走 SPECULAR_LIGHT，不被深色外套的 albedo 吃掉
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.2);
+	float lit = smoothstep(-0.25, 0.15, ndl);
+	SPECULAR_LIGHT += rim * lit * ATTENUATION * LIGHT_COLOR * rim_color.rgb * rim_strength;
+}
+"""
+
+## 面部不透明贴图（脸/嘴/眼白）在无光照基础上加一点对比，睫毛与眼线不被环境光洗白
+const FACE_SHADER_CODE := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_opaque;
+
+uniform vec4 albedo_color : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_texture = true;
+uniform float contrast = 1.35;
+uniform float saturation = 1.3;
+
+void fragment() {
+	vec3 c = albedo_color.rgb;
+	float a = albedo_color.a;
+	if (has_texture) {
+		vec4 tex = texture(albedo_tex, UV);
+		c *= tex.rgb;
+		a *= tex.a;
+	}
+	c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0);
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = clamp(mix(vec3(l), c, saturation), 0.0, 1.0);
+	ALBEDO = c;
+	ALPHA = a;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+}
+"""
+
+## 虹膜/高光/眉/睫毛/眼线是透明叠加层：同样无光照 + 对比/饱和度，但保留混合
+const FACE_BLEND_SHADER_CODE := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
+
+uniform vec4 albedo_color : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform bool has_texture = true;
+uniform float contrast = 1.35;
+uniform float saturation = 1.3;
+
+void fragment() {
+	vec3 c = albedo_color.rgb;
+	float a = albedo_color.a;
+	if (has_texture) {
+		vec4 tex = texture(albedo_tex, UV);
+		c *= tex.rgb;
+		a *= tex.a;
+	}
+	c = clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0);
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = clamp(mix(vec3(l), c, saturation), 0.0, 1.0);
+	ALBEDO = c;
+	ALPHA = a;
+}
+"""
+
 static var _scene_cache: Dictionary = {}
+static var _toon_shader: Shader
+static var _face_shader: Shader
+static var _face_blend_shader: Shader
 static var _prone_anim: Animation
 static var _drive_anim: Animation
 
@@ -58,12 +158,70 @@ static func _get_scene(cid: String) -> PackedScene:
 static func _fix_materials(root: Node) -> void:
 	if root is MeshInstance3D:
 		var mi := root as MeshInstance3D
+		# Face 网格只做无光照平面着色：眼睛/睫毛/嘴保持贴图原色，五官不被明暗糊掉
+		var is_face := mi.name.to_lower().contains("face")
 		for i in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(i)
-			if m is StandardMaterial3D:
-				(m as StandardMaterial3D).metallic = 0.0
+			if not (m is StandardMaterial3D):
+				continue
+			var sm := m as StandardMaterial3D
+			sm.metallic = 0.0
+			if is_face:
+				# 不透明层走 alpha 剪裁，透明叠加层保留混合；两者都无光照并加强五官对比
+				var blend := sm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED \
+					and sm.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				var face_mat := ShaderMaterial.new()
+				face_mat.shader = _get_face_blend_shader() if blend else _get_face_shader()
+				face_mat.set_shader_parameter("albedo_color", sm.albedo_color)
+				face_mat.set_shader_parameter("albedo_tex", sm.albedo_texture)
+				face_mat.set_shader_parameter("has_texture", sm.albedo_texture != null)
+				mi.mesh.surface_set_material(i, face_mat)
+				continue
+			# 身体/衣服/头发：纹理 + 三段色阶 + 暖轮廓光，再用反向外壳补描边
+			var toon := ShaderMaterial.new()
+			toon.shader = _get_toon_shader()
+			toon.set_shader_parameter("albedo_color", sm.albedo_color)
+			toon.set_shader_parameter("albedo_tex", sm.albedo_texture)
+			toon.set_shader_parameter("has_texture", sm.albedo_texture != null)
+			var is_hair := mi.name.to_upper().contains("HAIR") or sm.resource_name.to_upper().contains("HAIR")
+			toon.set_shader_parameter("rim_strength", 0.7 if is_hair else 0.45)
+			toon.next_pass = _make_outline(sm)
+			mi.mesh.surface_set_material(i, toon)
 	for c in root.get_children():
 		_fix_materials(c)
+
+static func _get_toon_shader() -> Shader:
+	if _toon_shader == null:
+		_toon_shader = Shader.new()
+		_toon_shader.code = TOON_SHADER_CODE
+	return _toon_shader
+
+static func _get_face_shader() -> Shader:
+	if _face_shader == null:
+		_face_shader = Shader.new()
+		_face_shader.code = FACE_SHADER_CODE
+	return _face_shader
+
+static func _get_face_blend_shader() -> Shader:
+	if _face_blend_shader == null:
+		_face_blend_shader = Shader.new()
+		_face_blend_shader.code = FACE_BLEND_SHADER_CODE
+	return _face_blend_shader
+
+## 反向外壳描边：沿法线外扩 + 只画背面，深色无光照；保留原贴图 alpha 剪裁避免发片变实心
+static func _make_outline(sm: StandardMaterial3D) -> StandardMaterial3D:
+	var om := StandardMaterial3D.new()
+	om.albedo_color = Color(0.07, 0.045, 0.055)
+	om.albedo_texture = sm.albedo_texture
+	om.texture_filter = sm.texture_filter
+	om.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	om.alpha_scissor_threshold = 0.45
+	om.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	om.cull_mode = BaseMaterial3D.CULL_FRONT
+	om.grow = true
+	om.grow_amount = 0.006
+	om.disable_receive_shadows = true
+	return om
 
 static func _role_key(cid: String) -> String:
 	if ROLE_SCENES.has(cid):
