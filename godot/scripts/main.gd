@@ -111,6 +111,12 @@ var _pend_last_speed := 0.0
 var _pend_last_yaw := 0.0
 var _birds: Array = []           # 路边鸟群，房车靠近惊飞
 var bird_z := -180.0             # 鸟群生成前沿
+var _litter: Array = []          # 路面飘动的塑料袋
+var _litter_z := -90.0           # 垃圾生成前沿
+var _smoke_z := -260.0           # 远景烟柱生成前沿
+var _sky_flock_z := -340.0       # 高空过境鸟群生成前沿
+var _sky_flocks: Array = []      # 高空飞鸟群
+var _smoke_tex: Texture2D        # 软烟粒子贴图（缓存）
 var _wet := 0.0             # 路面湿度 0..1，雨天缓动升高驱动材质与 SSR
 var headlight: SpotLight3D
 var headlight_fill: OmniLight3D
@@ -183,6 +189,7 @@ var _vignette_km := 2.2            # 下一个叙事场景里程游标
 var _vignette_idx := 0             # 叙事场景类型序号（循环取 entries）
 var _vignette_live: Array = []     # 在场叙事场景 [{node, entry, shown}]，驶近触发一句旁白
 var _hamlet_cfg: Dictionary = {}   # 小聚落填充配置（data/world.json hamlets）
+var _atmo_cfg: Dictionary = {}     # 三层空气透视（data/world.json atmosphere）
 var _time_rates := Vector2(0.03, 0.15)  # 时间流速（现实秒→游戏小时）：x=行驶 y=驻车（data/world.json time）
 var _rv_growl_attenuation_db := 0.0     # 车内丧尸叫声衰减（data/world.json audio）
 var _hamlet_km := 0.0              # 下一个小聚落里程（0=未初始化/已结束）
@@ -386,6 +393,9 @@ func _ready() -> void:
 	last_z = rv.global_position.z
 	terrain_front = rv.global_position.z + 100.0
 	bird_z = rv.global_position.z - 180.0
+	_litter_z = rv.global_position.z - 90.0
+	_smoke_z = rv.global_position.z - 260.0
+	_sky_flock_z = rv.global_position.z - 340.0
 	# --jump 直达：同步里程与房车位置，跳过已走过的生成游标，避免一帧补刷全程
 	if _jump_km > 0.0:
 		var rvz0 := rv.global_position.z
@@ -403,6 +413,9 @@ func _ready() -> void:
 		scenery_z = rv.global_position.z - 20.0
 		pole_z = rv.global_position.z - 40.0
 		bird_z = rv.global_position.z - 60.0
+		_litter_z = rv.global_position.z - 90.0
+		_smoke_z = rv.global_position.z - 260.0
+		_sky_flock_z = rv.global_position.z - 340.0
 		# 草丛条带对齐 GRASS_LEN 绝对网格：同一世界位置无论是否跳转都重建出相同草丛
 		grass_front = -float(floori(-(rv.global_position.z + 30.0) / GRASS_LEN)) * GRASS_LEN
 		_pole_prev.clear()
@@ -433,6 +446,7 @@ func _physics_process(delta: float) -> void:
 			get_tree().reload_current_scene()
 		return
 	_update_drive_fx(delta)
+	_update_ambient_fx(delta)
 	# 自动存档：定时 + 驻车状态变化即存
 	_save_t += delta
 	if _save_t >= SAVE_INTERVAL or parked != _saved_parked:
@@ -511,10 +525,18 @@ func _load_world() -> void:
 		_rv_growl_attenuation_db = float(audio.get("rv_growl_attenuation_db", 0.0))
 		_fatigue_cfg = parsed.get("crew_fatigue", {})
 		_hybrid_cfg = parsed.get("hybrid", {})
+		_atmo_cfg = parsed.get("atmosphere", {})
 		battery = float(_hybrid_cfg.get("battery_start", battery))
 		if not _hamlet_cfg.is_empty():
 			var kr: Array = _hamlet_cfg.get("km_range", [3.0, 5.0])
 			_hamlet_km = lerpf(float(kr[0]), float(kr[1]), _jh(31))
+
+## 三层空气透视取色（world.json atmosphere.<layer>.color）
+func _atmo_col(layer: String, fallback: Color) -> Color:
+	var c: Array = _atmo_cfg.get(layer, {}).get("color", [])
+	if c.size() < 3:
+		return fallback
+	return Color(float(c[0]), float(c[1]), float(c[2]))
 
 ## 储物架等级决定燃料上限
 func fuel_cap() -> float:
@@ -1307,8 +1329,8 @@ func _build_sky() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 0.75
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.58, 0.75, 0.9)
-	environment.fog_density = 0.00065
+	environment.fog_light_color = _atmo_col("near", Color(0.58, 0.75, 0.9))
+	environment.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00065))
 	environment.fog_sky_affect = 0.12
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.62
@@ -1486,8 +1508,8 @@ func _update_sun() -> void:
 			env.fog_light_color = Color(0.67, 0.72, 0.78)
 			sun.light_energy *= 0.6
 		_:
-			env.fog_density = 0.00065
-			env.fog_light_color = Color(0.58, 0.75, 0.9)
+			env.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00065))
+			env.fog_light_color = _atmo_col("near", Color(0.58, 0.75, 0.9))
 	# 夜间/低能见度天气自动开灯：聚光远照 + 近场补光，亮度按能见度分级
 	# 以太阳高度判夜，避免 17 点太阳仍高挂却提前切夜景光
 	var dark := elev < -0.06
@@ -1566,6 +1588,11 @@ func _update_sun() -> void:
 			env.volumetric_fog_anisotropy = 0.35
 			env.volumetric_fog_ambient_inject = 0.2
 			env.fog_density *= 0.65
+	# 地平线霾色独立着色：晴天由 atmosphere.horizon 调，恶劣天气沿用天气色
+	if weather == "clear" and not dusk:
+		var hz := _atmo_col("horizon", Color(0.70, 0.79, 0.88))
+		var hz_w := clampf(float(_atmo_cfg.get("horizon", {}).get("sky", 0.35)), 0.0, 1.0)
+		sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(hz, hz_w)
 
 # ---------- 地形（无限重建） ----------
 func _build_terrain() -> void:
@@ -1574,6 +1601,7 @@ func _build_terrain() -> void:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.rebuild(100.0)
+	terrain.set_atmosphere(_atmo_cfg)
 	_build_grass_asset()
 
 func _recycle_world() -> void:
@@ -1768,11 +1796,11 @@ func _apply_glb_tree_wind(root: Node3D) -> void:
 				new_mesh.surface_set_material(new_mesh.get_surface_count() - 1, _wind_textured_mat(src, 0.8))
 		mi.mesh = new_mesh
 
-## 生成一条 z ∈ [front-GRASS_LEN, front] 的草丛 MultiMesh；密度与色相按景观段变化
+## 生成一条 z ∈ [front-GRASS_LEN, front] 的草丛 MultiMesh；成簇散布，密度/大小随景观段与位置起伏
 func _spawn_grass_patch(front: float) -> void:
 	var xforms: Array[Transform3D] = []
 	var cols: Array[Color] = []
-	var rows := int(GRASS_LEN / 1.3)
+	var rows := int(GRASS_LEN / 2.5)
 	for i in rows:
 		var lz := front - (float(i) + 0.5) * GRASS_LEN / rows
 		_wseed(lz, 11)
@@ -1781,24 +1809,31 @@ func _spawn_grass_patch(front: float) -> void:
 		var zone: String = zone_at(lz)
 		var density: float = {"forest": 1.0, "plain": 0.8, "hills": 0.78, "mountain": 0.55, "lake": 0.7, "coast": 0.26, "city": 0.2}.get(zone, 0.6)
 		var base_col: Color = {"forest": Color(0.5, 0.82, 0.32), "plain": Color(0.58, 0.85, 0.32), "hills": Color(0.52, 0.8, 0.34), "mountain": Color(0.58, 0.74, 0.42), "lake": Color(0.54, 0.83, 0.4), "coast": Color(0.72, 0.8, 0.42), "city": Color(0.56, 0.68, 0.38)}.get(zone, Color(0.56, 0.84, 0.32))
-		var rank := int((GRASS_FAR - GRASS_NEAR) / 1.2)
-		for j in rank:
-			var side := 1.0 if randf() > 0.5 else -1.0
-			var d: float = GRASS_NEAR + (float(j) + randf()) * 1.2
-			# 近路略密、远侧草坡仍成片覆盖，整体按 zone 密度缩放；海岸段右侧是大海不布草
-			var p: float = (0.95 if d < 20.0 else 0.62) * density
-			if randf() > p:
-				continue
+		# 低频密度带：成片茂密与裸露地面交替，避免沿路均匀铺满
+		var band := 0.5 + 0.5 * sin(lz * 0.041 + 1.3) * 0.6 + 0.5 * sin(lz * 0.017 - 0.7) * 0.4
+		var patch_p := density * (0.28 + band * 0.95)
+		for side in [-1.0, 1.0]:
 			if zone == "coast" and side > 0.0:
 				continue
-			var x: float = rx + side * d
-			if loop_road_distance(x, lz) < 10.0:
+			if randf() > patch_p:
 				continue
-			var wgt := randf_range(0.85, 1.55)
-			var hgt := randf_range(0.6, 1.15)
-			var t := Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(wgt, hgt, wgt)), Vector3(x, ground_height_c(x, lz, gy, rx, zone) - 0.02, lz - front))
-			xforms.append(t)
-			cols.append(base_col * Color(randf_range(0.9, 1.05), randf_range(0.95, 1.12), randf_range(0.85, 1.0)))
+			var clumps := 1 + int(randf() * 3.0)
+			for _c in clumps:
+				var center_d: float = GRASS_NEAR + randf() * (GRASS_FAR - GRASS_NEAR)
+				var center_z: float = lz + randf_range(-1.6, 1.6)
+				var spread := randf_range(1.1, 3.4)
+				var tufts := 3 + int(randf() * 6.0)
+				var clump_tint := randf_range(0.88, 1.08)
+				for k in tufts:
+					var x: float = rx + side * (center_d + randf_range(-spread, spread))
+					var zz: float = center_z + randf_range(-spread, spread)
+					if loop_road_distance(x, zz) < 10.0:
+						continue
+					var wgt := randf_range(0.55, 1.9) * (0.85 + spread * 0.08)
+					var hgt := randf_range(0.45, 1.5)
+					var t := Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(wgt, hgt, wgt)), Vector3(x, ground_height_c(x, zz, gy, rx, zone) - 0.02, zz - front))
+					xforms.append(t)
+					cols.append(base_col * Color(clump_tint * randf_range(0.9, 1.05), clump_tint * randf_range(0.95, 1.12), clump_tint * randf_range(0.85, 1.0)))
 	if xforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -4037,6 +4072,199 @@ func _update_birds(delta: float) -> void:
 			for k in 2:
 				(bd["wings"][k] as Node3D).rotation.z = (flap * 0.9 + 0.15) * (-1.0 if k == 0 else 1.0)
 
+## 软烟粒子贴图：径向渐变圆片，缓存复用
+func _smoke_texture() -> Texture2D:
+	if _smoke_tex != null:
+		return _smoke_tex
+	var px := 32
+	var img := Image.create(px, px, false, Image.FORMAT_RGBA8)
+	var half := px * 0.5
+	for y in px:
+		for x in px:
+			var d := Vector2(float(x) + 0.5 - half, float(y) + 0.5 - half).length() / half
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a * (3.0 - 2.0 * a)))
+	_smoke_tex = ImageTexture.create_from_image(img)
+	return _smoke_tex
+
+## 路面飘塑料袋：贴近路肩的轻质布片，随风翻滚，短时间后回收
+func _spawn_litter(z: float) -> void:
+	if randf() > 0.55:
+		return
+	var side := _side()
+	var x: float = road_x(z) + side * randf_range(ROAD_HALF + 0.4, ROAD_HALF + 4.5)
+	if _in_water(x, z) or loop_road_distance(x, z) < 3.0:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.82, 0.83, 0.8)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 1.0
+	for _n in randi_range(1, 2):
+		var bag := Node3D.new()
+		var size := Vector2(randf_range(0.3, 0.55), randf_range(0.24, 0.4))
+		for k in 2:
+			var mi := MeshInstance3D.new()
+			var pm := PlaneMesh.new()
+			pm.size = size
+			mi.mesh = pm
+			mi.rotation.y = float(k) * PI * 0.5
+			mi.material_override = mat
+			bag.add_child(mi)
+		var bx := x + randf_range(-2.0, 2.0)
+		var bz := z + randf_range(-3.0, 3.0)
+		bag.position = Vector3(bx, ground_height(bx, bz) + 0.2, bz)
+		bag.add_to_group("consumable")
+		add_child(bag)
+		_litter.append({
+			"node": bag,
+			"base": bag.position,
+			"phase": randf() * TAU,
+			"age": 0.0,
+			"wind": Vector3(randf_range(0.3, 0.9), 0.0, randf_range(-0.7, 0.7)),
+		})
+
+## 远景烟柱：远处升起的灰色烟，少量点缀天际线
+func _spawn_smoke_column(z: float) -> void:
+	if randf() > 0.55:
+		return
+	var side := _side()
+	var x: float = road_x(z) + side * randf_range(60.0, 190.0)
+	if _in_water(x, z):
+		return
+	var smoke := CPUParticles3D.new()
+	smoke.amount = 40
+	smoke.lifetime = 8.0
+	smoke.lifetime_randomness = 0.4
+	smoke.preprocess = 4.0
+	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	smoke.emission_sphere_radius = 0.6
+	smoke.direction = Vector3(0.25, 1.0, 0.1)
+	smoke.spread = 15.0
+	smoke.gravity = Vector3(0.25, 0.5, 0.0)
+	smoke.initial_velocity_min = 0.5
+	smoke.initial_velocity_max = 1.2
+	smoke.scale_amount_min = 2.2
+	smoke.scale_amount_max = 4.8
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.18, 0.7, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.52, 0.51, 0.49, 0.0),
+		Color(0.46, 0.45, 0.43, 0.55),
+		Color(0.50, 0.50, 0.48, 0.30),
+		Color(0.56, 0.56, 0.53, 0.0),
+	])
+	smoke.color_ramp = grad
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.4, 1.4)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = _smoke_texture()
+	mat.albedo_color = Color(0.55, 0.54, 0.52, 0.8)
+	mat.vertex_color_use_as_albedo = true
+	quad.material = mat
+	smoke.mesh = quad
+	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	smoke.position = Vector3(x, ground_height(x, z) + 1.2, z)
+	smoke.add_to_group("consumable")
+	add_child(smoke)
+
+## 高空过境鸟群：远处偶尔飞过一队鸟，不因房车靠近而改变路线
+func _spawn_sky_flock(z: float) -> void:
+	if randf() > 0.55:
+		return
+	var dir := Vector3(1.0 if randf() < 0.5 else -1.0, 0.0, randf_range(-0.25, 0.25)).normalized()
+	var center := Vector3(road_x(z) + randf_range(-100.0, 100.0), randf_range(38.0, 65.0), z + randf_range(-60.0, 60.0))
+	var bird_mat := StandardMaterial3D.new()
+	bird_mat.albedo_color = Color(0.15, 0.14, 0.13)
+	bird_mat.roughness = 0.85
+	var wing_mat := StandardMaterial3D.new()
+	wing_mat.albedo_color = Color(0.21, 0.20, 0.19)
+	wing_mat.roughness = 0.9
+	var perp := Vector3(-dir.z, 0.0, dir.x)
+	var flock := {"birds": [], "t": 0.0, "dir": dir}
+	for i in randi_range(6, 9):
+		var row := float(i + 1) * 0.5
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var b := Node3D.new()
+		if i > 0:
+			b.position = center + perp * row * 1.6 * side - dir * row * 1.8 + Vector3(0.0, randf_range(-1.0, 1.0), 0.0)
+		else:
+			b.position = center
+		b.scale = Vector3.ONE * randf_range(2.0, 2.8)
+		b.rotation.y = atan2(-dir.x, -dir.z)
+		var body := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.09, 0.09, 0.24)
+		body.mesh = bm
+		body.material_override = bird_mat
+		b.add_child(body)
+		var wings := []
+		for ws in [-1.0, 1.0]:
+			var wing := MeshInstance3D.new()
+			var wm := BoxMesh.new()
+			wm.size = Vector3(0.30, 0.015, 0.12)
+			wing.mesh = wm
+			wing.position = Vector3(ws * 0.16, 0.03, 0.0)
+			wing.material_override = wing_mat
+			b.add_child(wing)
+			wings.append(wing)
+		b.add_to_group("consumable")
+		add_child(b)
+		flock["birds"].append({
+			"node": b,
+			"wings": wings,
+			"phase": randf() * TAU,
+			"speed": randf_range(11.0, 16.0),
+		})
+	_sky_flocks.append(flock)
+
+## 每帧更新飘动垃圾与高空鸟群；烟柱由粒子系统自驱动
+func _update_ambient_fx(delta: float) -> void:
+	for i in range(_litter.size() - 1, -1, -1):
+		var b: Dictionary = _litter[i]
+		var node: Node3D = b["node"]
+		if not is_instance_valid(node):
+			_litter.remove_at(i)
+			continue
+		var age := float(b["age"]) + delta
+		b["age"] = age
+		if age > 10.0:
+			node.queue_free()
+			_litter.remove_at(i)
+			continue
+		var base: Vector3 = b["base"]
+		base += (b["wind"] as Vector3) * delta
+		b["base"] = base
+		var phase := float(b["phase"])
+		var gy: float = ground_height(base.x, base.z)
+		var lift := 0.12 + absf(sin(age * 3.1 + phase)) * 0.5
+		node.global_position = Vector3(base.x + sin(age * 1.9 + phase) * 0.5, gy + lift, base.z + cos(age * 1.4 + phase) * 0.4)
+		node.rotation = Vector3(age * 2.4, phase + age * 1.7, age * 3.1)
+	for i in range(_sky_flocks.size() - 1, -1, -1):
+		var f: Dictionary = _sky_flocks[i]
+		if not is_instance_valid(f["birds"][0]["node"]):
+			_sky_flocks.remove_at(i)
+			continue
+		var t := float(f["t"]) + delta
+		f["t"] = t
+		if t > 24.0:
+			for bd in f["birds"]:
+				(bd["node"] as Node).queue_free()
+			_sky_flocks.remove_at(i)
+			continue
+		var dir: Vector3 = f["dir"]
+		var flap := sin(t * 14.0)
+		for bd in f["birds"]:
+			var b: Node3D = bd["node"]
+			b.global_position += dir * float(bd["speed"]) * delta + Vector3.UP * sin(t * 1.3 + float(bd["phase"])) * delta * 0.6
+			b.rotation.y = atan2(-dir.x, -dir.z)
+			for k in 2:
+				(bd["wings"][k] as Node3D).rotation.z = (flap * 0.9 + 0.15) * (-1.0 if k == 0 else 1.0)
+
 ## 车内摆件摆动（阻尼弹簧）+ 尘光随视角开关
 func _update_cabin_fx(delta: float) -> void:
 	if _pendant == null:
@@ -4870,6 +5098,28 @@ func _update_frontier() -> void:
 		_wseed(bird_z, 11)
 		_spawn_bird_flock(bird_z)
 		bird_z -= randf_range(260.0, 520.0)
+	# 动态环境：路面塑料袋、远景烟柱、高空过境鸟群
+	while _litter_z > rvz - VIEW_AHEAD:
+		if _litter_z < safe_z:
+			_litter_z = safe_z - 1.0
+			break
+		_wseed(_litter_z, 12)
+		_spawn_litter(_litter_z)
+		_litter_z -= randf_range(120.0, 260.0)
+	while _smoke_z > rvz - VIEW_AHEAD:
+		if _smoke_z < safe_z:
+			_smoke_z = safe_z - 1.0
+			break
+		_wseed(_smoke_z, 13)
+		_spawn_smoke_column(_smoke_z)
+		_smoke_z -= randf_range(420.0, 820.0)
+	while _sky_flock_z > rvz - VIEW_AHEAD:
+		if _sky_flock_z < safe_z:
+			_sky_flock_z = safe_z - 1.0
+			break
+		_wseed(_sky_flock_z, 14)
+		_spawn_sky_flock(_sky_flock_z)
+		_sky_flock_z -= randf_range(380.0, 760.0)
 	# 可探索支路：哈希命中（与 junctions_in 同式）+ _jh(n+5000) 再筛——尽头 POI + 岔口前 180m 锈牌
 	# 游标保持网格对齐：safe_z 截断时只 break 不改 _detour_z（车抵近终点后每帧一次空检查，无开销）
 	while _detour_z > rvz - VIEW_AHEAD - DETOUR_SIGN_LEAD:
@@ -6730,52 +6980,102 @@ func _make_scenery(z: float) -> Node3D:
 	add_child(root)
 	return root
 
-## 窗格废墟楼：出生区远景与城市近景共用，带屋顶轮廓和实心碰撞
+## 分模块废墟楼：多段错位退台 + 断顶 + 爆窗 + 屋顶残骸/钢筋，远近共用
 func _make_ruin_building(far: bool) -> Node3D:
 	var root := Node3D.new()
-	var b := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	if far:
-		bm.size = Vector3(randf_range(9.0, 18.0), randf_range(28.0, 72.0), randf_range(9.0, 16.0))
-	else:
-		bm.size = Vector3(randf_range(5.0, 10.0), randf_range(6.0, 14.0), randf_range(5.0, 10.0))
-	b.mesh = bm
-	b.position.y = bm.size.y * 0.5
-	var cols := int(clampf(bm.size.x / 2.4, 2.0, 7.0))
-	var rows := int(clampf(bm.size.y / 3.0, 2.0, 22.0))
+	var base_w := randf_range(9.0, 17.0) if far else randf_range(5.0, 9.5)
+	var base_d := randf_range(9.0, 15.0) if far else randf_range(5.0, 9.5)
+	var total_h := randf_range(28.0, 70.0) if far else randf_range(6.0, 15.0)
 	var base: Color
 	var win: Color
 	if far:
 		base = Color(0.55, 0.68, 0.79)
-		win = Color(0.3, 0.42, 0.55)
+		win = Color(0.30, 0.42, 0.55)
 	else:
 		base = [Color(0.62, 0.58, 0.52), Color(0.55, 0.44, 0.36), Color(0.48, 0.48, 0.49)][randi() % 3]
 		win = Color(0.16, 0.18, 0.2)
-	var facade := StandardMaterial3D.new()
-	facade.albedo_texture = _facade_tex(cols, rows, base, win)
-	facade.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	facade.specular_mode = BaseMaterial3D.SPECULAR_TOON
-	facade.metallic_specular = 0.15
-	facade.roughness = 0.85
-	b.material_override = facade
-	root.add_child(b)
-	_solid_box(root, bm.size, b.position)
+	var dark_mat := _mat(Color(0.10, 0.11, 0.12))
 	var roof_mat := _mat(base.darkened(0.3))
-	var parap := MeshInstance3D.new()
-	var pm3 := BoxMesh.new()
-	pm3.size = Vector3(bm.size.x + 0.3, 0.6, bm.size.z + 0.3)
-	parap.mesh = pm3
-	parap.position.y = bm.size.y + 0.15
-	parap.material_override = roof_mat
-	root.add_child(parap)
-	if randf() < 0.7:
-		var hut := MeshInstance3D.new()
-		var hm3 := BoxMesh.new()
-		hm3.size = Vector3(bm.size.x * randf_range(0.25, 0.4), randf_range(1.2, 2.2), bm.size.z * randf_range(0.25, 0.4))
-		hut.mesh = hm3
-		hut.position = Vector3(randf_range(-bm.size.x * 0.2, bm.size.x * 0.2), bm.size.y + hm3.size.y * 0.5, randf_range(-bm.size.z * 0.2, bm.size.z * 0.2))
-		hut.material_override = roof_mat
-		root.add_child(hut)
+	var seg_n := randi_range(2, 4) if far else randi_range(2, 3)
+	var y := 0.0
+	var cur_w := base_w
+	var cur_d := base_d
+	var off_x := 0.0
+	var off_z := 0.0
+	for s in seg_n:
+		var is_top := s == seg_n - 1
+		var remain := total_h - y
+		var h := remain * randf_range(0.34, 0.52) if not is_top else remain
+		var w := cur_w * randf_range(0.78, 1.02) if not is_top else cur_w
+		var d := cur_d * randf_range(0.80, 1.02) if not is_top else cur_d
+		off_x += randf_range(-0.5, 0.5) * (cur_w - w) * 0.5
+		off_z += randf_range(-0.5, 0.5) * (cur_d - d) * 0.5
+		var cols := int(clampf(w / 2.4, 2.0, 8.0))
+		var rows := int(clampf(h / 3.0, 1.0, 22.0))
+		var facade := StandardMaterial3D.new()
+		facade.albedo_texture = _facade_tex(cols, rows, base.darkened(0.04 * float(s)), win)
+		facade.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		facade.specular_mode = BaseMaterial3D.SPECULAR_TOON
+		facade.metallic_specular = 0.15
+		facade.roughness = 0.85
+		if is_top and far:
+			# 断顶：顶层拆成高低两块残墙，形成参差轮廓而不是整齐方盒
+			var split := randf_range(0.35, 0.62)
+			for part in 2:
+				var pw: float = w * (split if part == 0 else 1.0 - split)
+				var px: float = off_x - w * (0.5 - split * 0.5) if part == 0 else off_x + w * (0.5 - (1.0 - split) * 0.5)
+				var ph: float = h * (randf_range(0.55, 1.0) if part == 0 else randf_range(0.30, 0.78))
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(pw, ph, d)
+				mi.mesh = bm
+				mi.position = Vector3(px, y + ph * 0.5, off_z)
+				mi.material_override = facade
+				root.add_child(mi)
+		else:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(w, h, d)
+			mi.mesh = bm
+			mi.position = Vector3(off_x, y + h * 0.5, off_z)
+			mi.material_override = facade
+			root.add_child(mi)
+		# 爆窗：面向道路的一侧随机几层留黑洞口
+		var holes := randi_range(1, 3)
+		for _k in holes:
+			var hw := w * randf_range(0.18, 0.4)
+			var hh := randf_range(1.0, 2.2)
+			var hole := MeshInstance3D.new()
+			var hm := BoxMesh.new()
+			hm.size = Vector3(hw, hh, 0.12)
+			hole.mesh = hm
+			hole.position = Vector3(off_x + randf_range(-w * 0.3, w * 0.3), y + randf_range(h * 0.25, h * 0.8), off_z + d * 0.5 + 0.04)
+			hole.material_override = dark_mat
+			root.add_child(hole)
+		y += h
+		cur_w = w
+		cur_d = d
+	# 屋顶残骸：碎板、通风箱、倾斜钢筋
+	for _k in randi_range(2, 4):
+		var rub := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		rm.size = Vector3(randf_range(0.6, 2.0), randf_range(0.15, 0.5), randf_range(0.6, 1.8))
+		rub.mesh = rm
+		rub.position = Vector3(off_x + randf_range(-cur_w * 0.35, cur_w * 0.35), total_h + 0.2, off_z + randf_range(-cur_d * 0.35, cur_d * 0.35))
+		rub.rotation = Vector3(randf_range(-0.2, 0.2), randf() * TAU, randf_range(-0.2, 0.2))
+		rub.material_override = roof_mat
+		root.add_child(rub)
+	for _k in randi_range(1, 3):
+		var rebar := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.02
+		cm.bottom_radius = 0.035
+		cm.height = randf_range(1.2, 3.0)
+		rebar.mesh = cm
+		rebar.position = Vector3(off_x + randf_range(-cur_w * 0.4, cur_w * 0.4), total_h + cm.height * 0.4, off_z + randf_range(-cur_d * 0.4, cur_d * 0.4))
+		rebar.rotation = Vector3(randf_range(-0.5, 0.5), randf() * TAU, randf_range(-0.5, 0.5))
+		rebar.material_override = _mat(Color(0.30, 0.22, 0.16))
+		root.add_child(rebar)
 	if far and randf() < 0.5:
 		var antenna := MeshInstance3D.new()
 		var am2 := CylinderMesh.new()
@@ -6783,9 +7083,20 @@ func _make_ruin_building(far: bool) -> Node3D:
 		am2.bottom_radius = 0.08
 		am2.height = randf_range(3.0, 8.0)
 		antenna.mesh = am2
-		antenna.position = Vector3(randf_range(-bm.size.x * 0.3, bm.size.x * 0.3), bm.size.y + am2.height * 0.5, 0)
+		antenna.position = Vector3(off_x + randf_range(-cur_w * 0.3, cur_w * 0.3), total_h + am2.height * 0.5, off_z)
 		antenna.material_override = _mat(Color(0.25, 0.25, 0.26))
 		root.add_child(antenna)
+	# 基座碎块：让楼体与地面咬合，而不是平插进土里
+	for _k in randi_range(2, 4):
+		var chunk := MeshInstance3D.new()
+		var km := BoxMesh.new()
+		km.size = Vector3(randf_range(0.8, 2.2), randf_range(0.3, 0.9), randf_range(0.8, 2.2))
+		chunk.mesh = km
+		chunk.position = Vector3(randf_range(-base_w * 0.6, base_w * 0.6), km.size.y * 0.5, randf_range(-base_d * 0.6, base_d * 0.6))
+		chunk.rotation.y = randf() * TAU
+		chunk.material_override = _mat(base.darkened(0.12))
+		root.add_child(chunk)
+	_solid_box(root, Vector3(base_w, total_h, base_d), Vector3(off_x, total_h * 0.5, off_z))
 	return root
 
 ## 程序化常青松树：短干 + 三层锥形树冠（自下而上收窄），灰绿做旧，整体随机缩放
@@ -7617,6 +7928,46 @@ func _build_vignette(root: Node3D, kind: String, idx: int) -> void:
 			pm2.cull_mode = BaseMaterial3D.CULL_DISABLED
 			board.material_override = pm2
 			root.add_child(board)
+		"note":
+			# 歪斜木牌 + 被雨泡皱的字条 + 靠在牌脚的背包
+			for px in [-0.72, 0.72]:
+				_prop_box(root, Vector3(0.09, 1.9, 0.09), Vector3(px, 0.95, 0), Color(0.40, 0.32, 0.24), Vector3(0.06, 0, 0.04))
+			_prop_box(root, Vector3(1.8, 1.0, 0.07), Vector3(0, 1.28, 0), Color(0.34, 0.28, 0.22), Vector3(0.05, 0, 0.03))
+			var paper := MeshInstance3D.new()
+			var qp := QuadMesh.new()
+			qp.size = Vector2(0.5, 0.64)
+			paper.mesh = qp
+			paper.position = Vector3(0.12, 1.3, -0.06)
+			paper.rotation = Vector3(0.04, PI, 0.04)
+			var ppm := StandardMaterial3D.new()
+			ppm.albedo_texture = _poster_tex(idx)
+			ppm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			ppm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			paper.material_override = ppm
+			root.add_child(paper)
+			_prop_box(root, Vector3(0.62, 0.82, 0.38), Vector3(1.15, 0.41, 0.42), Color(0.24, 0.30, 0.34), Vector3(0.1, 0.35, 0.08))
+		"leftover":
+			# 摊开的行李箱、散落衣物与一只相框：只留生活痕迹，不铺满
+			_prop_box(root, Vector3(1.0, 0.14, 0.66), Vector3(0, 0.10, 0), Color(0.28, 0.21, 0.14))
+			_prop_box(root, Vector3(1.0, 0.52, 0.07), Vector3(-0.5, 0.32, 0), Color(0.30, 0.23, 0.15), Vector3(0, 0, 0.42))
+			_prop_box(root, Vector3(1.0, 0.52, 0.07), Vector3(0.5, 0.32, 0), Color(0.30, 0.23, 0.15), Vector3(0, 0, -0.42))
+			var cloth_cols := [Color(0.46, 0.30, 0.28), Color(0.34, 0.38, 0.30), Color(0.52, 0.48, 0.36)]
+			for k in 3:
+				_prop_box(root, Vector3(randf_range(0.25, 0.5), 0.05, randf_range(0.2, 0.4)), Vector3(randf_range(-0.9, 0.9), 0.06, randf_range(0.3, 1.0)), cloth_cols[k], Vector3(0, randf() * TAU, 0))
+			_prop_box(root, Vector3(0.28, 0.36, 0.03), Vector3(-1.1, 0.2, 0.7), Color(0.52, 0.42, 0.28), Vector3(0.1, 0.5, 0.12))
+			var photo := MeshInstance3D.new()
+			var qph := QuadMesh.new()
+			qph.size = Vector2(0.2, 0.26)
+			photo.mesh = qph
+			photo.position = Vector3(-1.09, 0.21, 0.68)
+			photo.rotation = Vector3(0.1, 0.5, 0.12)
+			var phm := StandardMaterial3D.new()
+			phm.albedo_color = Color(0.78, 0.72, 0.58)
+			phm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			phm.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			photo.material_override = phm
+			root.add_child(photo)
+			_prop_box(root, Vector3(0.12, 0.1, 0.3), Vector3(1.0, 0.05, 0.9), Color(0.16, 0.14, 0.12), Vector3(0, 0.4, 0))
 		_:
 			_build_wreck(root)
 			_prop_box(root, Vector3(0.82, 0.52, 0.46), Vector3(-2.2, 0.26, 1.2), Color(0.50, 0.34, 0.22), Vector3(0, 0.4, 0))

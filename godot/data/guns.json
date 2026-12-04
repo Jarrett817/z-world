@@ -16,7 +16,8 @@
 			"muzzle": [0.0, 0.35, 2.972],
 			"grip": [0.0, -0.9, -1.37],
 			"fps_pos": [-0.115, 1.44, 0.42],
-			"fps_support": [0.09, 0.05, -0.11]
+			"fps_support": [0.09, 0.05, -0.11],
+			"bolt": {"time": 0.13, "pull": 0.026}
 		},
 		"ak": {
 			"name": "AKM 突击步枪",
@@ -33,7 +34,8 @@
 			"muzzle": [0.0, 0.6, -6.814],
 			"grip": [0.0, -1.2, 2.82],
 			"fps_pos": [-0.115, 1.44, 0.42],
-			"fps_support": [0.09, 0.05, -0.28]
+			"fps_support": [0.09, 0.05, -0.28],
+			"bolt": {"time": 0.16, "pull": 0.034}
 		},
 		"glock": {
 			"name": "格洛克 17",
@@ -50,7 +52,8 @@
 			"muzzle": [2.027, 1.9, -0.134],
 			"grip": [0.58, 0.8, -0.134],
 			"fps_pos": [-0.10, 1.40, 0.34],
-			"fps_support": [0.025, 0.015, -0.045]
+			"fps_support": [0.025, 0.015, -0.045],
+			"bolt": {"time": 0.09, "pull": 0.016}
 		},
 		"deagle": {
 			"name": "沙漠之鹰",
@@ -67,7 +70,8 @@
 			"muzzle": [134.4, 50.0, 0.0],
 			"grip": [-75.0, -45.0, 0.0],
 			"fps_pos": [-0.10, 1.40, 0.34],
-			"fps_support": [0.025, 0.015, -0.045]
+			"fps_support": [0.025, 0.015, -0.045],
+			"bolt": {"time": 0.14, "pull": 0.022}
 		}
 	},
 	"grenade": {
@@ -88,19 +92,31 @@
 		"look_pitch": 0.7,
 		"look_max_x": 0.07,
 		"look_max_y": 0.05,
-		"look_recover": 8.0
+		"look_recover": 8.0,
+		"hand_drift_x": 0.0035,
+		"hand_drift_y": 0.003,
+		"hand_drift_roll": 0.005,
+		"inertia": {"pos": 0.004, "max": 0.05, "recover": 9.0},
+		"ground": {
+			"asphalt": {"bob": 0.82, "sink": 0.004},
+			"gravel":  {"bob": 1.0,  "sink": 0.010},
+			"grass":   {"bob": 1.18, "sink": 0.016}
+		}
 	},
 	"ads": {
 		"fov": 52.0,
 		"pos": [0.0, 1.435, 0.27],
 		"sway_scale": 0.28,
 		"move_mul": 0.62,
+		"curve": 1.0,
 		"in": 0.13,
 		"out": 0.18
 	},
 	"anim": {
 		"reload_dip": 0.16,
 		"reload_roll": 0.55,
+		"mag_bump": 0.035,
+		"bolt_pull": 0.03,
 		"switch_time": 0.16,
 		"run_drop": 0.10,
 		"run_tilt": 0.30,
@@ -108,6 +124,8 @@
 		"kick_max": 0.10,
 		"kick_recover": 8.5,
 		"fire_shake": 0.075,
+		"fire_punch": 0.045,
+		"fire_fov": 1.4,
 		"eject": true
 	},
 	"npc_gunner": {

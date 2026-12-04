@@ -15,6 +15,9 @@ var _main: Node3D
 var _mats: Array[Material] = []
 const ROAD_DRY := Color(0.12, 0.145, 0.17)
 var _wet := 0.0
+## 三层空气透视：中景山体/地面淡出色与地平线霾色，由 main 从 world.json atmosphere 注入
+var _atmo_mid := Color(0.60, 0.72, 0.83)
+var _atmo_mid_strength := 0.4
 
 ## 雨天湿路面：压低粗糙度、加一点金属感并压暗底色，配合 SSR 才有可见反光
 func set_wetness(w: float) -> void:
@@ -40,7 +43,7 @@ const COL_HALF_X := 400.0
 const COL_STEP := 2.5
 const COL_BACK := 40.0    # 条带起点向后（+Z）覆盖
 const COL_FWD := 900.0    # 向前（-Z）覆盖
-const SURFACE_COUNT := 19
+const SURFACE_COUNT := 21
 
 func _ready() -> void:
 	# 静态碰撞体常驻，shape 随 rebuild 换新（真实地形高度，丧尸/车/人贴地）
@@ -160,8 +163,14 @@ func _surface_arrays(index: int, start_z: float) -> Array:
 			return _water(start_z, 1.0)
 		17:
 			return _side_roads(start_z, false)
-		_:
+		18:
 			return _side_roads(start_z, true)
+		19:
+			# 路面裂缝：细窄暗色条带，沿路随机分叉
+			return _road_cracks(start_z)
+		_:
+			# 路面积水：贴近路面的反光椭圆片
+			return _road_puddles(start_z)
 
 func _ensure_materials() -> void:
 	if not _mats.is_empty():
@@ -200,6 +209,29 @@ void fragment() {
 }
 """
 	water_mat.shader = wsh
+	var crack_mat := _mat(Color(1.0, 1.0, 1.0), 0.98)
+	var puddle_sh := Shader.new()
+	puddle_sh.code = """
+shader_type spatial;
+render_mode cull_disabled, unshaded, depth_draw_never, blend_mix;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
+	// 越接近平视越亮：低角度看水面主要反射天空，俯视则透出底下深色
+	float fres = pow(1.0 - clamp(v.y, 0.0, 1.0), 2.2);
+	float ripple = sin(wpos.x * 2.7 + TIME * 1.6) * sin(wpos.z * 3.3 - TIME * 1.2);
+	vec3 sky = vec3(0.62, 0.78, 0.93);
+	vec3 deep = vec3(0.10, 0.13, 0.15);
+	vec3 col = mix(deep, sky, 0.30 + fres * 0.55 + ripple * 0.05);
+	ALBEDO = col;
+	ALPHA = 0.62 + fres * 0.28;
+}
+"""
+	var puddle_mat := ShaderMaterial.new()
+	puddle_mat.shader = puddle_sh
 	_mats = [
 		_mat(Color(0.20, 0.38, 0.17), 1.0),
 		_mat(Color(0.34, 0.43, 0.22), 1.0),
@@ -220,7 +252,25 @@ void fragment() {
 		water_mat,
 		_mat(Color(0.29, 0.235, 0.155), 1.0),
 		_mat(Color(0.13, 0.125, 0.12), 0.98),
+		crack_mat,
+		puddle_mat,
 	]
+
+## 三层空气透视注入：中景山体 / 地平线山脊 / 地面淡出分三档独立调
+func set_atmosphere(cfg: Dictionary) -> void:
+	_ensure_materials()
+	var mid: Array = cfg.get("mid", {}).get("color", [0.60, 0.72, 0.83])
+	var horizon: Array = cfg.get("horizon", {}).get("color", [0.70, 0.79, 0.88])
+	_atmo_mid = Color(float(mid[0]), float(mid[1]), float(mid[2]))
+	_atmo_mid_strength = clampf(float(cfg.get("mid", {}).get("ground_strength", 0.4)), 0.0, 1.0)
+	var mid_col := _atmo_mid
+	var hz_col := Color(float(horizon[0]), float(horizon[1]), float(horizon[2]))
+	for i in [9, 10]:
+		(_mats[i] as StandardMaterial3D).albedo_color = mid_col.darkened(0.18)
+	for i in [11, 12]:
+		(_mats[i] as StandardMaterial3D).albedo_color = mid_col
+	for i in [13, 14]:
+		(_mats[i] as StandardMaterial3D).albedo_color = hz_col
 
 ## 生成一条沿路弯曲的条带（x0/x1 为相对路中心的横向范围，nx 为横向细分数）
 ## 顶点叠加确定性多频噪声色，做出柏油/泥地旧化斑驳，避免纯色塑料感
@@ -313,7 +363,7 @@ func _mottle(x: float, z: float, zone: String = "", is_ground := false) -> Color
 		var mid: float = sin(x * 0.13 + z * 0.09) * 0.5 + sin(x * 0.05 - z * 0.11) * 0.5
 		var c := Color(v, v, v) * zmul * (1.0 + big * 0.14 + mid * 0.045)
 		var far: float = smoothstep(60.0, 240.0, dx)
-		return c.lerp(Color(0.72, 0.8, 0.87), far * 0.4)
+		return c.lerp(_atmo_mid, far * _atmo_mid_strength)
 	var dry: float = sin(x * 0.05 + z * 0.031) * 0.5 + sin(x * 0.013 - z * 0.017) * 0.5
 	if dx < ROAD_HALF:
 		var wear: float = smoothstep(1.1, 1.7, dx) * (1.0 - smoothstep(2.6, 3.2, dx))
@@ -565,6 +615,97 @@ func _ridge(start_z: float, side_x: float, width: float = 200.0, h_scale: float 
 		var r := i * 2
 		indices.append(r); indices.append(r + 1); indices.append(r + 3)
 		indices.append(r); indices.append(r + 3); indices.append(r + 2)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_INDEX] = indices
+	return arr
+
+## 确定性哈希：同一世界位置每次重建得到相同裂缝/积水
+func _dh(z: float, salt: int) -> float:
+	return fposmod(sin(z * 0.371 + float(salt) * 17.17) * 43758.5453, 1.0)
+
+## 路面裂缝：沿路随机出现、缓慢延伸的暗色细带，偶尔分叉
+func _road_cracks(start_z: float) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var dark := Color(0.055, 0.06, 0.07)
+	var step := 9.0
+	for i in int(SPAN / step):
+		var z0 := start_z - float(i) * step - 4.5
+		var h := _dh(z0, 1)
+		if h > 0.42:
+			continue
+		var x0: float = _main.road_x(z0) + (_dh(z0, 2) - 0.5) * 11.0
+		var p := Vector2(x0, z0)
+		var ang := (_dh(z0, 3) - 0.5) * 1.3
+		var segs := 3 + int(_dh(z0, 4) * 3.0)
+		for k in segs:
+			var sl := 1.0 + _dh(p.y + float(k), 5) * 1.8
+			var dir := Vector2(sin(ang + (_dh(p.y, 6) - 0.5) * 0.5), cos(ang))
+			var p2 := p + dir * sl
+			var half := Vector2(-dir.y, dir.x).normalized() * (0.025 + _dh(p.y, 7) * 0.03)
+			var y1: float = _main.ground_height(p.x, p.y) + 0.014
+			var y2: float = _main.ground_height(p2.x, p2.y) + 0.014
+			var base := verts.size()
+			verts.append(Vector3(p.x - half.x, y1, p.y - half.y))
+			verts.append(Vector3(p.x + half.x, y1, p.y + half.y))
+			verts.append(Vector3(p2.x + half.x, y2, p2.y + half.y))
+			verts.append(Vector3(p2.x - half.x, y2, p2.y - half.y))
+			for _n in 4:
+				normals.append(Vector3.UP)
+				colors.append(dark)
+			indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+			p = p2
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		colors.append_array([dark, dark, dark])
+		indices.append_array([0, 1, 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_COLOR] = colors
+	arr[Mesh.ARRAY_INDEX] = indices
+	return arr
+
+## 路面积水：碟形椭圆片，靠 shader 做低角度天空反射与细微波纹
+func _road_puddles(start_z: float) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var step := 16.0
+	var ring := 12
+	for i in int(SPAN / step):
+		var z0 := start_z - float(i) * step - 8.0
+		var h := _dh(z0, 9)
+		if h > 0.38:
+			continue
+		var cx: float = _main.road_x(z0) + (_dh(z0, 10) - 0.5) * 9.5
+		var rx := 0.55 + _dh(z0, 11) * 1.25
+		var rz := 1.0 + _dh(z0, 12) * 2.4
+		var y: float = _main.ground_y(z0) + 0.018
+		var center := verts.size()
+		verts.append(Vector3(cx, y, z0))
+		normals.append(Vector3.UP)
+		var row := verts.size()
+		for k in ring:
+			var a := TAU * float(k) / float(ring)
+			var wobble := 0.82 + _dh(z0 + float(k) * 0.7, 13) * 0.3
+			verts.append(Vector3(cx + cos(a) * rx * wobble, y, z0 + sin(a) * rz * wobble))
+			normals.append(Vector3.UP)
+		for k in ring:
+			var a := row + k
+			var b := row + (k + 1) % ring
+			indices.append_array(PackedInt32Array([center, b, a]))
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		indices.append_array([0, 1, 2])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts

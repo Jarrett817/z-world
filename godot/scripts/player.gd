@@ -97,12 +97,29 @@ var _bob_roll := 0.0
 var _breath_y := 0.0
 var _breath_roll := 0.0
 var _move_speed := 0.0
+## 地面手感：柏油/碎石/草地不同的步伐幅度与脚下沉降
+var _ground_bob := 1.0
+var _ground_sink := 0.0
+var _ground_sink_target := 0.0
+## 静止手持飘移（低频平滑漂移，区别于呼吸）
+var _drift_t := 0.0
+var _hand_drift := Vector2.ZERO
+## 武器惯性：急停/转向时枪身慢半拍
+var _inertia := Vector2.ZERO
+var _prev_local_vel := Vector3.ZERO
+## 拉栓/套筒行程与开火屏幕冲击
+var _bolt_t := 0.0
+var _bolt_dur := 0.0
+var _cam_kick := 0.0
+var _cam_kick_vel := 0.0
+var _fov_kick := 0.0
 
 ## 瞄准与动作表现（参数见 guns.json ads/anim 节）：右键 ADS、开火上抬、换弹/换枪程序动画、抛壳
 var _ads_cfg: Dictionary = {}
 var _anim_cfg: Dictionary = {}
 var _ads := false
-var _ads_t := 0.0        # 0..1 ADS 过渡
+var _ads_t := 0.0        # 0..1 ADS 过渡（线性时间）
+var _ads_raw := 0.0      # 线性插值进度，_ads_t 为曲线缓动后的可视值
 var _kick := 0.0         # 开火累积上抬（弧度），指数回正
 var _fire_shake := 0.0   # 开火瞬间镜头轻抖
 var _switch_t := 0.0     # 换枪动作剩余时间
@@ -325,8 +342,13 @@ func _exit() -> void:
 	_firing = false
 	_ads = false
 	_ads_t = 0.0
+	_ads_raw = 0.0
 	_kick = 0.0
 	_fire_shake = 0.0
+	_cam_kick = 0.0
+	_cam_kick_vel = 0.0
+	_fov_kick = 0.0
+	_bolt_t = 0.0
 	if fps:
 		toggle_fps()
 	if mode == Mode.RV_WALK:
@@ -420,9 +442,15 @@ func _physics_process(delta: float) -> void:
 		_finish_reload()
 	# 动作表现：ADS 过渡、后坐回正、换枪计时、换弹包络、抛壳飞行
 	_switch_t = maxf(0.0, _switch_t - delta)
-	_ads_t = move_toward(_ads_t, 1.0 if _ads else 0.0, delta / maxf(0.01, float(_ads_cfg.get("in" if _ads else "out", 0.15))))
+	_ads_raw = move_toward(_ads_raw, 1.0 if _ads else 0.0, delta / maxf(0.01, float(_ads_cfg.get("in" if _ads else "out", 0.15))))
+	_ads_t = _ads_ease(_ads_raw)
 	_kick = lerpf(_kick, 0.0, clampf(delta * float(_anim_cfg.get("kick_recover", 7.0)), 0.0, 1.0))
 	_fire_shake = maxf(0.0, _fire_shake - delta * 4.5)
+	# 开火屏幕冲击：短促后退位移 + 阻尼回弹 + 轻微广角
+	_cam_kick_vel += (-_cam_kick * 120.0 - _cam_kick_vel * 18.0) * delta
+	_cam_kick = maxf(0.0, _cam_kick + _cam_kick_vel * delta)
+	_fov_kick = lerpf(_fov_kick, 0.0, clampf(delta * 9.0, 0.0, 1.0))
+	_bolt_t = maxf(0.0, _bolt_t - delta)
 	_reload_p = (1.0 - reload_t / maxf(0.01, float(_cfg()["reload_time"]))) if reload_t > 0.0 else 0.0
 	_eject_t = maxf(0.0, _eject_t - delta)
 	_update_shells(delta)
@@ -561,21 +589,59 @@ func _move_foot(delta: float) -> void:
 		_cur_anim = want
 		_anim.play(want, 0.15)
 
-## 持枪晃动解算：呼吸（双频正弦）+ 步伐 bob（Lissajous）+ 视角惯性滞后
+## ADS 曲线：线性进度映射为 S 形缓动，起手快、收束稳；curve 0 保留线性
+func _ads_ease(t: float) -> float:
+	var k := clampf(float(_ads_cfg.get("curve", 1.0)), 0.0, 1.0)
+	var s := t * t * (3.0 - 2.0 * t)
+	return lerpf(t, s, k)
+
+## 脚下地面判定：柏油 / 碎石路肩 / 草地各自有不同的 bob 幅度与下沉量（边界平滑混合）
+func _update_ground_feel(delta: float) -> void:
+	var d: float = absf(global_position.x - float(main_node.road_x(global_position.z)))
+	var road_half := float(main_node.ROAD_HALF)
+	var asphalt := 1.0 - smoothstep(road_half - 0.8, road_half + 1.2, d)
+	var grass := smoothstep(20.0, 23.5, d)
+	var gravel := clampf(1.0 - asphalt - grass, 0.0, 1.0)
+	var gcfg: Dictionary = _sway_cfg.get("ground", {})
+	var a: Dictionary = gcfg.get("asphalt", {})
+	var g: Dictionary = gcfg.get("gravel", {})
+	var s: Dictionary = gcfg.get("grass", {})
+	var bob_target := asphalt * float(a.get("bob", 0.82)) + gravel * float(g.get("bob", 1.0)) + grass * float(s.get("bob", 1.18))
+	var sink_target := asphalt * float(a.get("sink", 0.004)) + gravel * float(g.get("sink", 0.010)) + grass * float(s.get("sink", 0.016))
+	_ground_bob = lerpf(_ground_bob, bob_target, clampf(delta * 7.0, 0.0, 1.0))
+	_ground_sink_target = lerpf(_ground_sink_target, sink_target, clampf(delta * 7.0, 0.0, 1.0))
+
+## 持枪晃动解算：呼吸（双频正弦）+ 步伐 bob（Lissajous）+ 视角惯性滞后 + 静止手持飘移
 func _update_sway(delta: float) -> void:
 	_sway_t += delta
+	_drift_t += delta
+	_update_ground_feel(delta)
 	# 步伐幅度按移动速度渐变（起跑快淡入、停下慢淡出）
 	var target_amp := clampf(_move_speed / WALK_SPEED, 0.0, 1.0)
 	_bob_amp = lerpf(_bob_amp, target_amp, delta * (5.0 if target_amp > _bob_amp else 3.0))
 	var freq := 1.55 + 0.85 * clampf(_move_speed / RUN_SPEED, 0.0, 1.0)
 	_bob_phase += delta * TAU * freq
-	_bob_x = cos(_bob_phase) * float(_sway_cfg.get("bob_x", 0.0075)) * _bob_amp
-	_bob_y = sin(_bob_phase * 2.0) * float(_sway_cfg.get("bob_y", 0.006)) * _bob_amp
-	_bob_roll = cos(_bob_phase) * float(_sway_cfg.get("bob_roll", 0.008)) * _bob_amp
+	_bob_x = cos(_bob_phase) * float(_sway_cfg.get("bob_x", 0.0075)) * _bob_amp * _ground_bob
+	_bob_y = sin(_bob_phase * 2.0) * float(_sway_cfg.get("bob_y", 0.006)) * _bob_amp * _ground_bob
+	_bob_roll = cos(_bob_phase) * float(_sway_cfg.get("bob_roll", 0.008)) * _bob_amp * _ground_bob
 	# 呼吸：移动时减弱 70%，原地端枪时最明显
 	var br := (sin(_sway_t * 1.35) * 0.6 + sin(_sway_t * 2.13 + 1.7) * 0.4) * (1.0 - _bob_amp * 0.7)
 	_breath_y = br * float(_sway_cfg.get("breath_y", 0.004))
 	_breath_roll = br * float(_sway_cfg.get("breath_roll", 0.0015))
+	# 静止手持飘移：低频双正弦，无规律但不抖，移动时淡出
+	var idle := clampf(1.0 - _bob_amp * 1.6, 0.0, 1.0)
+	var dx := sin(_drift_t * 0.57) * 0.6 + sin(_drift_t * 1.13 + 2.0) * 0.4
+	var dy := sin(_drift_t * 0.71 + 1.1) * 0.6 + sin(_drift_t * 1.47 + 0.3) * 0.4
+	_hand_drift = Vector2(dx, dy) * idle
+	# 武器惯性：按相机朝向把速度变化分解为左右/前后滞后，急停时枪先向前冲再回位
+	var local_vel: Vector3 = Basis(Vector3.UP, aim_yaw).inverse() * velocity
+	var acc := (local_vel - _prev_local_vel) / maxf(delta, 0.001)
+	_prev_local_vel = local_vel
+	var icfg: Dictionary = _sway_cfg.get("inertia", {})
+	var lag_target := Vector2(-acc.x, -acc.z) * float(icfg.get("pos", 0.004))
+	var lag_max := float(icfg.get("max", 0.05))
+	lag_target = lag_target.clamp(Vector2(-lag_max, -lag_max), Vector2(lag_max, lag_max))
+	_inertia = _inertia.lerp(lag_target, clampf(delta * float(icfg.get("recover", 9.0)), 0.0, 1.0))
 	# 视角惯性：枪滞后于视线，转头/抬枪时枪口先甩后收
 	var dyaw := aim_yaw - _prev_yaw
 	var dpitch := aim_pitch - _prev_pitch
@@ -591,12 +657,30 @@ func _update_sway(delta: float) -> void:
 	_bob_roll *= sway_mul
 	_breath_y *= sway_mul
 	_breath_roll *= sway_mul
+	_hand_drift *= sway_mul
+	_inertia *= sway_mul
 	_look_sway *= sway_mul
-	# 第一人称步伐浮动：镜头上下起伏 + 轻微侧移与翻滚，和枪身 bob 同相位
+	# 第一人称步伐浮动：镜头上下起伏 + 轻微侧移与翻滚，和枪身 bob 同相位；不同地面下沉量不同
 	var cam_on := 1.0 if _first_person() else 0.0
-	_cam_bob.y = sin(_bob_phase * 2.0) * _bob_amp * 0.016 * cam_on
+	_ground_sink = _ground_sink_target * _bob_amp * cam_on * maxf(0.0, -sin(_bob_phase * 2.0))
+	_cam_bob.y = sin(_bob_phase * 2.0) * _bob_amp * 0.016 * cam_on - _ground_sink
 	_cam_bob.x = cos(_bob_phase) * _bob_amp * 0.010 * cam_on
 	_cam_roll = cos(_bob_phase) * _bob_amp * 0.007 * cam_on
+
+## 0..1 区间内的单峰包络（用于换弹/拉栓分阶段动作）
+func _window(p: float, a: float, b: float) -> float:
+	if p <= a or p >= b or b <= a:
+		return 0.0
+	return sin(PI * (p - a) / (b - a))
+
+## 换弹节奏：先压枪下沉、中段换弹匣、末段拉栓/推套筒，三个阶段分开驱动
+func _reload_pose() -> Dictionary:
+	var p := clampf(_reload_p, 0.0, 1.0)
+	return {
+		"env": smoothstep(0.0, 0.16, p) * (1.0 - smoothstep(0.78, 1.0, p)),
+		"mag": _window(p, 0.36, 0.64),
+		"bolt": _window(p, 0.66, 0.94),
+	}
 
 ## 统一写枪挂点姿态：后坐 + 开火上抬 + sway + ADS 靠中 + 换弹/换枪/跑动程序动画
 func _apply_gun(delta: float) -> void:
@@ -608,10 +692,13 @@ func _apply_gun(delta: float) -> void:
 	if mode == Mode.ON_FOOT and _ads_t > 0.0:
 		var ap: Array = _ads_cfg.get("pos", [-0.10, 1.24, 0.24])
 		base_pos = base_pos.lerp(Vector3(ap[0], ap[1], ap[2]), _ads_t)
-	# 换弹单峰包络下沉；换枪起手重压后抬回；跑动低持侧倾
-	var reload_env := sin(PI * _reload_p) if _reload_p > 0.0 else 0.0
+	# 换弹分阶段：整体下沉 → 换弹匣顿挫 → 拉栓/套筒行程；换枪起手重压后抬回；跑动低持侧倾
+	var rp := _reload_pose()
+	var reload_env: float = rp["env"]
+	var mag_env: float = rp["mag"]
+	var bolt_env: float = rp["bolt"]
 	if _fps_support != null:
-		_fps_support.position = _fps_support_pos + Vector3(-0.02, -0.15, 0.07) * reload_env
+		_fps_support.position = _fps_support_pos + Vector3(-0.02, -0.15, 0.07) * reload_env + Vector3(0.0, -0.035, 0.05) * mag_env
 	var switch_env := 0.0
 	var switch_time := float(_anim_cfg.get("switch_time", 0.16))
 	if _switch_t > 0.0 and switch_time > 0.0:
@@ -619,17 +706,24 @@ func _apply_gun(delta: float) -> void:
 	var run_env := 0.0
 	if mode == Mode.ON_FOOT:
 		run_env = clampf((_move_speed - WALK_SPEED * 1.05) / maxf(0.01, RUN_SPEED - WALK_SPEED * 1.05), 0.0, 1.0) * (1.0 - _ads_t)
-	var dip := reload_env * float(_anim_cfg.get("reload_dip", 0.16)) + switch_env * 0.22 + run_env * float(_anim_cfg.get("run_drop", 0.10))
-	gun.rotation.x = -view_pitch - _recoil * 0.22 + _look_sway.y + run_env * 0.25
+	var dip := reload_env * float(_anim_cfg.get("reload_dip", 0.16)) + mag_env * float(_anim_cfg.get("mag_bump", 0.035)) + switch_env * 0.22 + run_env * float(_anim_cfg.get("run_drop", 0.10))
+	# 拉栓/套筒：开火后的短促行程，以及换弹末段的手动上膛
+	var bolt_cfg: Dictionary = _cfg().get("bolt", {})
+	var bolt_shot := 0.0
+	if _bolt_dur > 0.0 and _bolt_t > 0.0:
+		bolt_shot = _bolt_t / _bolt_dur
+	var bolt_dist := float(bolt_cfg.get("pull", _anim_cfg.get("bolt_pull", 0.03)))
+	var bolt_pull := (bolt_shot + bolt_env) * bolt_dist
+	gun.rotation.x = -view_pitch - _recoil * 0.22 + _look_sway.y + run_env * 0.25 + bolt_env * 0.04
 	# 第一人称枪在视线右侧，向内收敛少量，让枪口对齐准星而不是平行外偏
 	gun.rotation.y = _look_sway.x + (0.19 if _first_person() and mode != Mode.SUNROOF else 0.0)
-	gun.rotation.z = _bob_roll + _look_sway.x * 0.3 + _breath_roll + reload_env * float(_anim_cfg.get("reload_roll", 0.55)) + run_env * float(_anim_cfg.get("run_tilt", 0.30))
-	gun.position.x = base_pos.x + _bob_x + _look_sway.x * 0.35
-	gun.position.z = base_pos.z - _recoil * 0.03
+	gun.rotation.z = _bob_roll + _look_sway.x * 0.3 + _breath_roll + reload_env * float(_anim_cfg.get("reload_roll", 0.55)) + mag_env * 0.16 + bolt_env * 0.06 + run_env * float(_anim_cfg.get("run_tilt", 0.30)) + _hand_drift.x * float(_sway_cfg.get("hand_drift_roll", 0.005)) + _inertia.x * 0.8
+	gun.position.x = base_pos.x + _bob_x + _look_sway.x * 0.35 + _hand_drift.x * float(_sway_cfg.get("hand_drift_x", 0.0035)) + _inertia.x * 0.5
+	gun.position.z = base_pos.z - _recoil * 0.03 + bolt_pull + _inertia.y * 1.6
 	var base_y := base_pos.y
 	if mode == Mode.ON_FOOT and _crouching:
 		base_y = minf(base_y, 0.99)
-	var target_y := base_y + _bob_y + _breath_y - dip
+	var target_y := base_y + _bob_y + _breath_y - dip - _ground_sink + _hand_drift.y * float(_sway_cfg.get("hand_drift_y", 0.003))
 	if mode == Mode.RV_WALK:
 		target_y -= 0.21   # 车内把枪与手沉到画面底缘，让出前方过道视野（弹道从相机出，不影响瞄准）
 	if mode == Mode.ON_FOOT:
@@ -843,8 +937,8 @@ func _aim_and_camera(delta: float) -> void:
 	model_root.position.y = 0.0
 	if mode == Mode.RV_WALK:
 		# 车内：aim_yaw 是 rv 本地朝向，相机直接用本地变换（车转弯不甩视角）+ 步伐浮动
-		var eye := Vector3(_cam_bob.x, FPS_EYE + _cam_bob.y, 0)
-		var head_basis := Basis(Vector3.UP, aim_yaw) * Basis(Vector3.RIGHT, aim_pitch) * Basis(Vector3.BACK, _cam_roll)
+		var eye := Vector3(_cam_bob.x, FPS_EYE + _cam_bob.y + _breath_y * 1.5, 0)
+		var head_basis := Basis(Vector3.UP, aim_yaw) * Basis(Vector3.RIGHT, aim_pitch) * Basis(Vector3.BACK, _cam_roll + _breath_roll)
 		cam.transform = Transform3D(head_basis, eye)
 		_apply_gun(delta)
 		return
@@ -859,7 +953,7 @@ func _aim_and_camera(delta: float) -> void:
 		if mode == Mode.SUNROOF:
 			eye_h = FPS_EYE_PRONE
 			eye_back = -0.30   # 与站立视角保持相同的枪后距离
-		cam.global_position = global_position + Vector3(0, eye_h, 0) + back * eye_back + right * _cam_bob.x + Vector3.UP * _cam_bob.y
+		cam.global_position = global_position + Vector3(0, eye_h, 0) + back * eye_back + right * _cam_bob.x + Vector3.UP * (_cam_bob.y + _breath_y * 1.5)
 	else:
 		if mode == Mode.ON_FOOT:
 			# 原生形状扫掠同时处理墙体与身后上坡，命中后自动缩短肩后距离
@@ -869,12 +963,15 @@ func _aim_and_camera(delta: float) -> void:
 			# 车顶卧姿：保留贴近车顶的专用跟拍机位
 			cam.global_position = global_position + Vector3(0, 2.2, 0) + back * 3.6
 			cam.global_position.y = maxf(cam.global_position.y, main_node.ground_height(cam.global_position.x, cam.global_position.z) + 0.35)
+	# 开火冲击：先给相机一点短促后退和上扬，再按弹簧回位（走位时不改变瞄准基准）
+	if _cam_kick > 0.0001:
+		cam.global_position += back * _cam_kick + Vector3.UP * _cam_kick * 0.3
 	var look_dir := (cam_basis * Vector3(0, 0, -1)).rotated(right, view_pitch)
 	cam.look_at(cam.global_position + look_dir * 10.0, Vector3.UP)
-	if fps and _cam_roll != 0.0:
-		cam.rotate_object_local(Vector3.FORWARD, _cam_roll)
-	# ADS 收窄视野；开火瞬间小幅镜头抖动（旋转偏移，不影响瞄准基准）
-	cam.fov = lerpf(68.0, float(_ads_cfg.get("fov", 52.0)), _ads_t)
+	if fps and (_cam_roll != 0.0 or _breath_roll != 0.0):
+		cam.rotate_object_local(Vector3.FORWARD, _cam_roll + _breath_roll)
+	# ADS 收窄视野（S 形曲线）；开火瞬间轻微广角冲击 + 小幅旋转抖动
+	cam.fov = lerpf(68.0, float(_ads_cfg.get("fov", 52.0)), _ads_t) + _fov_kick
 	if _fire_shake > 0.001:
 		cam.rotate_object_local(Vector3.RIGHT, randf_range(-1.0, 1.0) * _fire_shake * 0.4)
 		cam.rotate_object_local(Vector3.FORWARD, randf_range(-1.0, 1.0) * _fire_shake * 0.35)
@@ -918,6 +1015,15 @@ func _try_fire() -> void:
 	# 开火上抬累积 + 镜头轻抖 + 抛壳
 	_kick = minf(_kick + float(_anim_cfg.get("kick_pitch", 0.018)), float(_anim_cfg.get("kick_max", 0.10)))
 	_fire_shake = float(_anim_cfg.get("fire_shake", 0.06))
+	# 短促屏幕冲击：相机后坐位移 + 轻微广角，随后弹簧回位
+	_cam_kick = maxf(_cam_kick, float(_anim_cfg.get("fire_punch", 0.045)))
+	_cam_kick_vel = 0.0
+	_fov_kick = maxf(_fov_kick, float(_anim_cfg.get("fire_fov", 1.4)))
+	# 半自动枪每发套筒/枪机后坐行程
+	var bolt_cfg: Dictionary = _cfg().get("bolt", {})
+	if not bool(_cfg()["auto"]):
+		_bolt_dur = float(bolt_cfg.get("time", 0.12))
+		_bolt_t = _bolt_dur
 	_eject_shell()
 	main_node.sfx.play("gunshot", 0.9 if _suppressed else 1.0, 0.05, -10.0 if _suppressed else 2.0)
 	# 准星收敛弹道：先求相机中心射线目标点，实弹从枪口朝该点飞（排除自身与房车）

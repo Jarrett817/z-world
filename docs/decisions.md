@@ -290,3 +290,14 @@
 
 **待决**：无。触屏手雷已在战斗 HUD 补按钮；车顶固定双哨兵位、更多枪械 GLB（狙击枪等）、成熟性感风二次元角色资产为后续任务。
 
+## 2026-12-04 · 表现层：三层空气透视走数据，废墟楼走程序化模块
+
+**决策**：空气透视拆成 `world.json atmosphere.near/mid/horizon` 三层：near 驱动 Environment 雾，mid 驱动 60–240m 地面淡出与中景山脊材质，horizon 驱动最远山脊与晴天天空地平线。程序化废墟楼不再单盒，改为 2–4 段错位退台模块 + 断顶 + 爆窗 + 屋顶/基座残骸；路面裂缝与积水作为 terrain 新 surface 确定性生成，避免额外 Decal 依赖（GL Compatibility 不支持 Decal）。
+
+**理由**：
+- 单一 Environment 雾无法同时表达近雾、中景雾与地平线霾；拆到 fog/地形材质/天空三处，各自有独立调参入口且不引入 Forward+ 专属特性
+- GL Compatibility 下没有 Decal/Screen-space Reflection；积水用无光照透明 shader 做视角相关天空色反射，裂缝直接烤进地形条带，流式重建自动一致且零额外节点
+- 手感参数全部进 `guns.json`，换弹/拉栓分阶段仅驱动视觉位移，不改射速、后坐数值与弹药逻辑
+
+**待决**：无。
+
