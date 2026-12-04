@@ -13,6 +13,9 @@ const RAIL_SEG := 4.0
 
 var _main: Node3D
 var _mats: Array[Material] = []
+var _noise_albedo: NoiseTexture2D   # 细节噪声（三平面）：暗部到亮部的表面斑驳
+var _noise_rough: NoiseTexture2D    # 粗糙度噪声：同一噪声源的不同重映射，干湿颗粒感分层
+var _noise_detail: FastNoiseLite
 const ROAD_DRY := Color(0.12, 0.145, 0.17)
 var _wet := 0.0
 ## 三层空气透视：中景山体/地面淡出色与地平线霾色，由 main 从 world.json atmosphere 注入
@@ -43,7 +46,7 @@ const COL_HALF_X := 400.0
 const COL_STEP := 2.5
 const COL_BACK := 40.0    # 条带起点向后（+Z）覆盖
 const COL_FWD := 900.0    # 向前（-Z）覆盖
-const SURFACE_COUNT := 21
+const SURFACE_COUNT := 23
 
 func _ready() -> void:
 	# 静态碰撞体常驻，shape 随 rebuild 换新（真实地形高度，丧尸/车/人贴地）
@@ -168,14 +171,20 @@ func _surface_arrays(index: int, start_z: float) -> Array:
 		19:
 			# 路面裂缝：细窄暗色条带，沿路随机分叉
 			return _road_cracks(start_z)
-		_:
+		20:
 			# 路面积水：贴近路面的反光椭圆片
 			return _road_puddles(start_z)
+		21:
+			# 路面贴花层：油污、轮胎痕、沥青修补块、井盖，合并为单 surface 单 draw call
+			return _road_decals(start_z)
+		_:
+			# 路侧结构细节：路缘石、排水沟、路面接缝、护栏螺栓、轮廓桩，合并单 surface
+			return _road_structure(start_z)
 
 func _ensure_materials() -> void:
 	if not _mats.is_empty():
 		return
-	var rail_mat := _mat(Color(0.48, 0.55, 0.58), 0.8)
+	var rail_mat := _detail_mat(Color(0.48, 0.55, 0.58), 0.8, 2.2)
 	rail_mat.metallic = 0.15
 	# 远山走大气透视：近山蓝绿灰、远山淡青蓝（越远越偏天色），告别绿色塑料薄片
 	var ridge_mat := _mat(Color(0.42, 0.58, 0.58), 1.0)
@@ -210,6 +219,9 @@ void fragment() {
 """
 	water_mat.shader = wsh
 	var crack_mat := _mat(Color(1.0, 1.0, 1.0), 0.98)
+	var decal_mat := _mat(Color(1.0, 1.0, 1.0), 0.72)
+	decal_mat.vertex_color_use_as_albedo = true
+	var structure_mat := _detail_mat(Color(1.0, 1.0, 1.0), 0.86, 1.6)
 	var puddle_sh := Shader.new()
 	puddle_sh.code = """
 shader_type spatial;
@@ -234,9 +246,9 @@ void fragment() {
 	puddle_mat.shader = puddle_sh
 	_mats = [
 		_mat(Color(0.20, 0.38, 0.17), 1.0),
-		_mat(Color(0.34, 0.43, 0.22), 1.0),
-		_mat(Color(0.34, 0.43, 0.22), 1.0),
-		_mat(Color(0.12, 0.145, 0.17), 0.95),
+		_detail_mat(Color(0.34, 0.43, 0.22), 1.0, 0.55),
+		_detail_mat(Color(0.34, 0.43, 0.22), 1.0, 0.55),
+		_detail_mat(Color(0.12, 0.145, 0.17), 0.95, 0.45),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
 		_mat(Color(0.95, 0.72, 0.25), 0.9),
@@ -254,6 +266,8 @@ void fragment() {
 		_mat(Color(0.13, 0.125, 0.12), 0.98),
 		crack_mat,
 		puddle_mat,
+		decal_mat,
+		structure_mat,
 	]
 
 ## 三层空气透视注入：中景山体 / 地平线山脊 / 地面淡出分三档独立调
@@ -712,6 +726,268 @@ func _road_puddles(start_z: float) -> Array:
 	arr[Mesh.ARRAY_NORMAL] = normals
 	arr[Mesh.ARRAY_INDEX] = indices
 	return arr
+
+## 路面贴花层：轮胎磨痕、油污、沥青修补块、井盖。全部合并进一个 surface，重建后不跳动
+func _road_decals(start_z: float) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var step := 4.0
+	# 四条车道磨痕：轮距固定、深浅随路段确定性起伏
+	for i in int(SPAN / step):
+		var za: float = start_z - float(i) * step
+		var zb: float = za - step
+		var rxa: float = _main.road_x(za)
+		var rxb: float = _main.road_x(zb)
+		var gya: float = _main.ground_y(za) + 0.02
+		var gyb: float = _main.ground_y(zb) + 0.02
+		var wear_seed := _dh(za * 0.37, 41)
+		if wear_seed < 0.12:
+			continue
+		var tone := 0.075 + wear_seed * 0.035
+		var col := Color(tone, tone * 1.12, tone * 1.28)
+		for off in [-4.9, -1.6, 1.6, 4.9]:
+			_append_quad(verts, normals, colors, indices,
+				Vector3(rxa + off, gya, za), Vector3(rxb + off, gyb, zb), 0.19, col)
+	# 油污 / 修补块 / 井盖：按里程确定性分布，密度不均匀
+	var cell := 21.0
+	for i in int(SPAN / cell):
+		var z0: float = start_z - (float(i) + 0.37) * cell
+		var h := _dh(z0, 42)
+		var rx: float = _main.road_x(z0)
+		var gy: float = _main.ground_y(z0)
+		if h < 0.5:
+			# 油污：深色不规则斑块，靠路肩或车道中央
+			var off := (_dh(z0, 43) - 0.5) * 11.0
+			var y := gy + 0.03
+			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0),
+				0.45 + _dh(z0, 44) * 1.3, 0.8 + _dh(z0, 45) * 2.1, 11, Color(0.045, 0.05, 0.058))
+		elif h < 0.72:
+			# 沥青修补块：比原路面略浅/略深的矩形补丁
+			var off := (_dh(z0, 46) - 0.5) * 8.0
+			var l := 2.2 + _dh(z0, 47) * 4.0
+			var tone := 0.135 if _dh(z0, 48) > 0.5 else 0.095
+			var y := gy + 0.024
+			_append_quad(verts, normals, colors, indices,
+				Vector3(rx + off, y, z0), Vector3(rx + off, y, z0 - l), 0.85 + _dh(z0, 49) * 0.5,
+				Color(tone, tone * 1.08, tone * 1.18))
+		elif h < 0.82:
+			# 井盖：深色圆盘 + 外圈微亮边
+			var off := (_dh(z0, 50) - 0.5) * 9.0
+			var y := gy + 0.028
+			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0), 0.38, 0.38, 12, Color(0.075, 0.078, 0.082))
+			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y + 0.004, z0), 0.30, 0.30, 12, Color(0.115, 0.118, 0.12))
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		colors.append_array([Color.WHITE, Color.WHITE, Color.WHITE])
+		indices.append_array([0, 1, 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_COLOR] = colors
+	arr[Mesh.ARRAY_INDEX] = indices
+	return arr
+
+## 路侧结构层：路缘石、排水沟、路面伸缩缝、护栏螺栓、轮廓桩。合并单 surface 单 draw call
+func _road_structure(start_z: float) -> Array:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var steps := int(SPAN / SEG_LEN)
+	var curb_col := Color(0.60, 0.59, 0.55)
+	var gutter_col := Color(0.065, 0.07, 0.075)
+	for i in steps:
+		var za: float = start_z - float(i) * SEG_LEN
+		var zb: float = za - SEG_LEN
+		var rxa: float = _main.road_x(za)
+		var rxb: float = _main.road_x(zb)
+		var gya: float = _main.ground_y(za)
+		var gyb: float = _main.ground_y(zb)
+		for side: float in [-1.0, 1.0]:
+			# 排水沟：路沿内侧一条潮湿暗带
+			_append_quad(verts, normals, colors, indices,
+				Vector3(rxa + side * (ROAD_HALF - 0.62), gya + 0.022, za),
+				Vector3(rxb + side * (ROAD_HALF - 0.62), gyb + 0.022, zb), 0.16, gutter_col)
+			# 路缘石：沿路连续的浅色石条，把柏油和路肩分开
+			var cx: float = rxa + side * (ROAD_HALF + 0.17)
+			var cx2: float = rxb + side * (ROAD_HALF + 0.17)
+			var cz := (za + zb) * 0.5
+			var cz_len := absf(za - zb)
+			_append_cuboid(verts, normals, colors, indices,
+				Vector3((cx + cx2) * 0.5, (gya + gyb) * 0.5 + 0.055, cz),
+				Vector3(0.32, 0.22, cz_len), curb_col)
+	# 伸缩缝：每 6m 一道细暗线，和两侧路缘石形成路面尺度参考
+	for i in int(SPAN / 6.0):
+		var zj: float = start_z - float(i) * 6.0 - 3.0
+		var rx: float = _main.road_x(zj)
+		var y: float = _main.ground_y(zj) + 0.026
+		_append_quad(verts, normals, colors, indices,
+			Vector3(rx - ROAD_HALF + 0.1, y, zj), Vector3(rx + ROAD_HALF - 0.1, y, zj), 0.035,
+			Color(0.05, 0.055, 0.06))
+	# 护栏螺栓：立柱位置两侧各两枚，正对路面
+	for i in int(SPAN / RAIL_SEG):
+		var z: float = start_z - float(i) * RAIL_SEG
+		var gy: float = _main.ground_y(z)
+		for side in [-1.0, 1.0]:
+			var broken: bool = fmod(float(i) + (1.0 if side > 0.0 else 7.0), 15.0) == 0.0 \
+				or _main.junction_gap(z, side)
+			if broken:
+				continue
+			var bx: float = _main.road_x(z) + side * (RAIL_OFFSET - 0.135)
+			for by in [0.57, 0.73]:
+				_append_billboard(verts, normals, colors, indices,
+					Vector3(bx, gy + by, z), Vector3(-side, 0, 0), 0.035, 0.035, Color(0.66, 0.68, 0.68))
+	# 轮廓桩：每 24m 一根白柱黑基座，夜间反光条的替代
+	for i in int(SPAN / 24.0):
+		var z2: float = start_z - float(i) * 24.0 - 12.0
+		var gy2: float = _main.ground_y(z2)
+		for side in [-1.0, 1.0]:
+			var px: float = _main.road_x(z2) + side * (ROAD_HALF + 0.55)
+			_append_cuboid(verts, normals, colors, indices,
+				Vector3(px, gy2 + 0.42, z2), Vector3(0.09, 0.84, 0.09), Color(0.84, 0.84, 0.8))
+			_append_cuboid(verts, normals, colors, indices,
+				Vector3(px, gy2 + 0.11, z2), Vector3(0.15, 0.22, 0.15), Color(0.12, 0.12, 0.12))
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		colors.append_array([Color.WHITE, Color.WHITE, Color.WHITE])
+		indices.append_array([0, 1, 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_COLOR] = colors
+	arr[Mesh.ARRAY_INDEX] = indices
+	return arr
+
+## 沿 a→b 的水平四边形带（half_w 为横向半宽），用于磨痕/沟槽/接缝
+func _append_quad(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+		indices: PackedInt32Array, pa: Vector3, pb: Vector3, half_w: float, col: Color) -> void:
+	var d := pb - pa
+	d.y = 0.0
+	if d.length() < 0.001:
+		return
+	var s := Vector3(-d.z, 0, d.x).normalized() * half_w
+	var base := verts.size()
+	verts.append(pa - s); verts.append(pa + s); verts.append(pb + s); verts.append(pb - s)
+	for k in 4:
+		normals.append(Vector3.UP)
+		colors.append(col)
+	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+## 圆盘状贴花（油污/井盖）
+func _append_blob(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+		indices: PackedInt32Array, center: Vector3, rx: float, rz: float, ring: int, col: Color) -> void:
+	var ci := verts.size()
+	verts.append(center)
+	normals.append(Vector3.UP)
+	colors.append(col)
+	var row := verts.size()
+	for k in ring:
+		var a := TAU * float(k) / float(ring)
+		var wobble := 0.84 + _dh(center.z + float(k) * 0.73, 51) * 0.28
+		verts.append(center + Vector3(cos(a) * rx * wobble, 0, sin(a) * rz * wobble))
+		normals.append(Vector3.UP)
+		colors.append(col)
+	for k in ring:
+		var a2 := row + k
+		var b2 := row + (k + 1) % ring
+		indices.append_array(PackedInt32Array([ci, b2, a2]))
+
+## 轴对齐立方体（路缘石/轮廓桩/螺栓座）
+func _append_cuboid(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+		indices: PackedInt32Array, center: Vector3, size: Vector3, col: Color) -> void:
+	var h := size * 0.5
+	var p: Array[Vector3] = []
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				p.append(center + Vector3(sx * h.x, sy * h.y, sz * h.z))
+	# 顶点序：0(-,-,-) 1(-,-,+) 2(-,+,-) 3(-,+,+) 4(+,-,-) 5(+,-,+) 6(+,+,-) 7(+,+,+)
+	var faces := [
+		[[0, 1, 3, 2], Vector3.LEFT],
+		[[4, 6, 7, 5], Vector3.RIGHT],
+		[[0, 4, 5, 1], Vector3.DOWN],
+		[[2, 3, 7, 6], Vector3.UP],
+		[[0, 2, 6, 4], Vector3.FORWARD],
+		[[1, 5, 7, 3], Vector3.BACK],
+	]
+	for f in faces:
+		var base := verts.size()
+		for idx in f[0]:
+			verts.append(p[idx])
+			normals.append(f[1])
+			colors.append(col)
+		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+## 面向法线的方形贴片（护栏螺栓等小件）
+func _append_billboard(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray,
+		indices: PackedInt32Array, center: Vector3, normal: Vector3, hw: float, hh: float, col: Color) -> void:
+	var n := normal.normalized()
+	var right := Vector3.UP.cross(n).normalized()
+	var up := Vector3.UP
+	var base := verts.size()
+	verts.append(center - right * hw + up * hh)
+	verts.append(center - right * hw - up * hh)
+	verts.append(center + right * hw - up * hh)
+	verts.append(center + right * hw + up * hh)
+	for k in 4:
+		normals.append(n)
+		colors.append(col)
+	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+## 程序化细节噪声：一张 albedo 斑驳 + 一张粗糙度重映射，共用同一 FBM 源
+func _ensure_noise() -> void:
+	if _noise_detail != null:
+		return
+	var n := FastNoiseLite.new()
+	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n.frequency = 0.028
+	n.fractal_type = FastNoiseLite.FRACTAL_FBM
+	n.fractal_octaves = 5
+	n.fractal_lacunarity = 2.07
+	n.fractal_gain = 0.58
+	_noise_detail = n
+	var ga := Gradient.new()
+	ga.set_color(0, Color(0.72, 0.72, 0.72))
+	ga.set_color(1, Color(1.0, 1.0, 1.0))
+	ga.add_point(0.55, Color(0.90, 0.90, 0.90))
+	_noise_albedo = NoiseTexture2D.new()
+	_noise_albedo.width = 256
+	_noise_albedo.height = 256
+	_noise_albedo.seamless = true
+	_noise_albedo.seamless_blend_skirt = 0.12
+	_noise_albedo.generate_mipmaps = true
+	_noise_albedo.noise = n
+	_noise_albedo.color_ramp = ga
+	var gr := Gradient.new()
+	gr.set_color(0, Color(0.42, 0.42, 0.42))
+	gr.set_color(1, Color(1.0, 1.0, 1.0))
+	gr.add_point(0.5, Color(0.74, 0.74, 0.74))
+	_noise_rough = NoiseTexture2D.new()
+	_noise_rough.width = 256
+	_noise_rough.height = 256
+	_noise_rough.seamless = true
+	_noise_rough.seamless_blend_skirt = 0.12
+	_noise_rough.generate_mipmaps = true
+	_noise_rough.noise = n
+	_noise_rough.color_ramp = gr
+
+## 带程序化噪声 + 三平面映射的材质：无需 UV，曲面/盒体都能均匀铺细节
+func _detail_mat(col: Color, rough: float, scale: float) -> StandardMaterial3D:
+	_ensure_noise()
+	var m := _mat(col, rough)
+	m.albedo_texture = _noise_albedo
+	m.roughness_texture = _noise_rough
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(scale, scale, scale)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
 
 func _mat(col: Color, rough: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

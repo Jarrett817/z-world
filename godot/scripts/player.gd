@@ -16,7 +16,7 @@ const GUN_POS_PRONE := Vector3(-0.3043, 0.1447, 0.4909)   # 免费卧姿第 0 �
 const FPS_EYE := 1.62        # 站立眼高
 const FPS_EYE_CROUCH := 1.05 # 下蹲眼高
 const FPS_EYE_PRONE := 0.56  # 与站立视角一致：相机高于 M4 枪线约 0.16m
-const FPS_ARM_STRETCH := 1.10  # 第一人称轻微补臂展；过大非均匀缩放会让前臂/手变形
+const FPS_ARM_STRETCH := 1.16  # 第一人称补臂展；过大非均匀缩放会让前臂/手变形
 
 enum Mode { ON_FOOT, SUNROOF, RV_WALK }
 
@@ -64,19 +64,9 @@ var fps := false             # 第一人称视角（V / HUD 视角按钮）
 var _skel: Skeleton3D        # hero 骨架（FPS 时缩 Head 骨隐头）
 var _head_bone := -1
 var _hood_bones: Array[int] = []   # 兜帽骨骼：第一人称一并缩零，否则大兜帽会罩住镜头
-# 独立 FPS 视角模型：挂在相机下的程序化双臂 + 枪，第一人称替代完整人物手臂（无拉伸、无身体遮挡）
-var _fps_rig: Node3D
-var _vm_upper: float = 0.28   # 上臂长（_ready 时用 hero 实测骨长覆盖）
-var _vm_lower: float = 0.26   # 前臂长
-var _vm_r_upper: MeshInstance3D
-var _vm_r_lower: MeshInstance3D
-var _vm_r_hand: MeshInstance3D
-var _vm_l_upper: MeshInstance3D
-var _vm_l_lower: MeshInstance3D
-var _vm_l_hand: MeshInstance3D
-var _vm_coat_mat: StandardMaterial3D
-var _vm_skin_mat: StandardMaterial3D
-var _vm_active := false
+# 全身第一人称：相机贴 Head 骨、双臂 IK 贴枪，完整人物身体保留（只隐藏头/发）
+var _head_world := Vector3.ZERO    # 每帧缓存的头部骨骼世界位置（相机眼位）
+var _fps_body_hidden := false      # ADS 时临时隐藏身体，避免近裁剪面破面
 var touch_move := Vector2.ZERO   # HUD 虚拟摇杆输入（-1..1），与键盘并存
 var _airborne := false           # 跳跃滞空中（落地才恢复贴地）
 var _crouching := false
@@ -221,17 +211,14 @@ func _ready() -> void:
 				"upper_length": upper_ref.origin.distance_to(lower_ref.origin),
 				"lower_length": lower_ref.origin.distance_to(hand_ref.origin),
 			}
-	# 用 hero 实测骨长驱动独立 FPS 手臂，保证比例与角色一致
-	if _fps_arm_refs.has("R"):
-		_vm_upper = float(_fps_arm_refs["R"]["upper_length"])
-		_vm_lower = float(_fps_arm_refs["R"]["lower_length"])
+	# 用 hero 实测骨长驱动双臂 IK，保证比例与角色一致
 	_equip_current()
 	cam = Camera3D.new()
 	cam.fov = 68.0
-	cam.near = 0.16   # 第一人称裁掉贴脸的兜帽/衣领内壁，枪与手在 0.3m 外不受影响
+	cam.near = 0.12   # 全身第一人称：裁掉贴脸衣领/兜帽内壁，手臂与枪在 0.3m 外不受影响
 	cam.current = false
 	add_child(cam)
-	_build_fps_viewmodel()
+	cam.attributes = main_node._cam_attrs
 	# 下车第三人称使用原生伸缩臂；相机仍由玩家脚本控制，车内/车顶专用机位不受影响
 	_camera_arm = SpringArm3D.new()
 	_camera_arm.spring_length = 4.5
@@ -299,6 +286,9 @@ func _equip_current() -> void:
 	_fps_support = Node3D.new()
 	var support_pos: Array = cfg["fps_support"]
 	_fps_support_pos = Vector3(support_pos[0], support_pos[1], support_pos[2])
+	if _first_person() and mode != Mode.SUNROOF:
+		# 全身第一人称相机前置后，护木位置略向枪口方向前移，左手才能落在护木上
+		_fps_support_pos.z += 0.16
 	_fps_support.position = _fps_support_pos
 	var fps_pos: Array = cfg.get("fps_pos", [GUN_POS.x, GUN_POS.y, GUN_POS.z])
 	_fps_gun_pos = Vector3(fps_pos[0], fps_pos[1], fps_pos[2])
@@ -688,10 +678,15 @@ func _apply_gun(delta: float) -> void:
 	var view_pitch := aim_pitch + _kick
 	var base_pos: Vector3 = GUN_POS_PRONE if mode == Mode.SUNROOF else GUN_POS
 	if _first_person() and mode != Mode.SUNROOF:
-		base_pos = _fps_gun_pos
+		# 全身第一人称：枪压到胸口高度、略前推，双臂自然下垂握持，不挡眼睛
+		base_pos = _fps_gun_pos + Vector3(0.0, -0.22, 0.08)
 	if mode == Mode.ON_FOOT and _ads_t > 0.0:
 		var ap: Array = _ads_cfg.get("pos", [-0.10, 1.24, 0.24])
-		base_pos = base_pos.lerp(Vector3(ap[0], ap[1], ap[2]), _ads_t)
+		var ads_pos := Vector3(ap[0], ap[1], ap[2])
+		if _first_person():
+			# 相机已前置到肩前 0.30m，ADS 枪位同步前移，保持瞄具与眼位的相对距离
+			ads_pos.z += 0.30
+		base_pos = base_pos.lerp(ads_pos, _ads_t)
 	# 换弹分阶段：整体下沉 → 换弹匣顿挫 → 拉栓/套筒行程；换枪起手重压后抬回；跑动低持侧倾
 	var rp := _reload_pose()
 	var reload_env: float = rp["env"]
@@ -715,8 +710,8 @@ func _apply_gun(delta: float) -> void:
 	var bolt_dist := float(bolt_cfg.get("pull", _anim_cfg.get("bolt_pull", 0.03)))
 	var bolt_pull := (bolt_shot + bolt_env) * bolt_dist
 	gun.rotation.x = -view_pitch - _recoil * 0.22 + _look_sway.y + run_env * 0.25 + bolt_env * 0.04
-	# 第一人称枪在视线右侧，向内收敛少量，让枪口对齐准星而不是平行外偏
-	gun.rotation.y = _look_sway.x + (0.19 if _first_person() and mode != Mode.SUNROOF else 0.0)
+	# 第一人称枪在视线右侧，向内收敛少量让枪口对准准星；ADS 时收敛归零，否则近距瞄具会严重右偏
+	gun.rotation.y = _look_sway.x + ((0.19 * (1.0 - _ads_t)) if _first_person() and mode != Mode.SUNROOF else 0.0)
 	gun.rotation.z = _bob_roll + _look_sway.x * 0.3 + _breath_roll + reload_env * float(_anim_cfg.get("reload_roll", 0.55)) + mag_env * 0.16 + bolt_env * 0.06 + run_env * float(_anim_cfg.get("run_tilt", 0.30)) + _hand_drift.x * float(_sway_cfg.get("hand_drift_roll", 0.005)) + _inertia.x * 0.8
 	gun.position.x = base_pos.x + _bob_x + _look_sway.x * 0.35 + _hand_drift.x * float(_sway_cfg.get("hand_drift_x", 0.0035)) + _inertia.x * 0.5
 	gun.position.z = base_pos.z - _recoil * 0.03 + bolt_pull + _inertia.y * 1.6
@@ -731,18 +726,25 @@ func _apply_gun(delta: float) -> void:
 	else:
 		gun.position.y = target_y
 	_align_fps_hands()
-	_update_fps_viewmodel(delta)
+	# ADS 时枪贴近眼睛，隐藏身体避免近裁剪面切出手臂破面；退出 ADS 立即恢复完整身体
+	var hide_body := _first_person() and mode == Mode.ON_FOOT and _ads_t > 0.6
+	if hide_body != _fps_body_hidden:
+		_fps_body_hidden = hide_body
+		for m in _body_meshes:
+			m.visible = not hide_body
 
-## 完整人物双手对齐枪挂点，后坐、换弹和 ADS 时仍保持握把/护木接触（独立 viewmodel 激活时跳过）
+## 完整人物双手对齐枪挂点：右手握把、左手护木，后坐/换弹/ADS 时始终贴合
 func _align_fps_hands() -> void:
-	if _vm_active or not _first_person() or mode == Mode.SUNROOF:
+	if not _first_person() or mode == Mode.SUNROOF or not _fps_arm_refs.has("R"):
 		return
+	if _ads_t > 0.6:
+		return   # ADS 时身体隐藏（枪贴近瞄具），避免手臂穿过近裁剪面
 	var right_pose := gun.global_transform * Transform3D(Basis(), -GUN_POS) * _fps_right_ref
-	_pose_fps_arm("R", right_pose)
-	_pose_fps_arm("L", _fps_support.global_transform)
+	_pose_fps_arm("R", right_pose, Vector3(0, -0.4, 0))
+	_pose_fps_arm("L", _fps_support.global_transform, Vector3(0, -1.2, 0))
 
-## 两段手臂保持原骨长，只旋转肩/肘/腕，避免直接移动腕骨造成袖口拉皮
-func _pose_fps_arm(side: String, target: Transform3D) -> void:
+## 两段手臂保持原骨长，只旋转肩/肘/腕；pole_bias 把肘部压向下方，避免前臂横在镜头前
+func _pose_fps_arm(side: String, target: Transform3D, pole_bias := Vector3.ZERO) -> void:
 	var ref: Dictionary = _fps_arm_refs[side]
 	var root := model_root.global_transform
 	var upper_ref: Transform3D = root * ref["upper_ref"]
@@ -753,7 +755,7 @@ func _pose_fps_arm(side: String, target: Transform3D) -> void:
 	var lower_length: float = float(ref["lower_length"]) * FPS_ARM_STRETCH
 	var dist := clampf(to_target.length(), absf(upper_length - lower_length) + 0.001, upper_length + lower_length - 0.001)
 	var dir := to_target.normalized()
-	var pole := lower_ref.origin - shoulder
+	var pole := lower_ref.origin - shoulder + pole_bias
 	var bend := (pole - dir * pole.dot(dir)).normalized()
 	var along := (upper_length * upper_length + dist * dist - lower_length * lower_length) / (2.0 * dist)
 	var height := sqrt(maxf(0.0, upper_length * upper_length - along * along))
@@ -779,116 +781,15 @@ static func _stretch_basis(b: Basis, axis: Vector3, s: float) -> Basis:
 		Vector3(k * n.z * n.x, k * n.z * n.y, 1.0 + k * n.z * n.z))
 	return b * sm
 
-## 构建独立 FPS 视角模型：挂在相机下的程序化双臂（第一人称替代完整人物手臂）
-func _build_fps_viewmodel() -> void:
-	_fps_rig = Node3D.new()
-	_fps_rig.name = "fps_rig"
-	cam.add_child(_fps_rig)
-	_vm_coat_mat = StandardMaterial3D.new()
-	_vm_coat_mat.albedo_color = Color(0.07, 0.07, 0.08)
-	_vm_coat_mat.roughness = 0.72
-	_vm_skin_mat = StandardMaterial3D.new()
-	_vm_skin_mat.albedo_color = Color(0.79, 0.63, 0.51)
-	_vm_skin_mat.roughness = 0.85
-	var mk_limb := func(radius: float, height: float, mat: Material) -> MeshInstance3D:
-		var mi := MeshInstance3D.new()
-		var cm := CapsuleMesh.new()
-		cm.radius = radius
-		cm.height = height
-		mi.mesh = cm
-		mi.material_override = mat
-		mi.visible = false
-		_fps_rig.add_child(mi)
-		return mi
-	var mk_hand := func() -> MeshInstance3D:
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.042
-		sm.height = 0.084
-		mi.mesh = sm
-		mi.material_override = _vm_skin_mat
-		mi.visible = false
-		_fps_rig.add_child(mi)
-		return mi
-	_vm_r_upper = mk_limb.call(0.047, _vm_upper, _vm_coat_mat)
-	_vm_r_lower = mk_limb.call(0.041, _vm_lower, _vm_coat_mat)
-	_vm_r_hand = mk_hand.call()
-	_vm_l_upper = mk_limb.call(0.047, _vm_upper, _vm_coat_mat)
-	_vm_l_lower = mk_limb.call(0.041, _vm_lower, _vm_coat_mat)
-	_vm_l_hand = mk_hand.call()
-
-## 两骨 IK：返回肘位置（肩 S、腕 W、上长 Lu、下长 Ll、pole 弯曲方向）
-func _ik_elbow(s: Vector3, w: Vector3, lu: float, ll: float, pole: Vector3) -> Vector3:
-	var to := w - s
-	var dist := clampf(to.length(), absf(lu - ll) + 0.001, lu + ll - 0.001)
-	if dist < 0.001:
-		return s
-	var dir := to / dist
-	var along := (lu * lu + dist * dist - ll * ll) / (2.0 * dist)
-	var h := sqrt(maxf(0.0, lu * lu - along * along))
-	var proj := pole - dir * pole.dot(dir)
-	if proj.length() < 0.001:
-		proj = Vector3.UP - dir * dir.y
-	proj = proj.normalized()
-	return s + dir * along + proj * h
-
-## 每帧把 FPS 双臂对齐到枪（右手握把、左手护木），手臂从相机肩部伸出、无拉伸
-func _update_fps_viewmodel(_delta: float) -> void:
-	if not _vm_active or _fps_rig == null or gun == null:
-		return
-	var cam_inv := _fps_rig.global_transform.affine_inverse()
-	# 右手腕 = 枪挂点（grip 已对齐到 gun 原点）；左手腕 = 护木 support
-	var wr := cam_inv * gun.global_transform
-	var wl := wr
-	if _fps_support != null:
-		wl = cam_inv * _fps_support.global_transform
-	var pole := _fps_rig.global_transform.basis.inverse() * Vector3.DOWN
-	# 肩部锚点：下压外移，让出画面中央视野；略前伸缩短到枪的距离
-	# 车内 fov=86 近处物体显大，肩部再下压让上臂沉到画面底缘外，只露前臂与手
-	var in_rv := mode == Mode.RV_WALK
-	var sh_y := -0.56 if in_rv else -0.42
-	var sh_x := 0.22 if in_rv else 0.24
-	var sh_z := -0.10 if in_rv else -0.04
-	var sr := Vector3(sh_x, sh_y, sh_z)
-	var sl := Vector3(-sh_x, sh_y, sh_z)
-	var er := _ik_elbow(sr, wr.origin, _vm_upper, _vm_lower, pole)
-	var el := _ik_elbow(sl, wl.origin, _vm_upper, _vm_lower, pole)
-	var place := func(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
-		mi.position = (a + b) * 0.5
-		var d := b - a
-		if d.length() > 0.001:
-			mi.basis = Basis(Quaternion(Vector3.UP, d.normalized()))
-	place.call(_vm_r_upper, sr, er)
-	place.call(_vm_r_lower, er, wr.origin)
-	_vm_r_hand.position = wr.origin
-	_vm_r_hand.basis = _vm_r_lower.basis
-	place.call(_vm_l_upper, sl, el)
-	place.call(_vm_l_lower, el, wl.origin)
-	_vm_l_hand.position = wl.origin
-	_vm_l_hand.basis = _vm_l_lower.basis
-
-## 第一/第三人称显隐切换：viewmodel 激活时隐藏 hero 全身，反之恢复原逻辑
+## 第一/第三人称显隐：全身第一人称保留身体与双臂，仅隐藏头/发并把头骨缩零
 func _sync_fps_visibility() -> void:
-	var use_vm := _first_person() and mode != Mode.SUNROOF
-	_vm_active = use_vm
-	if _fps_rig != null:
-		_fps_rig.visible = use_vm
-		for m in [_vm_r_upper, _vm_r_lower, _vm_r_hand, _vm_l_upper, _vm_l_lower, _vm_l_hand]:
-			if m != null:
-				m.visible = use_vm
-	if use_vm:
-		for m in _body_meshes:
-			m.visible = false
-		_set_head_visible(false)
-		if _skel != null and _head_bone >= 0:
-			_skel.set_bone_pose_scale(_head_bone, Vector3.ZERO)
-	else:
-		var body_visible := not (fps and mode == Mode.SUNROOF)
-		for m in _body_meshes:
-			m.visible = body_visible
-		_set_head_visible(not fps)
-		if _skel != null and _head_bone >= 0:
-			_skel.set_bone_pose_scale(_head_bone, Vector3.ONE if not fps else Vector3.ZERO)
+	var body_visible := not (fps and mode == Mode.SUNROOF)
+	_fps_body_hidden = false
+	for m in _body_meshes:
+		m.visible = body_visible
+	_set_head_visible(not fps)
+	if _skel != null and _head_bone >= 0:
+		_skel.set_bone_pose_scale(_head_bone, Vector3.ZERO if fps else Vector3.ONE)
 
 ## 抛壳：轻量弹壳按抛物线飞出，落地即消失（不用刚体，避免每发创建物理体）
 func _eject_shell() -> void:
@@ -930,6 +831,15 @@ func _update_shells(delta: float) -> void:
 			node.queue_free()
 			_shells.remove_at(i)
 
+## 相机眼位：直接取 Head 骨世界位置（头骨缩零不影响平移），骨骼缺失时退回站立眼高
+func _head_bone_world() -> Vector3:
+	if _skel != null and _head_bone >= 0:
+		var xf: Transform3D = _skel.global_transform * _skel.get_bone_global_pose(_head_bone)
+		if xf.origin.length_squared() > 0.001:
+			_head_world = xf.origin + Vector3(0, 0.10, 0)
+			return _head_world
+	return global_position + Vector3(0, FPS_EYE, 0)
+
 func _aim_and_camera(delta: float) -> void:
 	# 身体随瞄准转身（GLB 正面朝 +Z，瞄准基准是 -Z，故补 180°）
 	model_root.rotation.y = aim_yaw + PI
@@ -947,13 +857,16 @@ func _aim_and_camera(delta: float) -> void:
 	var right := cam_basis.x
 	var back := cam_basis.z   # 瞄准基准 -Z，+Z 即玩家身后
 	if fps:
-		# 第一人称：相机贴眼位（下蹲降眼高；车顶卧姿眼位移到前伸的头部），全身可见仅头骨缩零
-		var eye_h := FPS_EYE_CROUCH if _crouching else FPS_EYE
-		var eye_back := -0.12   # 眼位略前于躯干，避免自己的领口/兜帽挡住镜头（视角模型）
+		# 全身第一人称：相机贴 Head 骨（随动画呼吸/步伐自然起伏），下蹲时整体压低
+		var eye_back := -0.30   # 相机前置到肩前：裁掉上臂，只露前臂与手，避免第一人称出现整条大臂横在镜头前
 		if mode == Mode.SUNROOF:
-			eye_h = FPS_EYE_PRONE
+			var eye_h := FPS_EYE_PRONE
 			eye_back = -0.30   # 与站立视角保持相同的枪后距离
-		cam.global_position = global_position + Vector3(0, eye_h, 0) + back * eye_back + right * _cam_bob.x + Vector3.UP * (_cam_bob.y + _breath_y * 1.5)
+			cam.global_position = global_position + Vector3(0, eye_h, 0) + back * eye_back + right * _cam_bob.x + Vector3.UP * (_cam_bob.y + _breath_y * 1.5)
+		else:
+			var head_pos := _head_bone_world()
+			var crouch_drop := (FPS_EYE - FPS_EYE_CROUCH) if _crouching else 0.0
+			cam.global_position = head_pos + back * eye_back + right * _cam_bob.x + Vector3.UP * (_cam_bob.y + _breath_y * 1.5 - crouch_drop)
 	else:
 		if mode == Mode.ON_FOOT:
 			# 原生形状扫掠同时处理墙体与身后上坡，命中后自动缩短肩后距离

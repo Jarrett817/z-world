@@ -84,12 +84,15 @@ var rv_model: Node3D
 var roof_rig: Node3D   # 车顶护栏/踏板挂点：跟 rv_model 一起俯仰侧倾，避免与车壳分离悬空
 var interior: Node3D
 var cam: Camera3D
+var _cam_attrs: CameraAttributesPractical   # 轻景深（远景柔化），主相机与战斗相机共用
 var sun: DirectionalLight3D
 var sky_fill: DirectionalLight3D  # 冷色天空补光，压住卡通明暗的暗部
 var sky_mat: ProceduralSkyMaterial
 var env: Environment
 var cloud_dome: MeshInstance3D
 var cloud_mat: ShaderMaterial
+var _skyline: MeshInstance3D        # 远景城市视差层（程序化天际线）
+var _skyline_mat: ShaderMaterial
 var hud: CanvasLayer
 var terrain: MeshInstance3D
 var rain: CPUParticles3D
@@ -176,6 +179,7 @@ var _zones: Array = []        # 固定景观段（data/terrain_zones.json）
 var _route: Array = []        # 固定道路中心线与海拔控制点（km 升序）
 var _wrecks: Array = []       # 撞飞后待落地冻结的障碍残骸
 var scenery_z := -20.0
+var _clutter_z := -14.0              # 近景小杂物生成前沿（纸箱/锥桶/垃圾/油桶）
 var sign_z := -50.0 * KMH_FACTOR   # 里程碑路牌：首块在 50km 处
 var _detour_z := -JUNCTION_EVERY   # 可探索支路扫描游标（对齐 -n*JUNCTION_EVERY 岔路网格）
 var pole_z := -40.0                # 电线杆生成前沿
@@ -353,6 +357,7 @@ func _ready() -> void:
 	_build_rv()
 	_build_driver()
 	_build_camera()
+	_build_city_backdrop()
 	_build_weather()
 	_build_hud()
 	_build_music()
@@ -411,6 +416,7 @@ func _ready() -> void:
 		animal_z = rv.global_position.z - 120.0
 		lamp_z = rv.global_position.z - 30.0
 		scenery_z = rv.global_position.z - 20.0
+		_clutter_z = rv.global_position.z - 14.0
 		pole_z = rv.global_position.z - 40.0
 		bird_z = rv.global_position.z - 60.0
 		_litter_z = rv.global_position.z - 90.0
@@ -689,6 +695,7 @@ func save_settings() -> void:
 # ---------- 相机（追尾 / 驾驶舱 / 车内） ----------
 func _process(delta: float) -> void:
 	_update_clouds(delta)
+	_update_city_backdrop()
 	if _drive_test and not _drive_started:
 		_drive_started = true
 		var ev := InputEventKey.new()
@@ -1340,6 +1347,12 @@ func _build_sky() -> void:
 	environment.tonemap_exposure = 1.03
 	# 卡通明暗保留接触阴影与间接光，用清晰色块而不是灰雾统一环境
 	environment.ssao_enabled = true
+	environment.ssao_radius = 1.1
+	environment.ssao_intensity = 2.4
+	environment.ssao_power = 1.6
+	environment.ssao_detail = 0.6
+	environment.ssao_horizon = 0.06
+	environment.ssao_sharpness = 0.85
 	environment.ssil_enabled = true
 	environment.adjustment_enabled = true
 	environment.adjustment_saturation = 1.07
@@ -1457,6 +1470,94 @@ func _update_clouds(_delta: float) -> void:
 	if cloud_dome == null:
 		return
 	cloud_dome.global_position = Vector3(cam.global_position.x, 0.0, cam.global_position.z)
+
+## 远景城市视差层：三层程序化天际线随相机位移产生视差，避免远城像一张贴纸
+func _build_city_backdrop() -> void:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
+
+uniform vec4 far_col : source_color = vec4(0.66, 0.74, 0.80, 1.0);
+uniform vec4 mid_col : source_color = vec4(0.54, 0.63, 0.70, 1.0);
+uniform vec4 near_col : source_color = vec4(0.42, 0.51, 0.58, 1.0);
+uniform float amount = 0.62;
+varying vec3 lpos;
+
+float hash1(float n) {
+	return fract(sin(n * 127.1) * 43758.5453);
+}
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+	           mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// 分块楼群：cell 宽窄随机，楼顶在块内起伏，避免规则方波
+float skyline(float a, float freq, float seed) {
+	float s = a * freq + seed;
+	float cell = floor(s);
+	float f = fract(s);
+	float h = 0.20 + hash1(cell) * 0.30;
+	float roof = vnoise(vec2(cell * 0.7 + seed, 3.0)) * 0.06;
+	return h + roof + (0.5 - abs(f - 0.5)) * 0.02;
+}
+void vertex() {
+	lpos = VERTEX;
+}
+void fragment() {
+	float ang = atan(lpos.x, lpos.z);
+	float y = lpos.y / 420.0 + 0.5;
+	// 相机世界位移制造层间视差：近层移动快、远层几乎不动
+	float pan = CAMERA_POSITION_WORLD.x * 0.00042 + CAMERA_POSITION_WORLD.z * 0.00026;
+	float far_top = skyline(ang, 5.0, 2.0) + pan * 0.16;
+	float mid_top = skyline(ang * 1.17, 8.5, 11.0) + pan * 0.32;
+	float near_top = skyline(ang * 1.31, 13.0, 23.0) + pan * 0.55;
+	float far_m = smoothstep(far_top + 0.004, far_top - 0.004, y) * step(0.001, y);
+	float mid_m = smoothstep(mid_top + 0.004, mid_top - 0.004, y) * step(0.001, y);
+	float near_m = smoothstep(near_top + 0.004, near_top - 0.004, y) * step(0.001, y);
+	// 稀疏亮窗：只在中远层，密度很低，像废墟里残留的几盏灯
+	vec2 wcell = floor(vec2(ang * 150.0, y * 150.0));
+	float win = step(0.985, hash2(wcell + vec2(3.0, 7.0)));
+	float win2 = step(0.992, hash2(wcell + vec2(19.0, 5.0)));
+	vec3 col = mix(far_col.rgb, mid_col.rgb, mid_m);
+	col = mix(col, near_col.rgb, near_m);
+	col += vec3(0.75, 0.6, 0.32) * win * far_m * 0.35;
+	col += vec3(0.85, 0.68, 0.36) * win2 * mid_m * 0.45;
+	float alpha = max(far_m * 0.5, max(mid_m * 0.62, near_m * 0.8));
+	// 贴近地面的霾带：底部渐隐，接上地形雾；顶部由天际线自身裁切
+	alpha *= smoothstep(0.0, 0.08, y);
+	ALBEDO = col;
+	ALPHA = clamp(alpha * amount, 0.0, 1.0);
+}
+"""
+	_skyline_mat = ShaderMaterial.new()
+	_skyline_mat.shader = sh
+	_skyline_mat.set_shader_parameter("amount", 0.55)
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 850.0
+	cyl.bottom_radius = 850.0
+	cyl.height = 420.0
+	cyl.radial_segments = 120
+	cyl.rings = 1
+	cyl.cap_top = false
+	cyl.cap_bottom = false
+	cyl.material = _skyline_mat
+	_skyline = MeshInstance3D.new()
+	_skyline.name = "CityBackdrop"
+	_skyline.mesh = cyl
+	_skyline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_skyline.extra_cull_margin = 900.0
+	add_child(_skyline)
+
+func _update_city_backdrop() -> void:
+	if _skyline == null:
+		return
+	_skyline.global_position = Vector3(rv.global_position.x, ground_y(rv.global_position.z) + 115.0, rv.global_position.z)
 
 func _update_time(delta: float) -> void:
 	hour += delta * (_time_rates.y if parked else _time_rates.x)
@@ -3764,10 +3865,77 @@ func _build_camera() -> void:
 	cam.fov = 55.0
 	cam.near = 0.1
 	cam.far = 900.0
+	# 轻景深：远山与城市天际线柔化，近景公路保持锐利；远处不糊成一片
+	_cam_attrs = CameraAttributesPractical.new()
+	_cam_attrs.dof_blur_far_enabled = true
+	_cam_attrs.dof_blur_far_distance = 140.0
+	_cam_attrs.dof_blur_far_transition = 220.0
+	_cam_attrs.dof_blur_amount = 0.055
+	_cam_attrs.dof_blur_near_enabled = false
+	cam.attributes = _cam_attrs
 	cam_pos = Vector3(0, 4.4, 14.5)
 	cam.position = cam_pos
 	add_child(cam)
 	cam.make_current()
+	_build_post_fx()
+
+## 全屏后处理：胶片颗粒 + 镜头脏污 + 轻晕影，叠在 3D 之上、HUD 之下
+func _build_post_fx() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	add_child(layer)
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = """
+shader_type canvas_item;
+render_mode unshaded;
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform float grain = 0.035;
+uniform float dirt = 0.55;
+uniform float vignette = 0.14;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+	           mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec3 col = texture(screen_tex, uv).rgb;
+	// 胶片颗粒：逐帧随机 + 低频斑驳，亮部少暗部多，避免整体发灰
+	float n = vnoise(uv * vec2(1920.0, 1080.0) + TIME * 91.7);
+	float n2 = vnoise(uv * 260.0 - TIME * 3.1);
+	float lum = dot(col, vec3(0.299, 0.587, 0.114));
+	float g = (n - 0.5) * grain * mix(1.25, 0.55, lum) + (n2 - 0.5) * grain * 0.55;
+	col += g;
+	// 镜头脏污：几处边缘柔光斑与细划痕，只在画面外围可见，中心保持干净
+	float smudge = 0.0;
+	vec2 c1 = vec2(0.16, 0.78);
+	vec2 c2 = vec2(0.86, 0.22);
+	vec2 c3 = vec2(0.78, 0.86);
+	smudge += smoothstep(0.32, 0.0, length((uv - c1) * vec2(1.0, 1.5)));
+	smudge += smoothstep(0.26, 0.0, length((uv - c2) * vec2(1.4, 1.0)));
+	smudge += smoothstep(0.22, 0.0, length((uv - c3) * vec2(1.1, 1.3)));
+	smudge *= smoothstep(0.0, 0.22, length(uv - 0.5));
+	col += vec3(0.055, 0.05, 0.042) * smudge * dirt;
+	// 轻晕影：压住四角，视线聚焦画面中部
+	float vig = smoothstep(0.85, 0.32, length(uv - 0.5));
+	col *= mix(1.0 - vignette, 1.0, vig);
+	COLOR = vec4(col, 1.0);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	rect.material = mat
+	layer.add_child(rect)
 
 # ---------- 天气 ----------
 func _build_weather() -> void:
@@ -5072,6 +5240,13 @@ func _update_frontier() -> void:
 		_wseed(scenery_z, 5)
 		_spawn_scenery(scenery_z)
 		scenery_z -= 12.0
+	while _clutter_z > rvz - VIEW_AHEAD:
+		if _clutter_z < safe_z:
+			_clutter_z = safe_z - 1.0
+			break
+		_wseed(_clutter_z, 15)
+		_spawn_road_clutter(_clutter_z)
+		_clutter_z -= 9.0
 	while grass_front > rvz - VIEW_AHEAD:
 		if grass_front < safe_z:
 			grass_front = safe_z - 1.0
@@ -5174,6 +5349,10 @@ func _update_frontier() -> void:
 ## 按世界坐标派生种子：同一路段无论何时经过，生成结果完全一致（与调用顺序无关）
 func _wseed(z: float, salt: int) -> void:
 	seed(_world_seed + int(z * 16.0) + salt * 7919)
+
+## 确定性 0..1 哈希（用于不依赖全局 RNG 的小装饰分布）
+func _h1(z: float, salt: int) -> float:
+	return fposmod(sin(z * 0.371 + float(salt) * 17.17) * 43758.5453, 1.0)
 
 ## --dump 调试：打印房车周边节点（name/位置），headless 跑 --jump=KM --dump 定位异常物
 func _dump_nodes() -> void:
@@ -7747,7 +7926,7 @@ func _spawn_shrub(x: float, z: float) -> void:
 var _poster_cache: Dictionary = {}
 var _grid_cache: Texture2D
 
-## 通用盒体零件
+## 通用盒体零件（程序化噪声 + 三平面：混凝土/木板/锈铁都有表面斑驳）
 func _prop_box(parent: Node3D, p_size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -7755,7 +7934,7 @@ func _prop_box(parent: Node3D, p_size: Vector3, pos: Vector3, col: Color, rot :=
 	mi.mesh = bm
 	mi.position = pos
 	mi.rotation = rot
-	mi.material_override = _mat(col)
+	mi.material_override = _prop_detail_mat(col, 1.8)
 	parent.add_child(mi)
 	return mi
 
@@ -7769,9 +7948,39 @@ func _prop_cyl(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector
 	mi.mesh = cm
 	mi.position = pos
 	mi.rotation = rot
-	mi.material_override = _mat(col)
+	mi.material_override = _prop_detail_mat(col, 2.6)
 	parent.add_child(mi)
 	return mi
+
+var _prop_noise_tex: NoiseTexture2D
+
+## 路边道具的做旧材质：同一张噪声做 albedo 斑驳，三平面映射适配任意盒体/圆柱
+func _prop_detail_mat(col: Color, scale: float) -> StandardMaterial3D:
+	if _prop_noise_tex == null:
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_CELLULAR
+		n.frequency = 0.045
+		n.fractal_type = FastNoiseLite.FRACTAL_FBM
+		n.fractal_octaves = 4
+		var t := NoiseTexture2D.new()
+		t.width = 256
+		t.height = 256
+		t.seamless = true
+		t.seamless_blend_skirt = 0.1
+		t.generate_mipmaps = true
+		t.noise = n
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(0.78, 0.78, 0.78))
+		ramp.set_color(1, Color(1.0, 1.0, 1.0))
+		ramp.add_point(0.55, Color(0.90, 0.90, 0.90))
+		t.color_ramp = ramp
+		_prop_noise_tex = t
+	var m := _mat(col)
+	m.albedo_texture = _prop_noise_tex
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(scale, scale, scale)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
 
 ## 程序化褪色海报贴图：底色 + 随机色块 + 标题条，四种随机结果缓存复用
 func _poster_tex(variant: int) -> Texture2D:
@@ -7813,14 +8022,164 @@ func _grid_tex() -> Texture2D:
 	_grid_cache = ImageTexture.create_from_image(img)
 	return _grid_cache
 
+## 程序化涂鸦贴图：透明底 + 白色喷漆描边 + 彩色手写笔画 + 滴漆，三种变体缓存
+var _graffiti_cache: Dictionary = {}
+func _graffiti_tex(variant: int) -> Texture2D:
+	var key := str(variant % 3)
+	if _graffiti_cache.has(key):
+		return _graffiti_cache[key]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + variant % 3
+	var img := Image.create(256, 128, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var stamp := func(cx: float, cy: float, r: int, c: Color) -> void:
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if dx * dx + dy * dy > r * r:
+					continue
+				var px := int(cx) + dx
+				var py := int(cy) + dy
+				if px >= 0 and px < 256 and py >= 0 and py < 128:
+					img.set_pixel(px, py, c)
+	var stroke := func(c: Color, width: int) -> void:
+		var x := rng.randf_range(30.0, 70.0)
+		var y := rng.randf_range(45.0, 85.0)
+		for k in rng.randi_range(4, 7):
+			var nx := clampf(x + rng.randf_range(18.0, 42.0), 20.0, 236.0)
+			var ny := clampf(y + rng.randf_range(-38.0, 38.0), 18.0, 112.0)
+			var steps := int(maxf(absf(nx - x), absf(ny - y))) + 1
+			for t in steps:
+				var f := float(t) / float(steps)
+				stamp.call(lerpf(x, nx, f), lerpf(y, ny, f), width, c)
+			x = nx
+			y = ny
+	var ink: Color = [Color(0.82, 0.24, 0.42, 0.92), Color(0.22, 0.62, 0.72, 0.92), Color(0.86, 0.68, 0.18, 0.92)][variant % 3]
+	stroke.call(Color(0.94, 0.94, 0.9, 0.55), 8)
+	stroke.call(ink, 5)
+	# 滴漆：笔画下缘的短竖线
+	for d in rng.randi_range(3, 6):
+		var dx0 := rng.randi_range(30, 220)
+		var dy0 := rng.randi_range(60, 105)
+		for t in rng.randi_range(8, 26):
+			stamp.call(dx0, dy0 + t, 1, ink)
+	var tex := ImageTexture.create_from_image(img)
+	_graffiti_cache[key] = tex
+	return tex
+
+## 把涂鸦贴到道具朝路的一面（局部 -Z），带随机倾斜，避免每块都一样
+func _spray_graffiti(root: Node3D, kind: int) -> void:
+	var z := 0.0
+	var y := 1.0
+	var w := 1.8
+	match kind:
+		0:   # 公交亭背板
+			z = 0.785; y = 1.05; w = 2.9
+		1:   # 收费亭正面
+			z = -1.005; y = 1.15; w = 1.5
+		4:   # 垃圾箱正面
+			z = -0.585; y = 0.72; w = 1.5
+		_:   # 铁网围栏
+			z = -0.02; y = 1.1; w = 2.8
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(w, w * 0.5)
+	quad.mesh = qm
+	quad.position = Vector3(randf_range(-0.35, 0.35), y, z)
+	quad.rotation = Vector3(0.0, PI, randf_range(-0.07, 0.07))
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _graffiti_tex(randi())
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	quad.material_override = m
+	quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(quad)
+
+## 每公里道具密度预算（大致）：路灯 18、电线杆 21、路边设施/残骸 16、涂鸦墙 4、
+## 公交亭 3、广告牌 7、小杂物 40。小杂物均为低模无碰撞，单个点位 2~5 个 mesh；
+## 260m 视野内约 10~14 个点位，关闭投影后新增 draw call < 100，换来的近景信息密度显著提高。
+func _spawn_road_clutter(z: float) -> void:
+	if _h1(z, 61) > 0.38:
+		return
+	var side := 1.0 if _h1(z, 62) > 0.5 else -1.0
+	var x: float = road_x(z) + side * (ROAD_HALF + 0.9 + _h1(z, 63) * 4.2)
+	if loop_road_distance(x, z) < 3.0 or _in_water(x, z):
+		return
+	var root := Node3D.new()
+	root.name = "RoadClutter"
+	root.position = Vector3(x, ground_height(x, z), z)
+	root.rotation.y = _h1(z, 64) * TAU
+	root.add_to_group("consumable")
+	add_child(root)
+	match int(_h1(z, 65) * 7.0):
+		0:
+			# 纸箱堆：三只不同大小的潮湿纸箱
+			var k := 0
+			for b in 3:
+				var h := 0.42 + _h1(z + float(b), 66) * 0.22
+				var w := 0.5 + _h1(z + float(b), 67) * 0.25
+				_prop_box(root, Vector3(w, h, w * 0.8),
+					Vector3(k * 0.55 - 0.5, h * 0.5, float(b) * 0.12),
+					Color(0.42, 0.32, 0.22).darkened(_h1(z, 68) * 0.25),
+					Vector3(0, _h1(z, 69) * 0.5, 0))
+				k += 1
+		1:
+			# 施工锥：三只锥筒沿路肩斜排
+			for c in 3:
+				_prop_cyl(root, 0.06, 0.17, 0.62, Vector3(float(c) * 0.5 - 0.5, 0.31, -float(c) * 0.35),
+					Color(0.86, 0.34, 0.10))
+				_prop_cyl(root, 0.112, 0.125, 0.10, Vector3(float(c) * 0.5 - 0.5, 0.42, -float(c) * 0.35),
+					Color(0.92, 0.9, 0.82))
+		2:
+			# 碎石与裸露钢筋
+			_prop_box(root, Vector3(0.9, 0.18, 0.6), Vector3(0, 0.09, 0), Color(0.35, 0.34, 0.31), Vector3(0, 0.4, 0.1))
+			_prop_box(root, Vector3(0.55, 0.12, 0.45), Vector3(0.5, 0.06, 0.3), Color(0.30, 0.29, 0.27), Vector3(0, 1.1, 0))
+			for r in 3:
+				_prop_cyl(root, 0.015, 0.015, 1.1 + _h1(z, 70) * 0.5,
+					Vector3(-0.3 + float(r) * 0.25, 0.28, 0.1),
+					Color(0.34, 0.18, 0.10), Vector3(1.35, _h1(z, 71) * TAU, 0.2))
+		3:
+			# 垃圾袋与散落纸片
+			for b in 3:
+				var mi := MeshInstance3D.new()
+				var sm := SphereMesh.new()
+				sm.radius = 0.22 + _h1(z + float(b), 72) * 0.12
+				sm.height = sm.radius * 1.7
+				mi.mesh = sm
+				mi.position = Vector3(float(b) * 0.34 - 0.34, sm.radius * 0.8, _h1(z, 73) * 0.4)
+				mi.material_override = _prop_detail_mat(Color(0.10, 0.11, 0.10), 4.0)
+				root.add_child(mi)
+			for p in 4:
+				_prop_box(root, Vector3(0.22, 0.01, 0.3), Vector3(_h1(z + float(p), 74) * 1.2 - 0.6, 0.02, _h1(z + float(p), 75) * 0.9 - 0.45),
+					Color(0.62, 0.60, 0.50), Vector3(0, _h1(z, 76) * TAU, 0))
+		4:
+			# 木托盘与散板
+			_prop_box(root, Vector3(1.2, 0.14, 0.9), Vector3(0, 0.07, 0), Color(0.38, 0.28, 0.18), Vector3(0, 0.3, 0))
+			for p in 3:
+				_prop_box(root, Vector3(1.15, 0.05, 0.16), Vector3(0, 0.16, float(p) * 0.32 - 0.32), Color(0.42, 0.31, 0.20))
+			_prop_box(root, Vector3(0.08, 0.05, 1.3), Vector3(0.75, 0.05, 0.2), Color(0.40, 0.30, 0.19), Vector3(0, 0.8, 0.08))
+		5:
+			# 锈蚀油桶：一只立着、一只倒下
+			_prop_cyl(root, 0.30, 0.30, 0.92, Vector3(0, 0.46, 0), Color(0.40, 0.24, 0.12))
+			_prop_cyl(root, 0.30, 0.30, 0.92, Vector3(0.9, 0.30, 0.2), Color(0.36, 0.22, 0.11), Vector3(0, 0, PI * 0.5))
+		_:
+			# 歪斜的黄色警示牌
+			for px in [-0.35, 0.35]:
+				_prop_box(root, Vector3(0.05, 0.95, 0.05), Vector3(px, 0.47, 0), Color(0.34, 0.33, 0.30), Vector3(0.05, 0, 0.03))
+			_prop_box(root, Vector3(0.9, 0.65, 0.04), Vector3(0, 0.95, 0), Color(0.82, 0.66, 0.18), Vector3(0.05, 0, 0.03))
+	# 近景小杂物不投影：数量多、体量小，关掉 shadow pass 直接省掉一半 draw call
+	for c in root.get_children():
+		if c is MeshInstance3D:
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 ## 流式路边设施：按区域概率在护栏外 16–20m 投放设施或车残骸
 func _spawn_roadside_facility(z: float, zone: String) -> void:
-	var chance := 0.16
+	var chance := 0.20
 	match zone:
-		"city": chance = 0.24
-		"forest": chance = 0.07
-		"mountain": chance = 0.05
-		"hills", "lake", "coast": chance = 0.12
+		"city": chance = 0.30
+		"forest": chance = 0.09
+		"mountain": chance = 0.06
+		"hills", "lake", "coast": chance = 0.15
 	if randf() > chance:
 		return
 	var side := _side()
@@ -7849,6 +8208,9 @@ func _build_facility(root: Node3D, kind: int) -> void:
 		3: _prop_tire_stack(root)
 		4: _prop_dumpster(root)
 		_: _prop_fence(root)
+	# 混凝土/金属墙面涂鸦：只贴在朝路的实体面上，避开锥桶等无墙道具
+	if kind in [0, 1, 4, 5] and randf() < 0.72:
+		_spray_graffiti(root, kind)
 
 ## 叙事小场景：护栏外 8-12m 的一处手工点位，驶近 16m 时触发一句旁白（只触发一次）
 func _spawn_vignette(z: float, idx: int) -> void:
