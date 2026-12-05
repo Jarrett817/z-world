@@ -1497,12 +1497,13 @@ float vnoise(vec2 p) {
 	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
 	           mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-// 分块楼群：cell 宽窄随机，楼顶在块内起伏，避免规则方波
+// 分块楼群：cell 宽窄随机，楼顶在块内起伏，偶发一栋高楼打破均匀锯齿
 float skyline(float a, float freq, float seed) {
 	float s = a * freq + seed;
 	float cell = floor(s);
 	float f = fract(s);
-	float h = 0.20 + hash1(cell) * 0.30;
+	float h = 0.18 + hash1(cell) * 0.28;
+	h += step(0.87, hash1(cell + 5.0)) * 0.09;
 	float roof = vnoise(vec2(cell * 0.7 + seed, 3.0)) * 0.06;
 	return h + roof + (0.5 - abs(f - 0.5)) * 0.02;
 }
@@ -1520,15 +1521,26 @@ void fragment() {
 	float far_m = smoothstep(far_top + 0.004, far_top - 0.004, y) * step(0.001, y);
 	float mid_m = smoothstep(mid_top + 0.004, mid_top - 0.004, y) * step(0.001, y);
 	float near_m = smoothstep(near_top + 0.004, near_top - 0.004, y) * step(0.001, y);
-	// 稀疏亮窗：只在中远层，密度很低，像废墟里残留的几盏灯
-	vec2 wcell = floor(vec2(ang * 150.0, y * 150.0));
-	float win = step(0.985, hash2(wcell + vec2(3.0, 7.0)));
-	float win2 = step(0.992, hash2(wcell + vec2(19.0, 5.0)));
-	vec3 col = mix(far_col.rgb, mid_col.rgb, mid_m);
-	col = mix(col, near_col.rgb, near_m);
-	col += vec3(0.75, 0.6, 0.32) * win * far_m * 0.35;
-	col += vec3(0.85, 0.68, 0.36) * win2 * mid_m * 0.45;
-	float alpha = max(far_m * 0.5, max(mid_m * 0.62, near_m * 0.8));
+	// 竖向明暗：每栋楼按哈希微调亮度，底部受霾压暗，避免三层楼群各是一整片纯色
+	float tone = 0.92 + hash1(floor(ang * 40.0) * 1.7) * 0.16;
+	float body = mix(0.88, 1.0, smoothstep(0.12, 0.55, y));
+	// 楼层横带：细水平线让楼体有竖向分层的体积感
+	float floors = 0.94 + 0.06 * smoothstep(0.25, 0.75, fract(y * 150.0));
+	vec3 far_c = far_col.rgb * tone * body;
+	vec3 mid_c = mid_col.rgb * tone * body * floors;
+	vec3 near_c = near_col.rgb * tone * body * floors;
+	// 稀疏亮窗：只在中近层，密度很低，像废墟里残留的几盏灯
+	vec2 wcell = floor(vec2(ang * 220.0, y * 170.0));
+	float win = step(0.975, hash2(wcell + vec2(3.0, 7.0)));
+	float win2 = step(0.988, hash2(wcell + vec2(19.0, 5.0)));
+	vec3 col = mix(far_c, mid_c, mid_m);
+	col = mix(col, near_c, near_m);
+	col += vec3(0.78, 0.62, 0.34) * win * mid_m * 0.32;
+	col += vec3(0.88, 0.70, 0.38) * win2 * near_m * 0.45;
+	// 近层轮廓顶受光边：把天际线从天空里"拎"出来，不再糊成一条线
+	col = mix(col, min(col * 1.28 + vec3(0.03), vec3(1.0)),
+		(1.0 - smoothstep(0.0, 0.007, abs(y - near_top))) * near_m * 0.55);
+	float alpha = max(far_m * 0.55, max(mid_m * 0.68, near_m * 0.86));
 	// 贴近地面的霾带：底部渐隐，接上地形雾；顶部由天际线自身裁切
 	alpha *= smoothstep(0.0, 0.08, y);
 	ALBEDO = col;
@@ -1537,7 +1549,7 @@ void fragment() {
 """
 	_skyline_mat = ShaderMaterial.new()
 	_skyline_mat.shader = sh
-	_skyline_mat.set_shader_parameter("amount", 0.55)
+	_skyline_mat.set_shader_parameter("amount", 0.62)
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 850.0
 	cyl.bottom_radius = 850.0
@@ -7191,8 +7203,9 @@ func _make_ruin_building(far: bool) -> Node3D:
 	var base: Color
 	var win: Color
 	if far:
-		base = Color(0.55, 0.68, 0.79)
-		win = Color(0.30, 0.42, 0.55)
+		# 远处楼靠窗洞对比读出体量：底色不能太白，否则雾一洗就成无窗灰盒
+		base = Color(0.45, 0.56, 0.67)
+		win = Color(0.12, 0.18, 0.27)
 	else:
 		base = [Color(0.62, 0.58, 0.52), Color(0.55, 0.44, 0.36), Color(0.48, 0.48, 0.49)][randi() % 3]
 		win = Color(0.16, 0.18, 0.2)

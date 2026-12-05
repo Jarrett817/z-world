@@ -611,14 +611,17 @@ func _extrude_box(verts: PackedVector3Array, normals: PackedVector3Array,
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
 ## 山脊竖起伏带：内端埋入地平线、外端为起伏峰顶，宽度与峰高按层传入，双面材质配雾做纵深
+## 三排顶点（坡脚/坡肩/峰顶）形成有坡度的山体剖面，顶点色压暗基部，避免单排平面像立起来的贴纸
 func _ridge(start_z: float, side_x: float, width: float = 200.0, h_scale: float = 1.0) -> Array:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var steps := int(SPAN / SEG_LEN)
+	var dir := signf(side_x)
 	var x0 := side_x
-	var x1 := side_x + (signf(side_x) * width)
-	var face_n := Vector3(signf(side_x) * -1.0, 0.0, 0.0)
+	var x1 := side_x + dir * width
+	var xm := lerpf(x0, x1, 0.42)
 	for i in steps + 1:
 		var zz: float = start_z - i * SEG_LEN
 		var cx: float = _main.road_x(zz)
@@ -626,20 +629,28 @@ func _ridge(start_z: float, side_x: float, width: float = 200.0, h_scale: float 
 		# 固定区域决定峰高与轮廓相位；三层共用数据但距离和层高压低不同，形成连续地平线
 		var ridge: Vector2 = _main.ridge_params(zz)
 		var phase: float = ridge.y + side_x * 0.01
-		var h: float = (9.0 + sin(zz * 0.0041 + phase) * 6.0
-			+ sin(zz * 0.0013 + phase * 0.7 + 3.0) * 9.5 + sin(zz * 0.011 + phase) * 2.0) * h_scale * ridge.x
-		var xa: float = cx + x0
-		var xb: float = cx + x1
-		verts.append(Vector3(xa, gy - 3.0, zz)); normals.append(face_n)
-		verts.append(Vector3(xb, gy + maxf(h, 8.0), zz)); normals.append(face_n)
+		var h: float = maxf((9.0 + sin(zz * 0.0041 + phase) * 6.0
+			+ sin(zz * 0.0013 + phase * 0.7 + 3.0) * 9.5 + sin(zz * 0.011 + phase) * 2.0) * h_scale * ridge.x, 8.0)
+		var y0 := gy - 3.0
+		var y1 := gy + h * 0.35
+		var y2 := gy + h
+		# 法线按坡度取：山体受光有明暗过渡，而不是一整片纯色平面
+		var s1 := (y1 - y0) / maxf(absf(xm - x0), 0.01)
+		var s2 := (y2 - y1) / maxf(absf(x1 - xm), 0.01)
+		var shade := 0.92 + _dh(zz, 11) * 0.08
+		verts.append(Vector3(cx + x0, y0, zz)); normals.append(Vector3(-dir * s1, 1.0, 0.0).normalized()); colors.append(Color(0.80, 0.80, 0.80) * shade)
+		verts.append(Vector3(cx + xm, y1, zz)); normals.append(Vector3(-dir * (s1 + s2) * 0.5, 1.0, 0.0).normalized()); colors.append(Color(0.91, 0.91, 0.91) * shade)
+		verts.append(Vector3(cx + x1, y2, zz)); normals.append(Vector3(-dir * s2, 1.0, 0.0).normalized()); colors.append(Color(1.0, 1.0, 1.0) * shade)
 	for i in steps:
-		var r := i * 2
-		indices.append(r); indices.append(r + 1); indices.append(r + 3)
-		indices.append(r); indices.append(r + 3); indices.append(r + 2)
+		var r := i * 3
+		var n := r + 3
+		indices.append_array(PackedInt32Array([r, n, n + 1, r, n + 1, r + 1]))
+		indices.append_array(PackedInt32Array([r + 1, n + 1, n + 2, r + 1, n + 2, r + 2]))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_COLOR] = colors
 	arr[Mesh.ARRAY_INDEX] = indices
 	return arr
 
