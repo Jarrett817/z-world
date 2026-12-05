@@ -1334,7 +1334,7 @@ func _build_sky() -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	environment.ambient_light_energy = 0.75
+	environment.ambient_light_energy = 0.45
 	environment.fog_enabled = true
 	environment.fog_light_color = _atmo_col("near", Color(0.58, 0.75, 0.9))
 	environment.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00065))
@@ -1344,7 +1344,7 @@ func _build_sky() -> void:
 	environment.glow_bloom = 0.06
 	environment.glow_hdr_threshold = 0.92
 	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.tonemap_exposure = 1.03
+	environment.tonemap_exposure = 0.96
 	# 卡通明暗保留接触阴影与间接光，用清晰色块而不是灰雾统一环境
 	environment.ssao_enabled = true
 	environment.ssao_radius = 1.1
@@ -1355,8 +1355,8 @@ func _build_sky() -> void:
 	environment.ssao_sharpness = 0.85
 	environment.ssil_enabled = true
 	environment.adjustment_enabled = true
-	environment.adjustment_saturation = 1.07
-	environment.adjustment_contrast = 1.08
+	environment.adjustment_saturation = 1.0
+	environment.adjustment_contrast = 1.12
 	# SSR 仅雨天由 _update_sun 开启：晴天关闭省性能
 	environment.ssr_enabled = false
 	environment.ssr_max_steps = 48
@@ -1383,7 +1383,7 @@ func _build_sky() -> void:
 	# 冷色天空补光：与低角度暖阳形成冷暖对照，给卡通暗部一点天光
 	sky_fill = DirectionalLight3D.new()
 	sky_fill.light_color = Color(0.38, 0.55, 0.92)
-	sky_fill.light_energy = 0.34
+	sky_fill.light_energy = 0.24
 	sky_fill.rotation_degrees = Vector3(-28, 18, 0)
 	sky_fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(sky_fill)
@@ -1452,8 +1452,8 @@ void fragment() {
 	cloud_mat = ShaderMaterial.new()
 	cloud_mat.shader = sh
 	cloud_mat.set_shader_parameter("cloud_color", Color(1.0, 0.99, 0.97))
-	cloud_mat.set_shader_parameter("opacity", 0.85)
-	cloud_mat.set_shader_parameter("coverage", 0.55)
+	cloud_mat.set_shader_parameter("opacity", 0.78)
+	cloud_mat.set_shader_parameter("coverage", 0.42)
 	var dome := SphereMesh.new()
 	dome.radius = 760.0
 	dome.height = 1520.0
@@ -1575,7 +1575,7 @@ func _update_sun() -> void:
 	var noon := clampf(elev, 0.0, 1.0)  # 正午度：日色在晨昏暖橙与正午蓝白间插值
 	var sun_t := smoothstep(-0.08, 0.05, elev)
 	# 低角度暖阳也要够亮：地平线附近保留 1 以上的直射，正午再抬到峰值
-	sun.light_energy = lerpf(0.12, 1.35 + noon * 0.35, sun_t)
+	sun.light_energy = lerpf(0.1, 1.1 + noon * 0.25, sun_t)
 	sun.light_color = Color(0.5, 0.58, 0.8).lerp(Color(1.0, 0.77, 0.52).lerp(Color(1.0, 0.94, 0.82), noon), sun_t)
 	if sky_fill != null:
 		sky_fill.light_energy = 0.06 + 0.28 * day_t
@@ -1628,11 +1628,11 @@ func _update_sun() -> void:
 		env.ambient_light_energy = 1.6
 	else:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = 0.75
+		env.ambient_light_energy = 0.45
 	# 云色随昼夜：深夜暗蓝稀薄、晨昏暖粉、正午亮白；阴雨压成厚重乌云
 	var cc := Color(0.26, 0.31, 0.4).lerp(Color(1.0, 0.85, 0.72).lerp(Color(1.0, 0.99, 0.97), noon), day_t)
-	var cop := lerpf(0.5, 0.9, day_t)
-	var cov := lerpf(0.4, 0.55, day_t)
+	var cop := lerpf(0.45, 0.72, day_t)
+	var cov := lerpf(0.28, 0.42, day_t)
 	match weather:
 		"rain", "heavy_rain":
 			cc = Color(0.42, 0.45, 0.5)
@@ -1736,7 +1736,7 @@ func _recycle_world() -> void:
 # ---------- 草丛（MultiMesh 条带，近景丰茂） ----------
 const GRASS_LEN := 50.0       # 每条草带沿 z 长度
 const GRASS_NEAR := 9.5       # 草丛离路心最小距离（越过护栏 8.9）
-const GRASS_FAR := 34.0       # 草丛离路心最大距离
+const GRASS_FAR := 46.0       # 草丛离路心最大距离
 var _blade_mesh: ArrayMesh
 var _grass_mat: ShaderMaterial
 var _wind_tex_shader: Shader   # 树风摆：贴图枯枝版（GLB 枯树包）
@@ -1748,27 +1748,29 @@ func _build_grass_asset() -> void:
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	var blades := [0.0, TAU / 3.0, TAU * 2.0 / 3.0]
-	var bends := [0.05, -0.045, 0.06]   # 三片各自沿叶面方向的前倾量，避免完全对称的尖锥感
-	var bw := 0.12
-	var tw := bw * 0.3                  # 叶尖保留少量宽度：草叶而非针尖
+	var blades := [0.0, TAU / 5.0, TAU * 2.0 / 5.0, TAU * 3.0 / 5.0, TAU * 4.0 / 5.0]
+	var bends := [0.05, -0.045, 0.06, -0.05, 0.04]   # 各片沿叶面方向的前倾量，避免完全对称的尖锥感
+	var hts := [0.85, 1.0, 0.72, 0.92, 0.78]         # 单丛内长短参差，成簇而非一排等高的棍子
+	var bw := 0.17
+	var tw := bw * 0.5                  # 叶尖保留一半宽度：宽叶草丛而非针尖
 	for bi in blades.size():
 		var a: float = blades[bi]
 		var dx := cos(a)
 		var dz := sin(a)
 		var bend: float = bends[bi]
+		var h: float = hts[bi]
 		var base := verts.size()
 		verts.append(Vector3(-dx * bw, 0.0, -dz * bw))
 		verts.append(Vector3(dx * bw, 0.0, dz * bw))
-		verts.append(Vector3(dx * (bend + tw), 1.0, dz * (bend + tw)))
-		verts.append(Vector3(dx * (bend - tw), 1.0, dz * (bend - tw)))
+		verts.append(Vector3(dx * (bend + tw), h, dz * (bend + tw)))
+		verts.append(Vector3(dx * (bend - tw), h, dz * (bend - tw)))
 		var n := Vector3(-dz, 0.0, dx)
 		for k in 4:
 			normals.append(n)
 		for k in 2:
-			colors.append(Color(0.72, 0.78, 0.62))
+			colors.append(Color(0.55, 0.62, 0.48))
 		for k in 2:
-			colors.append(Color(1.0, 1.05, 0.82))
+			colors.append(Color(0.82, 0.9, 0.74))
 		indices.append(base); indices.append(base + 1); indices.append(base + 3)
 		indices.append(base + 1); indices.append(base + 2); indices.append(base + 3)
 	var arr := []
@@ -1901,15 +1903,16 @@ func _apply_glb_tree_wind(root: Node3D) -> void:
 func _spawn_grass_patch(front: float) -> void:
 	var xforms: Array[Transform3D] = []
 	var cols: Array[Color] = []
-	var rows := int(GRASS_LEN / 2.5)
+	var rows := int(GRASS_LEN / 2.0)
 	for i in rows:
 		var lz := front - (float(i) + 0.5) * GRASS_LEN / rows
 		_wseed(lz, 11)
 		var rx: float = road_x(lz)
 		var gy: float = ground_y(lz)
 		var zone: String = zone_at(lz)
-		var density: float = {"forest": 1.0, "plain": 0.8, "hills": 0.78, "mountain": 0.55, "lake": 0.7, "coast": 0.26, "city": 0.2}.get(zone, 0.6)
-		var base_col: Color = {"forest": Color(0.5, 0.82, 0.32), "plain": Color(0.58, 0.85, 0.32), "hills": Color(0.52, 0.8, 0.34), "mountain": Color(0.58, 0.74, 0.42), "lake": Color(0.54, 0.83, 0.4), "coast": Color(0.72, 0.8, 0.42), "city": Color(0.56, 0.68, 0.38)}.get(zone, Color(0.56, 0.84, 0.32))
+		var density: float = {"forest": 1.0, "plain": 0.85, "hills": 0.82, "mountain": 0.6, "lake": 0.75, "coast": 0.3, "city": 0.22}.get(zone, 0.65)
+		# 注意：Color 数值按线性空间解释，直接写视觉色会严重泛白，这里取约 0.4 倍的线性值
+		var base_col: Color = {"forest": Color(0.085, 0.155, 0.06), "plain": Color(0.105, 0.175, 0.07), "hills": Color(0.095, 0.165, 0.075), "mountain": Color(0.105, 0.155, 0.085), "lake": Color(0.095, 0.165, 0.08), "coast": Color(0.135, 0.16, 0.075), "city": Color(0.1, 0.135, 0.07)}.get(zone, Color(0.1, 0.17, 0.07))
 		# 低频密度带：成片茂密与裸露地面交替，避免沿路均匀铺满
 		var band := 0.5 + 0.5 * sin(lz * 0.041 + 1.3) * 0.6 + 0.5 * sin(lz * 0.017 - 0.7) * 0.4
 		var patch_p := density * (0.28 + band * 0.95)
@@ -1918,20 +1921,20 @@ func _spawn_grass_patch(front: float) -> void:
 				continue
 			if randf() > patch_p:
 				continue
-			var clumps := 1 + int(randf() * 3.0)
+			var clumps := 2 + int(randf() * 3.0)
 			for _c in clumps:
 				var center_d: float = GRASS_NEAR + randf() * (GRASS_FAR - GRASS_NEAR)
-				var center_z: float = lz + randf_range(-1.6, 1.6)
-				var spread := randf_range(1.1, 3.4)
-				var tufts := 3 + int(randf() * 6.0)
+				var center_z: float = lz + randf_range(-1.4, 1.4)
+				var spread := randf_range(0.4, 1.5)
+				var tufts := 6 + int(randf() * 8.0)
 				var clump_tint := randf_range(0.88, 1.08)
 				for k in tufts:
 					var x: float = rx + side * (center_d + randf_range(-spread, spread))
 					var zz: float = center_z + randf_range(-spread, spread)
 					if loop_road_distance(x, zz) < 10.0:
 						continue
-					var wgt := randf_range(0.55, 1.9) * (0.85 + spread * 0.08)
-					var hgt := randf_range(0.45, 1.5)
+					var wgt := randf_range(0.7, 1.5) * (0.9 + spread * 0.15)
+					var hgt := randf_range(0.24, 0.62)
 					var t := Transform3D(Basis(Vector3.UP, randf() * TAU).scaled(Vector3(wgt, hgt, wgt)), Vector3(x, ground_height_c(x, zz, gy, rx, zone) - 0.02, zz - front))
 					xforms.append(t)
 					cols.append(base_col * Color(clump_tint * randf_range(0.9, 1.05), clump_tint * randf_range(0.95, 1.12), clump_tint * randf_range(0.85, 1.0)))
@@ -7122,7 +7125,7 @@ func _make_scenery(z: float) -> Node3D:
 		root.set_meta("x_band", Vector2(ROAD_HALF + 15.0, ROAD_HALF + 21.0))
 	elif roll < 0.90:
 		# 茂盛灌木：两团鲜绿球丛，部分顶端点缀花色
-		var shrub_col := Color(0.17, 0.34, 0.13).lerp(Color(0.3, 0.42, 0.16), randf())
+		var shrub_col := Color(0.075, 0.15, 0.05).lerp(Color(0.13, 0.2, 0.06), randf())
 		for n in randi_range(2, 3):
 			var tu := MeshInstance3D.new()
 			var tum := CylinderMesh.new()
@@ -7291,11 +7294,12 @@ func _make_pine() -> Node3D:
 	trunk.position.y = trunk_h * 0.5
 	trunk.material_override = _mat(Color(0.17, 0.13, 0.09))
 	p.add_child(trunk)
-	var col := Color(0.13, 0.3, 0.12).lerp(Color(0.26, 0.4, 0.17), randf())
+	var col := Color(0.055, 0.12, 0.035).lerp(Color(0.1, 0.17, 0.05), randf())
 	var tiers := [
-		Vector2(1.9, 2.0), # (底半径, 层高)
-		Vector2(1.45, 1.8),
-		Vector2(0.95, 1.6),
+		Vector2(1.9, 1.6), # (底半径, 层高)
+		Vector2(1.55, 1.5),
+		Vector2(1.15, 1.4),
+		Vector2(0.7, 1.2),
 	]
 	var y := trunk_h
 	for t in tiers:
@@ -7326,22 +7330,26 @@ func _make_broadleaf() -> Node3D:
 	trunk.position.y = trunk_h * 0.5
 	trunk.material_override = _mat(Color(0.26, 0.19, 0.12))
 	t.add_child(trunk)
-	var leaf_col := Color(0.16, 0.38, 0.12).lerp(Color(0.34, 0.52, 0.18), randf())
+	var leaf_col := Color(0.08, 0.17, 0.045).lerp(Color(0.14, 0.22, 0.065), randf())
+	# 五团错落叶冠：中心大、四周小且压扁，形成蓬松树冠而非"绿球插棍"
 	var blobs := [
-		Vector3(0.0, 0.0, 0.0),
-		Vector3(0.9, -0.5, 0.4),
-		Vector3(-0.8, -0.7, -0.3),
+		Vector3(0.0, 0.35, 0.0),
+		Vector3(1.0, -0.35, 0.35),
+		Vector3(-0.95, -0.45, -0.25),
+		Vector3(0.2, -0.9, -0.9),
+		Vector3(-0.35, -0.75, 0.85),
 	]
 	for off in blobs:
 		var crown := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = randf_range(1.2, 1.7)
-		sm.height = sm.radius * randf_range(1.5, 1.9)
+		sm.radius = randf_range(1.15, 1.65)
+		sm.height = sm.radius * randf_range(1.25, 1.55)
 		sm.radial_segments = 7
 		sm.rings = 5
 		crown.mesh = _wind_weighted(sm)
-		crown.position = Vector3(off.x, trunk_h + 1.0 + off.y, off.z)
-		crown.material_override = _wind_solid_mat(leaf_col.lerp(Color(0.4, 0.55, 0.2), randf() * 0.25), 0.7)
+		crown.position = Vector3(off.x, trunk_h + 1.1 + off.y, off.z)
+		var shade := leaf_col.lerp(Color(0.15, 0.23, 0.07), randf() * 0.35).darkened(randf() * 0.12)
+		crown.material_override = _wind_solid_mat(shade, 0.7)
 		t.add_child(crown)
 	t.scale = Vector3.ONE * randf_range(0.85, 1.3)
 	t.rotation.y = randf() * TAU
@@ -7844,7 +7852,7 @@ func _side() -> float:
 func _spawn_scenery(z: float) -> void:
 	var zone := zone_at(z)
 	var rx: float = road_x(z)
-	var tree_p := 0.1
+	var tree_p := 0.45
 	var tree_n := 1
 	var green_p := 0.85
 	match zone:
@@ -7878,11 +7886,11 @@ func _spawn_scenery(z: float) -> void:
 			if randf() < 0.48:
 				_spawn_rock(rx + _side() * randf_range(23.0, 45.0), z + randf_range(-6.0, 6.0), randf_range(1.4, 2.4))
 		"hills", "lake", "coast":
-			tree_p = 0.28
+			tree_p = 0.45
 			if zone != "coast" and randf() < 0.25:
 				_spawn_shrub(rx + _side() * randf_range(10.0, 19.0), z + randf_range(-5.0, 5.0))
 		_:
-			if randf() < 0.18:
+			if randf() < 0.32:
 				_spawn_shrub(rx + _side() * randf_range(10.0, 19.0), z + randf_range(-5.0, 5.0))
 	_spawn_roadside_facility(z, zone)
 	for i in range(tree_n):
@@ -7906,7 +7914,7 @@ func _spawn_scenery(z: float) -> void:
 ## 无碰撞的低矮灌木，可放在路肩近处补足前景层次
 func _spawn_shrub(x: float, z: float) -> void:
 	var shrub := Node3D.new()
-	var col := Color(0.17, 0.34, 0.13).lerp(Color(0.3, 0.46, 0.16), randf())
+	var col := Color(0.075, 0.15, 0.05).lerp(Color(0.13, 0.21, 0.06), randf())
 	for i in randi_range(2, 3):
 		var tu := MeshInstance3D.new()
 		var sm := SphereMesh.new()

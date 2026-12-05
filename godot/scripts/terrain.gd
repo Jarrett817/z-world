@@ -46,7 +46,7 @@ const COL_HALF_X := 400.0
 const COL_STEP := 2.5
 const COL_BACK := 40.0    # 条带起点向后（+Z）覆盖
 const COL_FWD := 900.0    # 向前（-Z）覆盖
-const SURFACE_COUNT := 23
+const SURFACE_COUNT := 25
 
 func _ready() -> void:
 	# 静态碰撞体常驻，shape 随 rebuild 换新（真实地形高度，丧尸/车/人贴地）
@@ -177,14 +177,19 @@ func _surface_arrays(index: int, start_z: float) -> Array:
 		21:
 			# 路面贴花层：油污、轮胎痕、沥青修补块、井盖，合并为单 surface 单 draw call
 			return _road_decals(start_z)
-		_:
+		22:
 			# 路侧结构细节：路缘石、排水沟、路面接缝、护栏螺栓、轮廓桩，合并单 surface
+			return _road_structure(start_z)
+		23, 24:
+			# 四车道分隔虚线：把 14m 路面切成三条 3.5m 车道，消除"跑马场"空旷感
+			return _band(start_z, -3.62 if index == 23 else 3.38, -3.38 if index == 23 else 3.62, 0.02, true)
+		_:
 			return _road_structure(start_z)
 
 func _ensure_materials() -> void:
 	if not _mats.is_empty():
 		return
-	var rail_mat := _detail_mat(Color(0.48, 0.55, 0.58), 0.8, 2.2)
+	var rail_mat := _detail_mat(Color(0.4, 0.45, 0.46), 0.8, 2.2)
 	rail_mat.metallic = 0.15
 	# 远山走大气透视：近山蓝绿灰、远山淡青蓝（越远越偏天色），告别绿色塑料薄片
 	var ridge_mat := _mat(Color(0.42, 0.58, 0.58), 1.0)
@@ -245,9 +250,9 @@ void fragment() {
 	var puddle_mat := ShaderMaterial.new()
 	puddle_mat.shader = puddle_sh
 	_mats = [
-		_mat(Color(0.20, 0.38, 0.17), 1.0),
-		_detail_mat(Color(0.34, 0.43, 0.22), 1.0, 0.55),
-		_detail_mat(Color(0.34, 0.43, 0.22), 1.0, 0.55),
+		_mat(Color(0.095, 0.19, 0.075), 1.0),
+		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
+		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
 		_detail_mat(Color(0.12, 0.145, 0.17), 0.95, 0.45),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
@@ -268,6 +273,8 @@ void fragment() {
 		puddle_mat,
 		decal_mat,
 		structure_mat,
+		_mat(Color(0.78, 0.8, 0.76), 0.9),
+		_mat(Color(0.78, 0.8, 0.76), 0.9),
 	]
 
 ## 三层空气透视注入：中景山体 / 地平线山脊 / 地面淡出分三档独立调
@@ -364,18 +371,18 @@ func _mottle(x: float, z: float, zone: String = "", is_ground := false) -> Color
 	var dx: float = absf(x - _main.road_x(z))
 	if is_ground and dx >= ROAD_HALF:
 		var zmul: Color = {
-			"plain": Color(1.05, 1.0, 0.84),
-			"forest": Color(0.72, 0.9, 0.68),
-			"hills": Color(0.92, 1.0, 0.78),
-			"mountain": Color(0.76, 0.85, 0.76),
-			"lake": Color(0.97, 1.02, 0.88),
-			"coast": Color(1.04, 0.96, 0.8),
-			"city": Color(0.9, 0.86, 0.78),
-		}.get(zone, Color(0.98, 1.0, 0.9))
+			"plain": Color(1.0, 1.0, 0.9),
+			"forest": Color(0.8, 0.94, 0.76),
+			"hills": Color(0.95, 1.0, 0.86),
+			"mountain": Color(0.86, 0.9, 0.82),
+			"lake": Color(1.0, 1.02, 0.94),
+			"coast": Color(1.02, 0.98, 0.88),
+			"city": Color(0.94, 0.92, 0.86),
+		}.get(zone, Color(1.0, 1.0, 0.92))
 		# 大块低频明暗当坡面光影，叠一层中频斑块打破塑料平涂
 		var big: float = sin(x * 0.045 + z * 0.02) * 0.6 + sin(x * 0.017 - z * 0.033) * 0.4
 		var mid: float = sin(x * 0.13 + z * 0.09) * 0.5 + sin(x * 0.05 - z * 0.11) * 0.5
-		var c := Color(v, v, v) * zmul * (1.0 + big * 0.14 + mid * 0.045)
+		var c := Color(v, v, v) * zmul * (1.0 + big * 0.2 + mid * 0.07)
 		var far: float = smoothstep(60.0, 240.0, dx)
 		return c.lerp(_atmo_mid, far * _atmo_mid_strength)
 	var dry: float = sin(x * 0.05 + z * 0.031) * 0.5 + sin(x * 0.013 - z * 0.017) * 0.5
@@ -798,7 +805,7 @@ func _road_structure(start_z: float) -> Array:
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var steps := int(SPAN / SEG_LEN)
-	var curb_col := Color(0.60, 0.59, 0.55)
+	var curb_col := Color(0.5, 0.49, 0.45)
 	var gutter_col := Color(0.065, 0.07, 0.075)
 	for i in steps:
 		var za: float = start_z - float(i) * SEG_LEN
@@ -848,7 +855,7 @@ func _road_structure(start_z: float) -> Array:
 		for side in [-1.0, 1.0]:
 			var px: float = _main.road_x(z2) + side * (ROAD_HALF + 0.55)
 			_append_cuboid(verts, normals, colors, indices,
-				Vector3(px, gy2 + 0.42, z2), Vector3(0.09, 0.84, 0.09), Color(0.84, 0.84, 0.8))
+				Vector3(px, gy2 + 0.42, z2), Vector3(0.09, 0.84, 0.09), Color(0.68, 0.68, 0.63))
 			_append_cuboid(verts, normals, colors, indices,
 				Vector3(px, gy2 + 0.11, z2), Vector3(0.15, 0.22, 0.15), Color(0.12, 0.12, 0.12))
 	if verts.is_empty():
