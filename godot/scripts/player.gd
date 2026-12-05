@@ -64,9 +64,8 @@ var fps := false             # 第一人称视角（V / HUD 视角按钮）
 var _skel: Skeleton3D        # hero 骨架（FPS 时缩 Head 骨隐头）
 var _head_bone := -1
 var _hood_bones: Array[int] = []   # 兜帽骨骼：第一人称一并缩零，否则大兜帽会罩住镜头
-# 全身第一人称：相机贴 Head 骨、双臂 IK 贴枪，完整人物身体保留（只隐藏头/发）
+# 第一人称：相机贴 Head 骨取眼位，身体网格整体隐藏，仅保留武器
 var _head_world := Vector3.ZERO    # 每帧缓存的头部骨骼世界位置（相机眼位）
-var _fps_body_hidden := false      # ADS 时临时隐藏身体，避免近裁剪面破面
 var touch_move := Vector2.ZERO   # HUD 虚拟摇杆输入（-1..1），与键盘并存
 var _airborne := false           # 跳跃滞空中（落地才恢复贴地）
 var _crouching := false
@@ -349,7 +348,7 @@ func _exit() -> void:
 	else:
 		main_node.hud.set_combat_active(false, ammo(), hp)
 
-## 第一/第三人称切换：FPS 沿用完整人物，仅隐藏头/发，避免切到独立手臂模型
+## 第一/第三人称切换：第一人称相机贴头骨，身体网格会糊在镜头前，只保留武器
 func toggle_fps(force := false) -> void:
 	if mode == Mode.RV_WALK and not force:
 		return
@@ -678,14 +677,12 @@ func _apply_gun(delta: float) -> void:
 	var view_pitch := aim_pitch + _kick
 	var base_pos: Vector3 = GUN_POS_PRONE if mode == Mode.SUNROOF else GUN_POS
 	if _first_person() and mode != Mode.SUNROOF:
-		# 全身第一人称：枪压到胸口高度、略前推，双臂自然下垂握持，不挡眼睛
-		base_pos = _fps_gun_pos + Vector3(0.0, -0.22, 0.08)
-	if mode == Mode.ON_FOOT and _ads_t > 0.0:
+		# 第一人称：沿用 aim 动作的原始持枪锚点，武器不会因相机位置而贴脸
+		base_pos = _fps_gun_pos + Vector3(0.0, -0.16, -0.05)
+	if mode == Mode.ON_FOOT and _ads_t > 0.0 and not _first_person():
+		# 第三人称肩后 ADS：枪抬到肩线；第一人称改用相机坐标系单独摆位
 		var ap: Array = _ads_cfg.get("pos", [-0.10, 1.24, 0.24])
 		var ads_pos := Vector3(ap[0], ap[1], ap[2])
-		if _first_person():
-			# 相机已前置到肩前 0.30m，ADS 枪位同步前移，保持瞄具与眼位的相对距离
-			ads_pos.z += 0.30
 		base_pos = base_pos.lerp(ads_pos, _ads_t)
 	# 换弹分阶段：整体下沉 → 换弹匣顿挫 → 拉栓/套筒行程；换枪起手重压后抬回；跑动低持侧倾
 	var rp := _reload_pose()
@@ -725,20 +722,19 @@ func _apply_gun(delta: float) -> void:
 		gun.position.y = lerpf(gun.position.y, target_y, delta * 10.0)
 	else:
 		gun.position.y = target_y
+	# 第一人称 ADS：按相机坐标系摆枪，后照门始终落在屏幕中心，抬头低头不漂移
+	if _first_person() and mode == Mode.ON_FOOT and _ads_t > 0.0:
+		var cam_b := cam.global_transform.basis
+		var ads_grip := cam.global_position + cam_b * Vector3(0.0, -0.155, -0.34) + cam_b * Vector3(_bob_x * 0.4, _bob_y * 0.4, 0.0)
+		var ads_basis := (cam_b * Basis(Vector3.UP, PI)).orthonormalized()
+		var cur := gun.global_transform
+		gun.global_transform = Transform3D(cur.basis.slerp(ads_basis, _ads_t).orthonormalized(), cur.origin.lerp(ads_grip, _ads_t))
 	_align_fps_hands()
-	# ADS 时枪贴近眼睛，隐藏身体避免近裁剪面切出手臂破面；退出 ADS 立即恢复完整身体
-	var hide_body := _first_person() and mode == Mode.ON_FOOT and _ads_t > 0.6
-	if hide_body != _fps_body_hidden:
-		_fps_body_hidden = hide_body
-		for m in _body_meshes:
-			m.visible = not hide_body
 
 ## 完整人物双手对齐枪挂点：右手握把、左手护木，后坐/换弹/ADS 时始终贴合
 func _align_fps_hands() -> void:
 	if not _first_person() or mode == Mode.SUNROOF or not _fps_arm_refs.has("R"):
 		return
-	if _ads_t > 0.6:
-		return   # ADS 时身体隐藏（枪贴近瞄具），避免手臂穿过近裁剪面
 	var right_pose := gun.global_transform * Transform3D(Basis(), -GUN_POS) * _fps_right_ref
 	_pose_fps_arm("R", right_pose, Vector3(0, -0.4, 0))
 	_pose_fps_arm("L", _fps_support.global_transform, Vector3(0, -1.2, 0))
@@ -781,10 +777,9 @@ static func _stretch_basis(b: Basis, axis: Vector3, s: float) -> Basis:
 		Vector3(k * n.z * n.x, k * n.z * n.y, 1.0 + k * n.z * n.z))
 	return b * sm
 
-## 第一/第三人称显隐：全身第一人称保留身体与双臂，仅隐藏头/发并把头骨缩零
+## 第一/第三人称显隐：第一人称只保留武器（相机贴头骨，身体网格会横在镜头前）
 func _sync_fps_visibility() -> void:
-	var body_visible := not (fps and mode == Mode.SUNROOF)
-	_fps_body_hidden = false
+	var body_visible := not fps
 	for m in _body_meshes:
 		m.visible = body_visible
 	_set_head_visible(not fps)
@@ -857,8 +852,8 @@ func _aim_and_camera(delta: float) -> void:
 	var right := cam_basis.x
 	var back := cam_basis.z   # 瞄准基准 -Z，+Z 即玩家身后
 	if fps:
-		# 全身第一人称：相机贴 Head 骨（随动画呼吸/步伐自然起伏），下蹲时整体压低
-		var eye_back := -0.30   # 相机前置到肩前：裁掉上臂，只露前臂与手，避免第一人称出现整条大臂横在镜头前
+		# 第一人称：相机贴 Head 骨（随动画呼吸/步伐自然起伏），下蹲时整体压低
+		var eye_back := 0.0   # 相机贴头骨原点，武器保持在身体前方固定锚点
 		if mode == Mode.SUNROOF:
 			var eye_h := FPS_EYE_PRONE
 			eye_back = -0.30   # 与站立视角保持相同的枪后距离
