@@ -2015,7 +2015,7 @@ func _build_interior() -> void:
 		n.free()  # 未入树，立即删除避免延迟一帧的推挤
 	rv.add_child(interior)
 	# 仪表与灯具保持清晰可读，但不用高自发光代替实际照明
-	var glow_levels := {"gauge_strip": 0.22, "gauges_face": 0.14, "nav_screen": 0.22, "lamp0": 0.45, "lamp1": 0.45}
+	var glow_levels := {"gauge_strip": 0.22, "gauges_face": 0.14, "nav_screen": 0.22, "lamp0": 0.16, "lamp1": 0.16}
 	for glow_name in glow_levels:
 		var glow_mesh := interior.find_child(glow_name, true, false) as MeshInstance3D
 		if glow_mesh != null:
@@ -2034,19 +2034,19 @@ func _build_interior() -> void:
 		interior.add_child(cab_base)
 	var cab_light := OmniLight3D.new()
 	cab_light.light_color = Color(1.0, 0.86, 0.68)
-	cab_light.light_energy = 0.40
-	cab_light.omni_range = 4.8
-	cab_light.position = Vector3(0, 1.72, -2.65)
+	cab_light.light_energy = 0.46
+	cab_light.omni_range = 5.8
+	cab_light.position = Vector3(0, 1.30, -2.65)
 	interior.add_child(cab_light)
-	for lp in [Vector3(0, 1.82, -1.2), Vector3(0, 1.82, 1.6)]:
+	for lp in [Vector3(0, 1.42, -1.2), Vector3(0, 1.42, 1.6)]:
 		var lamp := OmniLight3D.new()
 		lamp.light_color = Color(1.0, 0.82, 0.60)
-		lamp.light_energy = 0.36
-		lamp.omni_range = 4.0
+		lamp.light_energy = 0.42
+		lamp.omni_range = 5.6
 		lamp.position = lp
 		interior.add_child(lamp)
-	# 顶棚两侧连续灯带：发光条可见，独立弱补光避免局部过曝
-	var strip_mat := _emis_mat(Color(1.0, 0.82, 0.54), 0.30)
+	# 顶棚两侧连续灯带：发光条可见，独立弱补光避免局部过曝（灯位下移、拉远射程，避免只烤亮天花板）
+	var strip_mat := _emis_mat(Color(1.0, 0.82, 0.54), 0.18)
 	for side in [-1.0, 1.0]:
 		var strip := MeshInstance3D.new()
 		var strip_mesh := BoxMesh.new()
@@ -2058,23 +2058,32 @@ func _build_interior() -> void:
 		var fill := OmniLight3D.new()
 		fill.light_color = Color(1.0, 0.86, 0.68)
 		fill.light_energy = 0.42
-		fill.omni_range = 4.6
-		fill.position = Vector3(side * 0.92, 1.70, 0.20)
+		fill.omni_range = 5.6
+		fill.position = Vector3(side * 0.92, 1.32, 0.20)
 		interior.add_child(fill)
 	# 车厢中部顶光：右侧座椅与床架背光面在纯天光下会发黑发蓝，补一盏暖色柔和光
 	var mid_fill := OmniLight3D.new()
 	mid_fill.light_color = Color(1.0, 0.88, 0.72)
-	mid_fill.light_energy = 0.34
-	mid_fill.omni_range = 4.2
-	mid_fill.position = Vector3(0.0, 1.55, 0.9)
+	mid_fill.light_energy = 0.38
+	mid_fill.omni_range = 5.2
+	mid_fill.position = Vector3(0.0, 1.05, 0.9)
 	interior.add_child(mid_fill)
 	# 右侧座椅/床架面向过道的一侧背对车窗，单靠顶光仍偏冷，补一盏贴右墙的暖光
 	var right_fill := OmniLight3D.new()
 	right_fill.light_color = Color(1.0, 0.85, 0.66)
-	right_fill.light_energy = 0.30
-	right_fill.omni_range = 3.2
-	right_fill.position = Vector3(0.75, 1.15, 1.3)
+	right_fill.light_energy = 0.34
+	right_fill.omni_range = 4.0
+	right_fill.position = Vector3(0.75, 0.95, 1.3)
 	interior.add_child(right_fill)
+	# 两侧窗下护墙板与头顶行李架底面常年背光，靠窗中部补一盏暖光，从下往上压掉大片蓝黑面
+	for side in [-1.0, 1.0]:
+		var sill_fill := OmniLight3D.new()
+		sill_fill.light_color = Color(1.0, 0.86, 0.68)
+		sill_fill.light_energy = 0.55
+		sill_fill.omni_range = 3.2
+		sill_fill.position = Vector3(side * 0.82, 0.95, 0.6)
+		sill_fill.shadow_enabled = false
+		interior.add_child(sill_fill)
 	# 导入的蓝色连排座椅/头枕：已被程序化长椅与真皮座椅替换，直接按名隐藏，避免与长椅叠成深蓝大块
 	for sn in ["seat_c0", "seat_c1", "seat_b0", "seat_b1", "headrest0", "headrest1"]:
 		var seat_mesh: Node3D = interior.find_child(sn, true, false)
@@ -2683,13 +2692,13 @@ func _build_life_props() -> void:
 	# 左墙吊柜 ×2：现成 upper_cabinet，只覆盖灶台，不伸进上铺和爬梯空间
 	for i in 2:
 		furn.call("upper_cabinet", Vector3(0.40, 0.48, 0.30), Vector3(-1.08, 0.84, -0.55 + float(i) * 0.75), 0.0)
-	# 右排座椅上方开放式行李架：尾部止于射孔站位之前
-	box.call(Vector3(0.42, 0.05, 1.80), Vector3(1.08, 1.37, -0.10), wood.darkened(0.12), 0.85)
+	# 右排座椅上方开放式行李架：尾部止于射孔站位之前（木色提亮，避免底面在背光下发黑）
+	box.call(Vector3(0.42, 0.05, 1.80), Vector3(1.08, 1.37, -0.10), wood, 0.85)
 	for rx in [0.86, 1.28]:
-		box.call(Vector3(0.04, 0.16, 1.80), Vector3(rx, 1.49, -0.10), wood.darkened(0.18), 0.8)
+		box.call(Vector3(0.04, 0.16, 1.80), Vector3(rx, 1.49, -0.10), wood, 0.8)
 	for rz in [-1.00, 0.80]:
-		box.call(Vector3(0.42, 0.16, 0.04), Vector3(1.08, 1.49, rz), wood.darkened(0.18), 0.8)
-		box.call(Vector3(0.05, 0.48, 0.05), Vector3(1.25, 1.20, rz), wood.darkened(0.18), 0.8)
+		box.call(Vector3(0.42, 0.16, 0.04), Vector3(1.08, 1.49, rz), wood, 0.8)
+		box.call(Vector3(0.05, 0.48, 0.05), Vector3(1.25, 1.20, rz), wood, 0.8)
 	for i in 3:
 		var crate := FOOD_CRATE_SCENE.instantiate() as Node3D
 		crate.scale = Vector3.ONE * 0.20
@@ -2905,13 +2914,24 @@ func _build_life_props() -> void:
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
 	_add_interior_collision(Vector3(0.52, 0.52, rb_len), Vector3(rb_seat_x, 0.06, rb_z_c))
+	# 长椅坐垫前缘/靠背顶加圆角卷边，灶台前沿倒圆，弱化方块感
+	var roll_l: MeshInstance3D = cyl.call(0.06, 0.06, lb_len - 0.04, Vector3(-0.17, 0.075, lb_z_c), bench_skin, 0.7)
+	roll_l.rotation.x = PI * 0.5
+	var back_l: MeshInstance3D = cyl.call(0.05, 0.05, lb_len - 0.04, Vector3(-0.57, 0.575, lb_z_c), bench_wood, 0.75)
+	back_l.rotation.x = PI * 0.5
+	var roll_r: MeshInstance3D = cyl.call(0.06, 0.06, rb_len - 0.04, Vector3(0.69, 0.075, rb_z_c), bench_skin, 0.7)
+	roll_r.rotation.x = PI * 0.5
+	var back_r: MeshInstance3D = cyl.call(0.05, 0.05, rb_len - 0.04, Vector3(1.26, 0.575, rb_z_c), bench_wood, 0.75)
+	back_r.rotation.x = PI * 0.5
+	var counter_edge: MeshInstance3D = cyl.call(0.03, 0.03, 2.2, Vector3(-0.83, 0.475, -0.20), Color(0.65, 0.62, 0.54), 0.5)
+	counter_edge.rotation.x = PI * 0.5
 	# 顶部行李架：座椅上方的吊柜，把垂直空间用起来（左右各一条，帆布储物箱暗色分层）
 	for side in [-1.0, 1.0]:
 		var rack_x: float = side * 1.03
-		box.call(Vector3(0.34, 0.04, 2.0), Vector3(rack_x, 1.26, -0.10), bench_wood, 0.85)
-		box.call(Vector3(0.04, 0.20, 2.0), Vector3(side * 1.24, 1.36, -0.10), bench_wood.darkened(0.12), 0.85)
+		box.call(Vector3(0.34, 0.04, 2.0), Vector3(rack_x, 1.30, -0.10), bench_wood, 0.85)
+		box.call(Vector3(0.04, 0.20, 2.0), Vector3(side * 1.24, 1.40, -0.10), bench_wood, 0.85)
 		for i in 3:
-			box.call(Vector3(0.26, 0.18, 0.40), Vector3(rack_x, 1.38, -0.75 + float(i) * 0.62), Color(0.34, 0.31, 0.26).lightened(0.04 * float(i)), 0.95)
+			box.call(Vector3(0.26, 0.18, 0.40), Vector3(rack_x, 1.42, -0.75 + float(i) * 0.62), Color(0.34, 0.31, 0.26).lightened(0.04 * float(i)), 0.95)
 	# 前舱小座：隐藏导入的深蓝办公椅，改程序化真皮座（面朝车头，靠背在 +Z 侧）
 	var front_seats := [
 		Vector2(-0.55, -1.50), Vector2(0.55, -1.50), Vector2(-0.55, -2.05),
