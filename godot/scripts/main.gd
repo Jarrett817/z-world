@@ -406,6 +406,8 @@ func _ready() -> void:
 		var rvz0 := rv.global_position.z
 		rv.global_position.z = rvz0 - (_jump_km - dist_km) * KMH_FACTOR
 		rv.global_position.x = road_x(rv.global_position.z)
+		# 海拔同步：高程段（山区 20m+）不抬 y 会把整车埋进地形，相机跟到地底
+		rv.global_position.y = ground_y(rv.global_position.z) + 1.0
 		dist_km = _jump_km
 		last_z = rv.global_position.z
 		terrain_front = rv.global_position.z + 100.0
@@ -7128,12 +7130,30 @@ func _make_scenery(z: float) -> Node3D:
 		root.add_child(cross)
 	elif roll < 0.70:
 		# 废墟楼：近处矮楼 + 远处玻璃幕墙高楼天际线
+		# far 楼带必须止于山脊内缘(150m)之前：ridge 条带高度不在 ground_height 内，跨带会被山体吞掉半截
 		var far := randf() < 0.55
-		root.add_child(_make_ruin_building(far))
-		root.position.x = road_x(z) + side * (randf_range(105.0, 190.0) if far else randf_range(45.0, 90.0))
-		root.set_meta("x_band", Vector2(105.0, 190.0) if far else Vector2(45.0, 90.0))
+		var b := _make_ruin_building(far)
+		root.add_child(b)
+		root.position.x = road_x(z) + side * (randf_range(105.0, 140.0) if far else randf_range(45.0, 90.0))
+		root.set_meta("x_band", Vector2(105.0, 140.0) if far else Vector2(45.0, 90.0))
 		# x 移出远处后按新位置的地形高度重算 y，否则楼悬浮/埋地
-		root.position.y = ground_height(root.position.x, z)
+		# 落地取 footprint 四角地面最高点，低侧用混凝土基座补齐：陡坡上单点取高会一脚悬空
+		var foot: Vector2 = b.get_meta("foot")
+		var gy_hi := -INF
+		var gy_lo := INF
+		for c in [Vector2(-foot.x, -foot.y), Vector2(foot.x, -foot.y), Vector2(-foot.x, foot.y), Vector2(foot.x, foot.y)]:
+			var g := ground_height(root.position.x + c.x, z + c.y)
+			gy_hi = maxf(gy_hi, g)
+			gy_lo = minf(gy_lo, g)
+		root.position.y = gy_hi
+		var base_h := gy_hi - gy_lo + 2.0
+		var pedestal := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = Vector3(foot.x * 2.0, base_h, foot.y * 2.0)
+		pedestal.mesh = pm
+		pedestal.position.y = -base_h * 0.5
+		pedestal.material_override = _mat(Color(0.36, 0.37, 0.38))
+		b.add_child(pedestal)
 	elif roll < 0.82:
 		# 路边广告牌：双腿 + 锈蚀面板
 		for px in [-1.1, 1.1]:
@@ -7199,6 +7219,7 @@ func _make_ruin_building(far: bool) -> Node3D:
 	var root := Node3D.new()
 	var base_w := randf_range(9.0, 17.0) if far else randf_range(5.0, 9.5)
 	var base_d := randf_range(9.0, 15.0) if far else randf_range(5.0, 9.5)
+	root.set_meta("foot", Vector2(base_w, base_d) * 0.5)
 	var total_h := randf_range(28.0, 70.0) if far else randf_range(6.0, 15.0)
 	var base: Color
 	var win: Color
