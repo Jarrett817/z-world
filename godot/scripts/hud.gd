@@ -7,6 +7,13 @@ const TEXT_MAIN := Color("e8ded2")
 const TEXT_DIM := Color("8a7d6d")
 const BAR_W := 240.0
 const RESOLUTIONS: Array = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]]
+## 设置面板可重绑定键位（action, 显示名）
+const KEY_BINDINGS: Array = [
+	["forward", "前进"], ["back", "后退"], ["left", "左转"], ["right", "右转"],
+	["park", "驻车/出发"], ["combat", "上下车"], ["roof", "天窗/车顶"], ["interact", "互动/设施"],
+	["crouch", "视角/下蹲"], ["rvwalk", "车内起身"], ["reload", "换弹"], ["jump", "跳跃"],
+	["sprint", "冲刺"], ["grenade", "手雷"], ["first_person", "第一人称"],
+]
 
 ## 动态虚拟摇杆：手指在 touch_zone 内任意位置按下，底盘就在落点出现；多指按 index 区分
 ## 输出 -1..1 向量（推满自动奔跑由 player 判定）
@@ -88,7 +95,20 @@ var _loot_head := ""
 var credits_root: Panel
 var credits_rows: VBoxContainer
 var pause_root: ColorRect
+var start_root: ColorRect
+var _start_continue_btn: Button
+var _start_new_btn: Button
 var settings_root: ColorRect
+var keys_root: ColorRect
+var _keys_rows: VBoxContainer
+var _key_buttons: Dictionary = {}             # action -> Button（显示当前键位）
+var _rebind_action := ""
+var _rebind_btn: Button
+var _settings_origin_start := false           # 设置面板从开始菜单打开，返回时回开始菜单
+var confirm_root: ColorRect
+var _confirm_label: Label
+var _confirm_cb: Callable
+var _pause_save_btn: Button
 var _setting_sliders: Dictionary = {}         # key -> HSlider
 var _setting_value_labels: Dictionary = {}   # key -> 百分比 Label
 var _fullscreen_btn: Button
@@ -502,7 +522,9 @@ func build(rv_node: Node) -> void:
 	vvb.add_child(vretry)
 	root.add_child(victory_root)
 
-	# 暂停菜单（Esc）：继续 / 保存并退出 / 从头开始
+	_build_start_menu()
+
+	# 暂停菜单（Esc）：继续 / 保存进度 / 设置 / 退出 / 从头开始
 	pause_root = ColorRect.new()
 	pause_root.color = Color(0.05, 0.03, 0.02, 0.82)
 	pause_root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -531,21 +553,32 @@ func build(rv_node: Node) -> void:
 	pset.add_theme_font_size_override("font_size", 20)
 	pset.pressed.connect(func() -> void:
 		pause_root.visible = false
+		_settings_origin_start = false
 		set_settings_visible(true))
 	pvb.add_child(pset)
-	var psave := Button.new()
-	psave.text = "保存并退出"
-	psave.custom_minimum_size = Vector2(260, 48)
-	psave.add_theme_font_size_override("font_size", 20)
-	psave.pressed.connect(func() -> void:
+	_pause_save_btn = Button.new()
+	_pause_save_btn.text = "保存进度"
+	_pause_save_btn.custom_minimum_size = Vector2(260, 48)
+	_pause_save_btn.add_theme_font_size_override("font_size", 20)
+	_pause_save_btn.pressed.connect(func() -> void:
 		rv.main_node.save_game()
-		get_tree().quit())
-	pvb.add_child(psave)
+		_pause_save_btn.text = "进度已保存")
+	pvb.add_child(_pause_save_btn)
+	var pquit := Button.new()
+	pquit.text = "退出游戏"
+	pquit.custom_minimum_size = Vector2(260, 48)
+	pquit.add_theme_font_size_override("font_size", 20)
+	pquit.pressed.connect(func() -> void:
+		show_confirm("退出游戏？当前进度会自动保存。", func() -> void:
+			rv.main_node.save_game()
+			get_tree().quit()))
+	pvb.add_child(pquit)
 	var pnew := Button.new()
 	pnew.text = "从头开始"
 	pnew.custom_minimum_size = Vector2(260, 48)
 	pnew.add_theme_font_size_override("font_size", 20)
-	pnew.pressed.connect(func() -> void: rv.main_node.new_game())
+	pnew.pressed.connect(func() -> void:
+		show_confirm("放弃当前进度，重新开始旅程？", func() -> void: rv.main_node.new_game()))
 	pvb.add_child(pnew)
 	root.add_child(pause_root)
 
@@ -612,6 +645,15 @@ func build(rv_node: Node) -> void:
 		_res_opt.add_item("%d × %d" % [r[0], r[1]])
 	_res_opt.item_selected.connect(_on_res_selected)
 	rrow.add_child(_res_opt)
+	var skeys := Button.new()
+	skeys.text = "按键设置"
+	skeys.custom_minimum_size = Vector2(200, 44)
+	skeys.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	skeys.add_theme_font_size_override("font_size", 19)
+	skeys.pressed.connect(func() -> void:
+		settings_root.visible = false
+		set_keys_visible(true))
+	svb.add_child(skeys)
 	var sback := Button.new()
 	sback.text = "返回"
 	sback.custom_minimum_size = Vector2(200, 48)
@@ -620,10 +662,254 @@ func build(rv_node: Node) -> void:
 	sback.pressed.connect(func() -> void: set_settings_visible(false))
 	svb.add_child(sback)
 	root.add_child(settings_root)
+	_build_keys_panel()
+	_build_confirm()
 
 	_build_combat(root)
 	_build_story(root)
 	_build_quests(root)
+
+# ---------- 开始菜单 / 按键设置 / 确认框 ----------
+func _menu_button(text: String, fs := 24) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(320, 56)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.add_theme_font_size_override("font_size", fs)
+	return b
+
+func _build_start_menu() -> void:
+	start_root = ColorRect.new()
+	start_root.color = Color(0.05, 0.04, 0.03, 0.94)
+	start_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	start_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	start_root.visible = false
+	add_child(start_root)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	start_root.add_child(cc)
+	var panel := Panel.new()
+	panel.custom_minimum_size = Vector2(640, 560)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.085, 0.07, 0.98)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.91, 0.53, 0.18, 0.75)
+	sb.set_corner_radius_all(14)
+	panel.add_theme_stylebox_override("panel", sb)
+	cc.add_child(panel)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_theme_constant_override("margin_left", 44)
+	m.add_theme_constant_override("margin_right", 44)
+	m.add_theme_constant_override("margin_top", 34)
+	m.add_theme_constant_override("margin_bottom", 30)
+	panel.add_child(m)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 14)
+	m.add_child(vb)
+	var title := _label("末世：我要当救世主", 42, ACCENT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+	var sub := _label("南方 680 公里 · 方舟集结点", 19, TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(sub)
+	var line := ColorRect.new()
+	line.color = Color(0.91, 0.53, 0.18, 0.5)
+	line.custom_minimum_size = Vector2(0, 2)
+	vb.add_child(line)
+	_start_continue_btn = _menu_button("继续旅程", 25)
+	_start_continue_btn.pressed.connect(func() -> void: rv.main_node.close_start_menu())
+	vb.add_child(_start_continue_btn)
+	_start_new_btn = _menu_button("新的旅程", 22)
+	_start_new_btn.pressed.connect(func() -> void:
+		if _start_continue_btn.disabled:
+			rv.main_node.new_game()
+		else:
+			show_confirm("当前存档将被覆盖，确定重新开始？", func() -> void: rv.main_node.new_game()))
+	vb.add_child(_start_new_btn)
+	var setb := _menu_button("设置", 22)
+	setb.pressed.connect(func() -> void:
+		start_root.visible = false
+		_settings_origin_start = true
+		set_settings_visible(true))
+	vb.add_child(setb)
+	var quitb := _menu_button("退出游戏", 22)
+	quitb.pressed.connect(func() -> void:
+		show_confirm("退出游戏？", func() -> void: get_tree().quit()))
+	vb.add_child(quitb)
+	var tip := _label("WASD 驾驶 · F 驻车 · G 下车 · E 互动 · Esc 菜单", 14, TEXT_DIM)
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(tip)
+
+func show_start_menu(has_save: bool) -> void:
+	_start_continue_btn.disabled = not has_save
+	_start_continue_btn.text = "继续旅程" if has_save else "暂无存档"
+	_start_new_btn.text = "新的旅程" if has_save else "开始旅程"
+	hud_root.visible = false
+	start_root.visible = true
+
+func hide_start_menu() -> void:
+	start_root.visible = false
+	hud_root.visible = true
+
+func _build_keys_panel() -> void:
+	keys_root = ColorRect.new()
+	keys_root.color = Color(0.05, 0.04, 0.03, 0.94)
+	keys_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	keys_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	keys_root.visible = false
+	add_child(keys_root)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	keys_root.add_child(cc)
+	var panel := Panel.new()
+	panel.custom_minimum_size = Vector2(660, 620)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.085, 0.07, 0.98)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.91, 0.53, 0.18, 0.75)
+	sb.set_corner_radius_all(14)
+	panel.add_theme_stylebox_override("panel", sb)
+	cc.add_child(panel)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_theme_constant_override("margin_left", 28)
+	m.add_theme_constant_override("margin_right", 28)
+	m.add_theme_constant_override("margin_top", 18)
+	m.add_theme_constant_override("margin_bottom", 18)
+	panel.add_child(m)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	m.add_child(vb)
+	var title := _label("按键设置", 30, ACCENT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	_keys_rows = VBoxContainer.new()
+	_keys_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_keys_rows.add_theme_constant_override("separation", 6)
+	scroll.add_child(_keys_rows)
+	for pair in KEY_BINDINGS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_keys_rows.add_child(row)
+		var l := _label(String(pair[1]), 18, TEXT_MAIN)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(l)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(180, 38)
+		b.add_theme_font_size_override("font_size", 18)
+		b.pressed.connect(_begin_rebind.bind(String(pair[0]), b))
+		row.add_child(b)
+		_key_buttons[String(pair[0])] = b
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 12)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(btns)
+	var resetb := _facility_button("恢复默认", true)
+	resetb.pressed.connect(func() -> void:
+		rv.main_node.reset_keys()
+		rv.main_node.save_settings()
+		_sync_keys_ui())
+	btns.add_child(resetb)
+	var backb := _facility_button("返回", true)
+	backb.pressed.connect(func() -> void: set_keys_visible(false))
+	btns.add_child(backb)
+	_sync_keys_ui()
+
+func _sync_keys_ui() -> void:
+	for action in _key_buttons:
+		(_key_buttons[action] as Button).text = rv.main_node.key_name(String(action))
+
+func set_keys_visible(v: bool) -> void:
+	keys_root.visible = v
+	if v:
+		_sync_keys_ui()
+	else:
+		_cancel_rebind()
+		rv.main_node.save_settings()
+		settings_root.visible = true
+
+func _begin_rebind(action: String, btn: Button) -> void:
+	_cancel_rebind()
+	_rebind_action = action
+	_rebind_btn = btn
+	btn.text = "请按新键…"
+
+func _cancel_rebind() -> void:
+	if _rebind_action != "":
+		_rebind_action = ""
+		_sync_keys_ui()
+
+func _build_confirm() -> void:
+	confirm_root = ColorRect.new()
+	confirm_root.color = Color(0.03, 0.02, 0.02, 0.72)
+	confirm_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	confirm_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	confirm_root.visible = false
+	add_child(confirm_root)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	confirm_root.add_child(cc)
+	var panel := Panel.new()
+	panel.custom_minimum_size = Vector2(560, 250)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.085, 0.07, 0.99)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.91, 0.53, 0.18, 0.85)
+	sb.set_corner_radius_all(14)
+	panel.add_theme_stylebox_override("panel", sb)
+	cc.add_child(panel)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_theme_constant_override("margin_left", 32)
+	m.add_theme_constant_override("margin_right", 32)
+	m.add_theme_constant_override("margin_top", 24)
+	m.add_theme_constant_override("margin_bottom", 24)
+	panel.add_child(m)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 22)
+	m.add_child(vb)
+	_confirm_label = _label("", 21, TEXT_MAIN)
+	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_confirm_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(_confirm_label)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 20)
+	vb.add_child(row)
+	var ok := _facility_button("确认", true)
+	ok.custom_minimum_size = Vector2(150, 46)
+	ok.pressed.connect(_on_confirm_ok)
+	row.add_child(ok)
+	var cancel := _facility_button("取消", true)
+	cancel.custom_minimum_size = Vector2(150, 46)
+	cancel.pressed.connect(hide_confirm)
+	row.add_child(cancel)
+
+func show_confirm(text: String, cb: Callable) -> void:
+	_confirm_label.text = text
+	_confirm_cb = cb
+	confirm_root.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func hide_confirm() -> void:
+	confirm_root.visible = false
+	_confirm_cb = Callable()
+
+func _on_confirm_ok() -> void:
+	var cb := _confirm_cb
+	hide_confirm()
+	if cb.is_valid():
+		cb.call()
 
 # ---------- 下车 / 天窗战斗层 ----------
 func _build_combat(root: Control) -> void:
@@ -1207,10 +1493,32 @@ func set_quest_log_visible(v: bool) -> void:
 # ---------- 暂停菜单 ----------
 ## Esc 开关暂停菜单（HUD 常驻处理：暂停时本体收不到输入，HUD 才能关）
 func _unhandled_input(event: InputEvent) -> void:
+	# 按键重绑定：捕获下一个按键，Esc 取消
+	if _rebind_action != "":
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_ESCAPE:
+				_cancel_rebind()
+			else:
+				var code: int = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+				rv.main_node.set_key(_rebind_action, code)
+				rv.main_node.save_settings()
+				_key_buttons[_rebind_action].text = rv.main_node.key_name(_rebind_action)
+				_rebind_action = ""
+			get_viewport().set_input_as_handled()
+		return
+	if confirm_root.visible:
+		if event.is_action_pressed("ui_cancel"):
+			hide_confirm()
+			get_viewport().set_input_as_handled()
+		return
 	if not event.is_action_pressed("ui_cancel"):
 		return
-	if settings_root.visible:
+	if keys_root.visible:
+		set_keys_visible(false)
+	elif settings_root.visible:
 		set_settings_visible(false)
+	elif start_root.visible:
+		pass   # 开始菜单不允许 Esc 直接进游戏，必须明确选择
 	elif pause_root.visible:
 		set_pause_visible(false)
 	elif rv.main_node != null and not rv.main_node.story_active and not rv.main_node.game_over:
@@ -1218,9 +1526,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func set_pause_visible(v: bool) -> void:
+	if v and start_root.visible:
+		return
 	pause_root.visible = v
 	get_tree().paused = v
 	if v:
+		_pause_save_btn.text = "保存进度"
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif rv.main_node != null and rv.main_node.combat_active:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1233,7 +1544,10 @@ func set_settings_visible(v: bool) -> void:
 	else:
 		rv.main_node.save_settings()
 		if get_tree().paused:
-			pause_root.visible = true
+			if _settings_origin_start:
+				start_root.visible = true
+			else:
+				pause_root.visible = true
 
 ## 即时生效的音量滑条（值域 0-100，写入 0..1 到 main.settings）
 func _add_setting_slider(parent: VBoxContainer, key: String, text: String) -> void:

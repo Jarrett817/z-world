@@ -24,8 +24,9 @@ func _ready() -> void:
 		set_process(false)
 		return
 	# 开局序章：给玩家两秒看清场景后电台亮起（兼容仅记录过 intro_2 的旧存档）
-	get_tree().create_timer(_intro_delay).timeout.connect(func() -> void:
-		if not fired.has("intro") and not fired.has("intro_2"):
+	# process_always=false：开始菜单暂停期间序章计时也暂停，关闭菜单后才亮起电台
+	get_tree().create_timer(_intro_delay, false).timeout.connect(func() -> void:
+		if not main.menu_open and not fired.has("intro") and not fired.has("intro_2"):
 			_open("intro"))
 
 func _process(delta: float) -> void:

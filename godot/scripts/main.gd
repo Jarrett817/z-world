@@ -37,6 +37,13 @@ const GOAL_KM := 680.0      # 方舟集结点里程，抵达触发终章
 const SAVE_PATH := "user://save.json"
 const SAVE_INTERVAL := 40.0  # 自动存档间隔（秒）
 const SETTINGS_PATH := "user://settings.cfg"
+## 可重绑定键位：驾驶/步行共用同一套方向键，动作键按上下文生效
+const DEFAULT_KEYS := {
+	"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
+	"park": KEY_F, "combat": KEY_G, "roof": KEY_T, "interact": KEY_E,
+	"crouch": KEY_C, "rvwalk": KEY_Q, "reload": KEY_R, "jump": KEY_SPACE,
+	"sprint": KEY_SHIFT, "grenade": KEY_X, "first_person": KEY_V,
+}
 const ROAD_HALF := 7.0
 const MAX_KMH := 140.0
 const VIEW_AHEAD := 260.0
@@ -286,6 +293,8 @@ var _shot_ads := false      # --ads：截帧验收时强制 ADS 瞄准
 var _shot_fire := false     # --fire：截帧当帧开一枪，验收枪口闪焰
 var _shot_hurt := false     # --hurt：截帧前受一次假伤，验收受击红晕与方向条
 var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1280, "res_h": 720}
+var keymap: Dictionary = DEFAULT_KEYS.duplicate()
+var menu_open := false   # 开始菜单打开中：世界暂停，不写档
 
 func _ready() -> void:
 	_init_settings()
@@ -447,10 +456,43 @@ func _ready() -> void:
 		while _hamlet_km > 0.0 and _hamlet_km - DETOUR_SIGN_LEAD / KMH_FACTOR <= _jump_km:
 			_hamlet_km = _next_hamlet_km(_hamlet_km)
 	_apply_save(sv)
+	# 正常启动先进开始菜单（命令行截帧/无头回归/自动驾驶不经过菜单）
+	if OS.get_cmdline_user_args().is_empty() and DisplayServer.get_name() != "headless":
+		menu_open = true
+		get_tree().paused = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.show_start_menu(not sv.is_empty())
+
+## 关闭开始菜单：恢复世界并从驾驶视角开始
+func close_start_menu() -> void:
+	menu_open = false
+	get_tree().paused = false
+	hud.hide_start_menu()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## 物理键位 + 逻辑键位双通道：远程串流工具注入的键事件通常只带逻辑键码
 static func _key_down(k: int) -> bool:
 	return Input.is_physical_key_pressed(k) or Input.is_key_pressed(k)
+
+## 可重绑定动作键：读取 settings.cfg 中的键码，rv/player 通过 main_node 共用
+func is_key(action: String) -> bool:
+	var k := int(keymap.get(action, 0))
+	return k != 0 and (Input.is_physical_key_pressed(k) or Input.is_key_pressed(k))
+
+func key_match(event: InputEventKey, action: String) -> bool:
+	var k := int(keymap.get(action, 0))
+	return k != 0 and (event.physical_keycode == k or event.keycode == k)
+
+func set_key(action: String, keycode: int) -> void:
+	if keymap.has(action):
+		keymap[action] = keycode
+
+func reset_keys() -> void:
+	keymap = DEFAULT_KEYS.duplicate()
+
+func key_name(action: String) -> String:
+	var k := int(keymap.get(action, 0))
+	return "未绑定" if k == 0 else OS.get_keycode_string(k)
 
 func _physics_process(delta: float) -> void:
 	_update_time(delta)
@@ -683,6 +725,8 @@ func _init_settings() -> void:
 	settings["fullscreen"] = bool(cfg.get_value("video", "fullscreen", false))
 	settings["res_w"] = int(cfg.get_value("video", "res_w", 1280))
 	settings["res_h"] = int(cfg.get_value("video", "res_h", 720))
+	for action in DEFAULT_KEYS:
+		keymap[action] = int(cfg.get_value("keys", action, DEFAULT_KEYS[action]))
 	_apply_volume("master")
 	_apply_volume("music")
 	_apply_volume("sfx")
@@ -726,6 +770,8 @@ func save_settings() -> void:
 	cfg.set_value("video", "fullscreen", settings["fullscreen"])
 	cfg.set_value("video", "res_w", settings["res_w"])
 	cfg.set_value("video", "res_h", settings["res_h"])
+	for action in keymap:
+		cfg.set_value("keys", action, int(keymap[action]))
 	cfg.save(SETTINGS_PATH)
 
 # ---------- 相机（追尾 / 驾驶舱 / 车内） ----------
@@ -887,7 +933,7 @@ func _process(delta: float) -> void:
 	# 驾驶舱/车厢/车内行走隔音；下车与车顶战斗保持原音量
 	sfx.set_rv_interior(view_mode != 0 and not combat_active)
 	# G：驻车时下车战斗 / 战斗中回到驾驶座或车内走动（player.gd 内部也处理结束）
-	var gk := _key_down(KEY_G)
+	var gk := is_key("combat")
 	if gk and not _g_down and not game_over and not story_active:
 		if combat_active:
 			end_combat()
@@ -897,7 +943,7 @@ func _process(delta: float) -> void:
 			start_combat(0)
 	_g_down = gk
 	# T：天窗/车顶守卫（行驶中也可探身开火）；车内走动中按 T = 队友继续代驾，自己爬车顶
-	var tk := _key_down(KEY_T)
+	var tk := is_key("roof")
 	if tk and not _t_down and not game_over and not story_active:
 		if combat_active or rv_walk_active:
 			end_combat()
@@ -913,18 +959,18 @@ func _process(delta: float) -> void:
 		_update_loot_interaction()
 		return
 	# 驻车（F）与设施（E）：车内行走时也必须响应（驻车键=出发），故在行走提前 return 之前读
-	var f := _key_down(KEY_F)
+	var f := is_key("park")
 	if f and not _f_down and not game_over:
 		_toggle_park()
 	_f_down = f
-	var e := _key_down(KEY_E)
+	var e := is_key("interact")
 	if e and not _e_down and parked and not game_over:
 		set_facilities_ui(not facilities_visible)
 	_e_down = e
 	if rv_walk_active:
 		# 车内行走：相机由玩家节点接管，显隐在 start/end 里一次性设好
 		return
-	var pressed := _key_down(KEY_C)
+	var pressed := is_key("crouch")
 	if pressed and not _c_down:
 		view_mode = (view_mode + 1) % 3
 		_fv_yaw = 0.0
@@ -995,7 +1041,7 @@ func add_trauma(amount: float) -> void:
 ## 车内自由视角：PC 按住右键拖动 / 手机单指拖动环顾（不捕获鼠标，左键仍可点设施 UI）
 func _unhandled_input(event: InputEvent) -> void:
 	# Q 走离散事件，短按在同一帧按下/释放也不会漏检
-	if event is InputEventKey and event.physical_keycode == KEY_Q:
+	if event is InputEventKey and key_match(event, "rvwalk"):
 		if event.pressed and not event.echo and not game_over and not story_active and not combat_active:
 			if rv_walk_active:
 				end_rv_walk()
@@ -1313,7 +1359,8 @@ func _do_win() -> void:
 ## 自动存档：只存生存/车辆/队伍/剧情进度，战斗与丧尸等瞬时状态不入档
 func save_game() -> void:
 	# 截帧/调试命令行/无头回归不写档，避免污染玩家存档
-	if game_over or story == null or quest == null or _no_save or not OS.get_cmdline_user_args().is_empty() or DisplayServer.get_name() == "headless":
+	if menu_open or game_over or story == null or quest == null or _no_save \
+			or not OS.get_cmdline_user_args().is_empty() or DisplayServer.get_name() == "headless":
 		return
 	var ids: Array = []
 	for m in crew_members:
@@ -1404,6 +1451,7 @@ func _apply_save(sv: Dictionary) -> void:
 ## 从头开始：清档后重载场景（暂停菜单/结算界面共用）
 func new_game() -> void:
 	_no_save = true
+	menu_open = false
 	get_tree().paused = false
 	_delete_save()
 	get_tree().reload_current_scene()
@@ -5730,7 +5778,7 @@ func _update_loot_interaction() -> void:
 		return
 	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
 	if looting:
-		var le := _key_down(KEY_E)
+		var le := is_key("interact")
 		if le and not _loot_e:
 			close_loot()
 			_loot_e = le
@@ -5743,8 +5791,8 @@ func _update_loot_interaction() -> void:
 	var near = _nearest_loot_point(pb)
 	if near != _loot_target:
 		_loot_target = near
-		hud.set_interact_prompt("" if near == null else "E 搜刮 %s" % String(near.label))
-	var e := _key_down(KEY_E)
+		hud.set_interact_prompt("" if near == null else "%s 搜刮 %s" % [key_name("interact"), String(near.label)])
+	var e := is_key("interact")
 	if e and not _loot_e and _loot_target != null:
 		open_loot(_loot_target)
 	_loot_e = e

@@ -355,17 +355,17 @@ static func _key_down(k: int) -> bool:
 
 func _key_throttle() -> float:
 	var t := 0.0
-	if _key_down(KEY_W) or _key_down(KEY_UP):
+	if main_node.is_key("forward") or _key_down(KEY_UP):
 		t += 1.0
-	if _key_down(KEY_S) or _key_down(KEY_DOWN):
+	if main_node.is_key("back") or _key_down(KEY_DOWN):
 		t -= 1.0
 	return t
 
 func _key_steer() -> float:
 	var s := 0.0
-	if _key_down(KEY_A) or _key_down(KEY_LEFT):
+	if main_node.is_key("left") or _key_down(KEY_LEFT):
 		s += 1.0
-	if _key_down(KEY_D) or _key_down(KEY_RIGHT):
+	if main_node.is_key("right") or _key_down(KEY_RIGHT):
 		s -= 1.0
 	return s
 
