@@ -29,6 +29,8 @@ enum Kind { SHAMBLER, RUNNER, BRUTE }
 var kind := Kind.SHAMBLER
 var bite_mul := 1.0
 var wander_speed := WANDER_SPEED
+var vision_radius := 40.0   # 视觉感知半径（白天远、夜间近，由 main 按昼夜下发）
+var vision_cos := 0.17      # 前向视野半角的余弦阈值（140° 视野 ≈ cos70°）
 
 var main_node: Node3D
 var rv: Node3D
@@ -64,6 +66,9 @@ func setup(main: Node3D) -> void:
 	rv = main.rv
 	speed = CHASE_SPEED_BASE + randf_range(-0.8, 1.4) * (1.0 + clampf(main.dist_km * 0.05, 0.0, 0.5))
 	hp = 2.0 + clampf(main.dist_km / 150.0, 0.0, 2.0)  # 后期更耐打：150km 后 3、300km 后 4
+	var vis: Vector2 = main_node.zombie_vision()
+	vision_radius = vis.x
+	vision_cos = vis.y
 	# 三种行为变体：蹒跚者（默认）/ 疾行者（快而脆）/ 巨尸（慢而肉、咬得更狠）
 	var roll := randf()
 	if roll < 0.22:
@@ -243,6 +248,25 @@ func _enter_chase() -> void:
 	state = St.CHASE
 	bite_t = 0.0
 
+## 同伴呼叫：附近的游荡丧尸被卷入冲锋（main 判定成群半径后调用）
+func alert_horde() -> void:
+	if not dead:
+		_enter_chase()
+
+## 视觉感知：朝向目标、半径内且大致同高时发现目标（白天 40m / 夜间 15m）
+func _can_see_target() -> bool:
+	var pb: Node3D = main_node.get_player_body()
+	var tgt: Node3D = rv
+	if not main_node.rv_walk_active and is_instance_valid(pb) and int(pb.get("mode")) == 0:
+		tgt = pb
+	var to := tgt.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	if d < 0.01 or d > vision_radius:
+		return false
+	var fwd := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+	return fwd.dot(to / d) >= vision_cos
+
 ## 是否正在狂暴冲锋（供音乐/氛围状态判定）
 func is_hunting() -> bool:
 	return state == St.CHASE and not dead
@@ -254,6 +278,9 @@ func _ai(delta: float) -> void:
 		_agent.velocity = Vector3.ZERO
 		linear_velocity = Vector3(0, linear_velocity.y, 0)
 		return
+	# 视觉发现：朝向玩家/房车且进入视野半径，直接进入冲锋（听觉仍由 main 推送）
+	if state != St.CHASE and _can_see_target():
+		_enter_chase()
 	state_t -= delta
 	match state:
 		St.IDLE:

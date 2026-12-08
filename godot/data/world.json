@@ -25,6 +25,61 @@
 		"replacement_below": 30.0,
 		"shift_cooldown": 4.0
 	},
+	"survival": {
+		"start": { "fuel": 60.0, "food": 10.0, "water": 10.0, "materials": 4.0, "parts": 3.0 },
+		"camp_upkeep": {
+			"food": 2.0, "water": 2.0, "fuel": 2.0,
+			"crew_food": 0.3, "crew_water": 0.3, "crew_fuel": 0.2,
+			"short_morale": 6.0
+		},
+		"pickup": { "water": 8.0, "materials": 3.0 },
+		"search": { "hours": 0.5, "fuel": 1.5, "noise": 55.0, "radius": 4.5 }
+	},
+	"threat": {
+		"max_alive": 48,
+		"zone_mult": { "plain": 1.0, "forest": 1.15, "hills": 1.1, "mountain": 1.25, "lake": 0.75, "coast": 0.8 },
+		"day_mult": 1.0,
+		"night_mult": 1.55,
+		"day_start": 6.0,
+		"night_start": 19.0,
+		"vision_day": 40.0,
+		"vision_night": 15.0,
+		"vision_fov": 140.0,
+		"horde_radius": 24.0,
+		"density_min": 0.4,
+		"density_max": 2.2,
+		"batch_min": 3,
+		"batch_max": 6,
+		"spawn_min": 2,
+		"spawn_max": 10
+	},
+	"loot": {
+		"wreck": {
+			"label": "废弃车辆", "rolls": [2, 3],
+			"entries": [
+				{ "kind": "fuel", "min": 4, "max": 9, "w": 4 },
+				{ "kind": "parts", "min": 1, "max": 2, "w": 2 },
+				{ "kind": "ammo", "min": 8, "max": 18, "w": 2 }
+			]
+		},
+		"store": {
+			"label": "便利店", "rolls": [2, 3],
+			"entries": [
+				{ "kind": "food", "min": 3, "max": 8, "w": 4 },
+				{ "kind": "water", "min": 2, "max": 6, "w": 4 },
+				{ "kind": "materials", "min": 1, "max": 4, "w": 2 }
+			]
+		},
+		"house": {
+			"label": "民宅", "rolls": [2, 3],
+			"entries": [
+				{ "kind": "materials", "min": 2, "max": 5, "w": 4 },
+				{ "kind": "food", "min": 2, "max": 5, "w": 2 },
+				{ "kind": "water", "min": 1, "max": 4, "w": 2 },
+				{ "kind": "parts", "min": 1, "max": 2, "w": 1 }
+			]
+		}
+	},
 	"places": [
 		{ "name": "七里铺加油站", "km": 12.0,  "type": "gas" },
 		{ "name": "枫桥镇",       "km": 30.0,  "type": "town" },

@@ -143,6 +143,10 @@ func _apply(fx: Dictionary) -> void:
 		main.fuel = clampf(main.fuel + float(fx["fuel"]), 0.0, 100.0)
 	if fx.has("food"):
 		main.food = maxf(0.0, main.food + float(fx["food"]))
+	if fx.has("water"):
+		main.water = maxf(0.0, main.water + float(fx["water"]))
+	if fx.has("materials"):
+		main.materials = maxf(0.0, main.materials + float(fx["materials"]))
 	if fx.has("morale"):
 		main.morale = clampf(main.morale + float(fx["morale"]), 0.0, 100.0)
 	# 羁绊：fx.bond = {队友 id: 增量}，仅车上成员生效

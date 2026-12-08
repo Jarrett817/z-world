@@ -5,6 +5,8 @@ extends Node3D
 const MODELS := {
 	"fuel": preload("res://assets/props/pickup_fuel.glb"),
 	"food": preload("res://assets/props/pickup_food.glb"),
+	"water": preload("res://assets/props/pickup_food.glb"),
+	"materials": preload("res://assets/props/pickup_repair.glb"),
 	"repair": preload("res://assets/props/pickup_repair.glb"),
 	"ammo": preload("res://assets/props/pickup_ammo.glb"),
 }
@@ -12,6 +14,8 @@ const MODELS := {
 const COLORS := {
 	"fuel": Color(1.0, 0.45, 0.12),
 	"food": Color(0.75, 0.6, 0.3),
+	"water": Color(0.35, 0.65, 0.95),
+	"materials": Color(0.68, 0.7, 0.62),
 	"repair": Color(0.55, 0.75, 0.85),
 	"ammo": Color(0.85, 0.72, 0.3),
 }

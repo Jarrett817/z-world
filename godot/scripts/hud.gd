@@ -80,6 +80,11 @@ var crew_visible := false
 var facilities_root: Panel
 var facilities_rows: VBoxContainer
 var facilities_title: Label
+var interact_label: Label            # 步行靠近搜刮点时的 E 提示
+var loot_root: Panel                 # 搜刮面板
+var loot_title: Label
+var loot_rows: VBoxContainer
+var _loot_head := ""
 var credits_root: Panel
 var credits_rows: VBoxContainer
 var pause_root: ColorRect
@@ -328,6 +333,62 @@ func build(rv_node: Node) -> void:
 	facilities_rows.add_theme_constant_override("separation", 6)
 	facilities_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fac_vbox.add_child(facilities_rows)
+
+	# 交互提示：步行靠近搜刮点时出现（不挡底部操作条）
+	interact_label = _label("", 18, ACCENT)
+	interact_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	interact_label.offset_left = -260
+	interact_label.offset_right = 260
+	interact_label.offset_top = -96
+	interact_label.offset_bottom = -66
+	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interact_label.visible = false
+	root.add_child(interact_label)
+
+	# 搜刮面板：世界不暂停（丧尸仍会靠近），点选拿取或全部拿取
+	loot_root = Panel.new()
+	loot_root.set_anchors_preset(Control.PRESET_CENTER)
+	loot_root.offset_left = -270
+	loot_root.offset_top = -190
+	loot_root.offset_right = 270
+	loot_root.offset_bottom = 190
+	loot_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	var lsb := StyleBoxFlat.new()
+	lsb.bg_color = Color(0.105, 0.085, 0.07, 0.97)
+	lsb.set_border_width_all(2)
+	lsb.border_color = Color(0.91, 0.53, 0.18, 0.75)
+	lsb.set_corner_radius_all(12)
+	loot_root.add_theme_stylebox_override("panel", lsb)
+	loot_root.visible = false
+	root.add_child(loot_root)
+	var lm := MarginContainer.new()
+	lm.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lm.add_theme_constant_override("margin_left", 18)
+	lm.add_theme_constant_override("margin_right", 18)
+	lm.add_theme_constant_override("margin_top", 14)
+	lm.add_theme_constant_override("margin_bottom", 14)
+	loot_root.add_child(lm)
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 10)
+	lm.add_child(lv)
+	loot_title = _label("", 19, ACCENT)
+	lv.add_child(loot_title)
+	var lscroll := ScrollContainer.new()
+	lscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	lv.add_child(lscroll)
+	loot_rows = VBoxContainer.new()
+	loot_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	loot_rows.add_theme_constant_override("separation", 6)
+	lscroll.add_child(loot_rows)
+	var lbtns := HBoxContainer.new()
+	lbtns.add_theme_constant_override("separation", 10)
+	lv.add_child(lbtns)
+	var lall := _facility_button("全部拿取", true)
+	lall.pressed.connect(func() -> void: rv.main_node.take_loot_all())
+	lbtns.add_child(lall)
+	var lclose := _facility_button("离开", true)
+	lclose.pressed.connect(func() -> void: rv.main_node.close_loot())
+	lbtns.add_child(lclose)
 
 	# 素材署名面板（居中，右上「署名」按钮开关）
 	credits_root = Panel.new()
@@ -1275,6 +1336,51 @@ func set_facilities_visible(v: bool) -> void:
 	if v:
 		_refresh_facilities()
 
+## 步行搜刮交互提示（空字符串隐藏）
+func set_interact_prompt(text: String) -> void:
+	interact_label.text = text
+	interact_label.visible = text != ""
+
+func show_loot(title: String, items: Array) -> void:
+	_loot_head = title
+	loot_title.text = title
+	_fill_loot(items)
+	loot_root.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func update_loot(title: String, items: Array) -> void:
+	_loot_head = title
+	loot_title.text = title
+	_fill_loot(items)
+
+func hide_loot() -> void:
+	loot_root.visible = false
+	for c in loot_rows.get_children():
+		c.queue_free()
+
+func _fill_loot(items: Array) -> void:
+	for c in loot_rows.get_children():
+		c.queue_free()
+	if items.is_empty():
+		loot_rows.add_child(_label("已经搜空了", 16, TEXT_DIM))
+		return
+	for i in items.size():
+		var it: Dictionary = items[i]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var l := _label("%s +%d" % [_resource_name(String(it["kind"])), int(it["amount"])], 17, TEXT_MAIN)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var b := _facility_button("拿取", true)
+		b.custom_minimum_size = Vector2(96, 0)
+		b.pressed.connect(rv.main_node.take_loot.bind(i))
+		row.add_child(b)
+		loot_rows.add_child(row)
+
+func _resource_name(kind: String) -> String:
+	return {"fuel": "燃料", "food": "食物", "water": "饮水", "materials": "建材",
+		"parts": "零件", "ammo": "弹药", "repair": "车况"}.get(kind, kind)
+
 ## 驻车时隐藏驾驶摇杆，避免与设施面板重叠
 func set_drive_buttons_visible(v: bool) -> void:
 	drive_joystick.visible = v
@@ -1291,7 +1397,9 @@ func _refresh_facilities() -> void:
 	for c in facilities_rows.get_children():
 		c.queue_free()
 	var main: Node = rv.main_node
-	facilities_title.text = "房车设施 · 零件 %d" % int(main.parts)
+	facilities_title.text = "房车设施 · 建材 %d" % int(main.materials)
+	var upkeep := _label(main.camp_upkeep_text(), 13, TEXT_DIM)
+	facilities_rows.add_child(upkeep)
 	for f in main.facilities_data.get("facilities", []):
 		var id := String(f.get("id", ""))
 		var lv := int(main.facility_levels.get(id, 0))
@@ -1328,15 +1436,15 @@ func _refresh_facilities() -> void:
 		desc_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		top.add_child(desc_lab)
 		if not act.is_empty():
-			var can: bool = main.food >= float(act.get("food", 0)) and main.parts >= float(act.get("parts", 0))
+			var can: bool = main.food >= float(act.get("food", 0)) and main.water >= float(act.get("water", 0)) and main.parts >= float(act.get("parts", 0))
 			var b := _facility_button(String(act.get("label", "使用")), can)
 			b.custom_minimum_size = Vector2(104, 0)
 			b.pressed.connect(main.facility_action.bind(id))
 			top.add_child(b)
 		if lv < max_lv - 1:
-			var costs: Array = f.get("upgrade", {}).get("parts", [])
+			var costs: Array = f.get("upgrade", {}).get("materials", [])
 			var cost := int(costs[lv])
-			var ub := _facility_button("%s ·%d件" % [String(f.get("upgrade", {}).get("label", "升级")), cost], main.parts >= cost)
+			var ub := _facility_button("%s ·%d建材" % [String(f.get("upgrade", {}).get("label", "升级")), cost], main.materials >= cost)
 			ub.custom_minimum_size = Vector2(118, 0)
 			ub.pressed.connect(main.facility_upgrade.bind(id))
 			top.add_child(ub)
@@ -1360,6 +1468,8 @@ func _action_detail(_main: Node, act: Dictionary, lv: int) -> String:
 	var cost_parts := []
 	if float(act.get("food", 0)) > 0:
 		cost_parts.append("食物 -%d" % int(act["food"]))
+	if float(act.get("water", 0)) > 0:
+		cost_parts.append("水 -%d" % int(act["water"]))
 	if float(act.get("parts", 0)) > 0:
 		cost_parts.append("零件 -%d" % int(act["parts"]))
 	cost_parts.append("%d 小时" % int(act.get("hours", 0)))
@@ -1454,8 +1564,8 @@ func update_stats(main: Node3D) -> void:
 	var mr: float = main.morale / 100.0
 	morale_fill.size.x = (BAR_W - 4.0) * mr
 	morale_fill.color = Color(0.75, 0.3, 0.2).lerp(Color(0.91, 0.53, 0.18), mr)
-	res_label.text = "食物 %d · 零件 %d · 备弹 %d · 队伍 %d 人" % [int(main.food), int(main.parts), int(main.ammo_reserve), main.crew]
-	energy_label.text = "燃料 %.0f/%.0f · 电量 %.0f/%.0f" % [main.fuel, main.fuel_cap(), main.battery, main.battery_cap()]
+	res_label.text = "食物 %d · 水 %d · 建材 %d · 零件 %d" % [int(main.food), int(main.water), int(main.materials), int(main.parts)]
+	energy_label.text = "燃料 %d/%d · 电量 %d/%d · 弹 %d · 队 %d" % [int(main.fuel), int(main.fuel_cap()), int(main.battery), int(main.battery_cap()), int(main.ammo_reserve), main.crew]
 	var h := int(main.hour)
 	var m := int((main.hour - h) * 60.0)
 	info_label.text = "里程 %.1f km · 第 %d 天 %02d:%02d%s" % [main.dist_km, main.day, h, m, " · 驻车中" if main.parked else ""]

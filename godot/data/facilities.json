@@ -5,10 +5,11 @@
 	  "name": "灶台",
 	  "desc": "生火做热饭，提振士气",
 	  "max_level": 2,
-	  "upgrade": { "label": "砌砖扩灶", "parts": [4] },
+	  "upgrade": { "label": "砌砖扩灶", "materials": [4] },
 	  "action": {
 		"label": "生火做饭",
 		"food": 2,
+		"water": 1,
 		"hours": 2,
 		"fx_morale": [12, 18]
 	  }
@@ -18,7 +19,7 @@
 	  "name": "修车工作台",
 	  "desc": "花零件做深度检修",
 	  "max_level": 2,
-	  "upgrade": { "label": "加装吊架", "parts": [6] },
+	  "upgrade": { "label": "加装吊架", "materials": [6] },
 	  "action": {
 		"label": "深度检修",
 		"parts": 1,
@@ -31,7 +32,7 @@
 	  "name": "储物架",
 	  "desc": "提高燃料携带上限",
 	  "max_level": 3,
-	  "upgrade": { "label": "加装油桶架", "parts": [5, 8] },
+	  "upgrade": { "label": "加装油桶架", "materials": [5, 8] },
 	  "fuel_cap": [100, 120, 140]
 	},
 	{
@@ -39,7 +40,7 @@
 	  "name": "种植箱",
 	  "desc": "种点速生菜，驻车就能收",
 	  "max_level": 3,
-	  "upgrade": { "label": "加装滴灌", "parts": [5, 7] },
+	  "upgrade": { "label": "加装滴灌", "materials": [5, 7] },
 	  "action": {
 		"label": "收获蔬菜",
 		"hours": 3,
@@ -51,7 +52,7 @@
 	  "name": "装弹台",
 	  "desc": "拆废件复装子弹，攒共享弹药",
 	  "max_level": 2,
-	  "upgrade": { "label": "加装压弹机", "parts": [4] },
+	  "upgrade": { "label": "加装压弹机", "materials": [4] },
 	  "action": {
 		"label": "复装子弹",
 		"parts": 1,
@@ -64,7 +65,7 @@
 	  "name": "拆解台",
 	  "desc": "把废铁拆成能用的零件",
 	  "max_level": 2,
-	  "upgrade": { "label": "加装切割锯", "parts": [4] },
+	  "upgrade": { "label": "加装切割锯", "materials": [4] },
 	  "action": {
 		"label": "拆解废件",
 		"hours": 2,

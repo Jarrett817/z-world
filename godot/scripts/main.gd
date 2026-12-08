@@ -19,6 +19,7 @@ const ZOMBIE_SCRIPT := preload("res://scripts/zombie.gd")
 const RAIDER_SCRIPT := preload("res://scripts/raider.gd")
 const HUD_SCRIPT := preload("res://scripts/hud.gd")
 const PICKUP_SCRIPT := preload("res://scripts/pickup.gd")
+const LOOT_SCRIPT := preload("res://scripts/loot_point.gd")
 const SURVIVOR_SCRIPT := preload("res://scripts/survivor.gd")
 const ANIMAL_SCRIPT := preload("res://scripts/animal.gd")
 const PET_PROP_SCRIPT := preload("res://scripts/pet_prop.gd")
@@ -129,6 +130,8 @@ var durability := 100.0
 var fuel := 60.0
 var battery := 70.0
 var food := 10.0
+var water := 10.0        # 饮水：营地每日消耗，灶台做饭也要用
+var materials := 4.0     # 建材：建造/升级房车设施
 var morale := 70.0
 var parts := 3.0
 var ammo_reserve := 0   # 共享备弹（发，不含枪内弹匣）：所有火力统一消耗，0 则停火等补给
@@ -219,6 +222,13 @@ var crew_figures: Array = []
 var crew_fatigue: Dictionary = {}   # 幸存者 id → 疲劳 0..100；战斗积累、坐姿生活位恢复
 var _fatigue_cfg: Dictionary = {}
 var _hybrid_cfg: Dictionary = {}
+var _survival_cfg: Dictionary = {}   # world.json survival：初始资源 / 营地每日消耗 / 搜刮耗时
+var _threat_cfg: Dictionary = {}     # world.json threat：区域与昼夜刷怪密度 / 视觉感知 / 成群警报
+var _loot_cfg: Dictionary = {}       # world.json loot：搜刮点物资表
+var looting := false                 # 搜索面板打开中（世界不暂停，丧尸仍会靠近）
+var _loot_target = null              # 当前搜刮点（loot_point.gd，动态属性）
+var _loot_e := false                 # 下车搜刮 E 键边沿检测
+var _loot_head := ""                 # 搜刮面板标题（拿取后保持）
 var _shift_cd := 0.0
 var _npc_gun_cfg: Dictionary = {}   # guns.json "npc_gunner" 节：射手弹匣/换弹/射界（首次用到时加载）
 var driver_figure: Node3D   # 主角驾驶位模型（坐姿 + 双手 IK 握方向盘）
@@ -534,6 +544,16 @@ func _load_world() -> void:
 		_fatigue_cfg = parsed.get("crew_fatigue", {})
 		_hybrid_cfg = parsed.get("hybrid", {})
 		_atmo_cfg = parsed.get("atmosphere", {})
+		_survival_cfg = parsed.get("survival", {})
+		_threat_cfg = parsed.get("threat", {})
+		_loot_cfg = parsed.get("loot", {})
+		# 初始资源也数据驱动；随后 _apply_save 会用存档值覆盖
+		var st: Dictionary = _survival_cfg.get("start", {})
+		fuel = float(st.get("fuel", fuel))
+		food = float(st.get("food", food))
+		water = float(st.get("water", water))
+		materials = float(st.get("materials", materials))
+		parts = float(st.get("parts", parts))
 		battery = float(_hybrid_cfg.get("battery_start", battery))
 		if not _hamlet_cfg.is_empty():
 			var kr: Array = _hamlet_cfg.get("km_range", [3.0, 5.0])
@@ -890,6 +910,7 @@ func _process(delta: float) -> void:
 	_update_cabin_fx(delta)
 	if combat_active:
 		trauma = maxf(0.0, trauma - delta * 1.4)
+		_update_loot_interaction()
 		return
 	# 驻车（F）与设施（E）：车内行走时也必须响应（驻车键=出发），故在行走提前 return 之前读
 	var f := _key_down(KEY_F)
@@ -1038,10 +1059,58 @@ func set_facilities_ui(v: bool) -> void:
 
 ## 推进若干小时（与驻车同倍率无关：直接结算干活花掉的时间）
 func _advance_hours(h: float) -> void:
+	var day0 := day
 	hour += h
 	while hour >= 24.0:
 		hour -= 24.0
 		day += 1
+	if day != day0:
+		_on_day_passed()
+
+## 每日营地消耗：食物与饮水常驻，燃料只在驻车（营地）时结算；不足扣士气
+func _on_day_passed() -> void:
+	var up: Dictionary = _survival_cfg.get("camp_upkeep", {})
+	if up.is_empty():
+		return
+	var food_cost := float(up.get("food", 0.0)) + float(crew) * float(up.get("crew_food", 0.0))
+	var water_cost := float(up.get("water", 0.0)) + float(crew) * float(up.get("crew_water", 0.0))
+	var fuel_cost := 0.0
+	if parked:
+		fuel_cost = float(up.get("fuel", 0.0)) + float(crew) * float(up.get("crew_fuel", 0.0))
+	var short := food < food_cost or water < water_cost or fuel < fuel_cost
+	food = maxf(0.0, food - food_cost)
+	water = maxf(0.0, water - water_cost)
+	fuel = maxf(0.0, fuel - fuel_cost)
+	if short:
+		morale = maxf(0.0, morale - float(up.get("short_morale", 6.0)))
+		hud.toast("营地补给不足 · 士气 -%d" % int(up.get("short_morale", 6.0)))
+	else:
+		hud.toast("第 %d 天 · 营地消耗 食物 %d · 水 %d%s" % [
+			day, int(food_cost), int(water_cost),
+			(" · 燃料 %d" % int(fuel_cost)) if fuel_cost > 0.0 else ""])
+	hud.update_stats(self)
+
+## 营地面板副标题：按当前队伍换算的每日消耗
+func camp_upkeep_text() -> String:
+	var up: Dictionary = _survival_cfg.get("camp_upkeep", {})
+	if up.is_empty():
+		return ""
+	var food_cost := float(up.get("food", 0.0)) + float(crew) * float(up.get("crew_food", 0.0))
+	var water_cost := float(up.get("water", 0.0)) + float(crew) * float(up.get("crew_water", 0.0))
+	var fuel_cost := float(up.get("fuel", 0.0)) + float(crew) * float(up.get("crew_fuel", 0.0))
+	return "每日消耗 · 食物 %d · 水 %d · 驻车燃料 %d" % [int(food_cost), int(water_cost), int(fuel_cost)]
+
+## 当前是否夜间（丧尸视觉与刷新密度用）
+func is_night() -> bool:
+	var ns := float(_threat_cfg.get("night_start", 19.0))
+	var ds := float(_threat_cfg.get("day_start", 6.0))
+	return hour >= ns or hour < ds
+
+## 丧尸视觉参数：白天看得远，夜间大幅缩短；返回 (半径, 前向点积阈值)
+func zombie_vision() -> Vector2:
+	var r := float(_threat_cfg.get("vision_night" if is_night() else "vision_day", 30.0))
+	var half := deg_to_rad(float(_threat_cfg.get("vision_fov", 140.0)) * 0.5)
+	return Vector2(r, cos(half))
 
 ## HUD：执行设施主动动作（做饭 / 深度检修）
 func facility_action(id: String) -> void:
@@ -1053,14 +1122,19 @@ func facility_action(id: String) -> void:
 		return
 	var lv := int(facility_levels.get(id, 0))
 	var need_food := float(act.get("food", 0))
+	var need_water := float(act.get("water", 0))
 	var need_parts := float(act.get("parts", 0))
 	if food < need_food:
 		hud.toast("食物不足")
+		return
+	if water < need_water:
+		hud.toast("饮水不足")
 		return
 	if parts < need_parts:
 		hud.toast("零件不足")
 		return
 	food -= need_food
+	water -= need_water
 	parts -= need_parts
 	_advance_hours(float(act.get("hours", 0)))
 	if act.has("fx_morale"):
@@ -1097,12 +1171,12 @@ func facility_upgrade(id: String) -> void:
 	var lv := int(facility_levels.get(id, 0))
 	if lv >= int(f.get("max_level", 1)) - 1:
 		return
-	var costs: Array = up.get("parts", [])
+	var costs: Array = up.get("materials", [])
 	var cost := float(costs[lv])
-	if parts < cost:
-		hud.toast("零件不足（需要 %d）" % int(cost))
+	if materials < cost:
+		hud.toast("建材不足（需要 %d）" % int(cost))
 		return
-	parts -= cost
+	materials -= cost
 	facility_levels[id] = lv + 1
 	hud.toast("%s 已升级" % String(f.get("name", "")))
 	hud.update_stats(self)
@@ -1250,6 +1324,7 @@ func save_game() -> void:
 	var data := {
 		"version": 1,
 		"durability": durability, "fuel": fuel, "battery": battery, "food": food,
+		"water": water, "materials": materials,
 		"morale": morale, "parts": parts, "ammo": ammo_reserve, "crew": crew,
 		"dist_km": dist_km, "day": day, "hour": hour,
 		"crew_ids": ids,
@@ -1283,6 +1358,8 @@ func _apply_save(sv: Dictionary) -> void:
 	fuel = float(sv.get("fuel", fuel))
 	battery = float(sv.get("battery", battery))
 	food = float(sv.get("food", food))
+	water = float(sv.get("water", water))
+	materials = float(sv.get("materials", materials))
 	morale = float(sv.get("morale", morale))
 	parts = float(sv.get("parts", parts))
 	ammo_reserve = float(sv.get("ammo", _ammo_cfg.get("start", 0)))
@@ -1604,10 +1681,13 @@ func _update_city_backdrop() -> void:
 	_skyline.global_position = Vector3(rv.global_position.x, ground_y(rv.global_position.z) + 115.0, rv.global_position.z)
 
 func _update_time(delta: float) -> void:
+	var day0 := day
 	hour += delta * (_time_rates.y if parked else _time_rates.x)
 	if hour >= 24.0:
 		hour -= 24.0
 		day += 1
+	if day != day0:
+		_on_day_passed()
 
 func _update_sun() -> void:
 	# 太阳 24h 连续转一整圈：6 点日出、12 点正午、18 点日落、0 点午夜（hour 回绕无跳变）
@@ -4534,15 +4614,22 @@ func _build_hud() -> void:
 # ---------- 丧尸 ----------
 func _update_zombies(delta: float) -> void:
 	zombie_timer -= delta
+	# 区域（景观带）与昼夜共同决定密度：城区/夜间更密，湖区/白天更稀
+	var zm := float((_threat_cfg.get("zone_mult", {}) as Dictionary).get(zone_at(rv.global_position.z), 1.0))
+	var tm := float(_threat_cfg.get("night_mult" if is_night() else "day_mult", 1.0))
+	var density := clampf(zm * tm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2)))
+	var max_alive := int(_threat_cfg.get("max_alive", 48))
 	# 最后 1.5km 进入方舟防区，只停止刷怪，旧丧尸仍须正常回收
 	if dist_km >= GOAL_KM - 1.5:
 		zombie_timer = 2.0
-	elif zombie_timer <= 0.0 and zombies.size() < 48:
+	elif zombie_timer <= 0.0 and zombies.size() < max_alive:
 		var difficulty: float = clampf(dist_km * 0.8 + (rv.speed_kmh / MAX_KMH) * 1.5, 0.0, 2.8)
-		zombie_timer = clampf(1.5 - difficulty * 0.35, 0.5, 1.5)
-		_spawn_zombie()
+		zombie_timer = clampf((1.5 - difficulty * 0.35) / density, 0.35, 1.5)
+		_spawn_zombie(density)
 	# 引擎声推送与回收合并为一次原地反向遍历
 	var engine_radius: float = lerpf(6.0, 34.0, clampf(rv.speed_kmh / MAX_KMH, 0.0, 1.0))
+	var hunter_pos := Vector3.ZERO
+	var hunter_near := false
 	for i in range(zombies.size() - 1, -1, -1):
 		var z = zombies[i]
 		if not is_instance_valid(z):
@@ -4552,11 +4639,24 @@ func _update_zombies(delta: float) -> void:
 			zombies.remove_at(i)
 		else:
 			z.on_engine_noise(rv.global_position, engine_radius)
+			if z.is_hunting() and not hunter_near:
+				hunter_near = true
+				hunter_pos = z.global_position
+	# 成群：一只丧尸开始冲锋会把附近游荡者一起拉进狂暴
+	if hunter_near:
+		var hr := float(_threat_cfg.get("horde_radius", 24.0))
+		for z in zombies:
+			if is_instance_valid(z) and not z.is_hunting() and not z.dead \
+					and z.global_position.distance_squared_to(hunter_pos) < hr * hr:
+				z.alert_horde()
 
-func _spawn_zombie() -> void:
-	# 成批生成在车前各处：路面、路肩、远处野地都有踱步的丧尸，靠声音才被惊动
+func _spawn_zombie(density := 1.0) -> void:
+	# 成批生成在车前各处：路面、路肩、远处野地都有踱步的丧尸，靠声音/视觉才被惊动
 	var rvz := rv.global_position.z
-	var count := randi_range(3, 6)
+	var bmin := int(_threat_cfg.get("batch_min", 3))
+	var bmax := int(_threat_cfg.get("batch_max", 6))
+	var count := clampi(roundi(randi_range(bmin, bmax) * density),
+		int(_threat_cfg.get("spawn_min", 2)), int(_threat_cfg.get("spawn_max", 10)))
 	# 刷在车前 12~90m：保持在无雾视野内，远处太散既看不见也构不成威胁
 	var base_z := rvz - 12.0 - randf() * 78.0
 	for i in count:
@@ -4761,6 +4861,9 @@ func start_combat(m: int) -> void:
 func end_combat() -> void:
 	if not combat_active:
 		return
+	if looting:
+		close_loot()
+	_loot_e = false
 	var to_walk := crew_driving or parked   # 代驾中或驻车：回车顶后落回车内走动（队友继续开车/营地保持）
 	var was_roof: bool = get_player_body() != null and get_player_body().mode == 1
 	var p := get_player_body()
@@ -5520,6 +5623,13 @@ func _town(z: float, pj: Dictionary) -> void:
 		_place_scenery(JUNK_SCENE, jp.x, jp.z, randf_range(2.4, 3.2))
 	# 镇内探索：楼间搜刮箱 + 丧尸巡逻
 	_loot_and_zombies(org + dir * (len * 0.75), 15.0, 2 + randi() % 2, 3 + randi() % 4)
+	# 可交互搜刮点：支路旁的便利店与民宅
+	var sx: float = org.x + dir.x * len * 0.62 + perp.x * 7.0
+	var sz: float = org.z + dir.z * len * 0.62 + perp.z * 7.0
+	_spawn_loot_point("store", sx, sz)
+	var hx: float = org.x + dir.x * len * 0.92 - perp.x * 8.0
+	var hz: float = org.z + dir.z * len * 0.92 - perp.z * 8.0
+	_spawn_loot_point("house", hx, hz)
 
 ## 聚落可探索内容：c 个搜刮箱（walkable 步行可拾取，×2.5 奖励）+ zn 只丧尸，散布 center 半径 r 内
 func _loot_and_zombies(center: Vector3, r: float, c: int, zn: int) -> void:
@@ -5541,11 +5651,185 @@ func _loot_box(x: float, z: float) -> void:
 	p.add_to_group("consumable")
 	p.add_to_group("pickup")
 	var roll := randf()
-	p.kind = "fuel" if roll < 0.3 else ("food" if roll < 0.6 else ("ammo" if roll < 0.8 else "repair"))
+	p.kind = "fuel" if roll < 0.28 else ("food" if roll < 0.5 else ("water" if roll < 0.66 else ("ammo" if roll < 0.82 else ("materials" if roll < 0.92 else "repair"))))
 	p.walkable = true
 	p.boost = 2.5
 	p.position = Vector3(x, ground_height(x, z), z)
 	add_child(p)
+
+# ---------- 可交互搜刮点（步行 E 搜刮） ----------
+## 在废弃车辆/便利店/民宅旁放一个可搜刮点；物资按 world.json loot 表加权生成
+func _spawn_loot_point(kind: String, x: float, z: float) -> void:
+	var cfg: Dictionary = _loot_cfg.get(kind, {})
+	if cfg.is_empty() or _in_water(x, z):
+		return
+	var entries: Array = cfg.get("entries", [])
+	if entries.is_empty():
+		return
+	var rolls: Array = cfg.get("rolls", [2, 2])
+	var n := randi_range(int(rolls[0]), int(rolls[1]))
+	var contents: Array = []
+	for i in n:
+		var e := _weighted_loot(entries)
+		if e.is_empty():
+			continue
+		var amt := randi_range(int(e.get("min", 1)), int(e.get("max", 1)))
+		var merged := false
+		for it in contents:
+			if String(it["kind"]) == String(e["kind"]):
+				it["amount"] = int(it["amount"]) + amt
+				merged = true
+				break
+		if not merged:
+			contents.append({"kind": String(e["kind"]), "amount": amt})
+	var p = Node3D.new()
+	p.set_script(LOOT_SCRIPT)
+	p.add_to_group("consumable")
+	p.position = Vector3(x, ground_height(x, z), z)
+	add_child(p)
+	p.setup(kind, String(cfg.get("label", kind)), contents)
+
+## 按权重抽一条 loot 表项
+func _weighted_loot(entries: Array) -> Dictionary:
+	var total := 0.0
+	for e in entries:
+		total += float(e.get("w", 1.0))
+	if total <= 0.0:
+		return {}
+	var roll := randf() * total
+	for e in entries:
+		roll -= float(e.get("w", 1.0))
+		if roll <= 0.0:
+			return e
+	return entries[-1]
+
+## 距离最近的搜刮点（步行且未开面板时）
+func _nearest_loot_point(pb: Node3D) -> Node:
+	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
+	var best: Node = null
+	var best_d := radius
+	for p in get_tree().get_nodes_in_group("loot_point"):
+		if not is_instance_valid(p):
+			continue
+		var d: float = (p as Node3D).global_position.distance_to(pb.global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+## 下车交互：提示 + E 打开/关闭搜刮面板；走远自动收起
+func _update_loot_interaction() -> void:
+	var pb := get_player_body()
+	if pb == null or int(pb.get("mode")) != 0:
+		if _loot_target != null and not looting:
+			_loot_target = null
+			hud.set_interact_prompt("")
+		return
+	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
+	if looting:
+		var le := _key_down(KEY_E)
+		if le and not _loot_e:
+			close_loot()
+			_loot_e = le
+			return
+		_loot_e = le
+		if _loot_target == null or not is_instance_valid(_loot_target) \
+				or (_loot_target as Node3D).global_position.distance_to(pb.global_position) > radius + 2.0:
+			close_loot()
+		return
+	var near = _nearest_loot_point(pb)
+	if near != _loot_target:
+		_loot_target = near
+		hud.set_interact_prompt("" if near == null else "E 搜刮 %s" % String(near.label))
+	var e := _key_down(KEY_E)
+	if e and not _loot_e and _loot_target != null:
+		open_loot(_loot_target)
+	_loot_e = e
+
+## 打开搜刮：耗油 + 耗时 + 噪音惊动附近丧尸（下车有代价）
+func open_loot(p) -> void:
+	if looting or not is_instance_valid(p) or p.items.is_empty():
+		return
+	looting = true
+	_loot_target = p
+	var s: Dictionary = _survival_cfg.get("search", {})
+	_advance_hours(float(s.get("hours", 0.5)))
+	var spent := float(s.get("fuel", 1.5))
+	fuel = maxf(0.0, fuel - spent)
+	var noise := float(s.get("noise", 55.0))
+	for z in zombies:
+		if is_instance_valid(z):
+			z.on_engine_noise((p as Node3D).global_position, noise)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.set_interact_prompt("")
+	_loot_head = "%s · 搜刮消耗 %.0f 燃料" % [String(p.label), spent]
+	hud.show_loot(_loot_head, p.items)
+	hud.update_stats(self)
+	sfx.play("pickup")
+
+## HUD 单件拿取
+func take_loot(idx: int) -> void:
+	if not looting or not is_instance_valid(_loot_target):
+		return
+	var items: Array = _loot_target.items
+	if idx < 0 or idx >= items.size():
+		return
+	var it: Dictionary = items[idx]
+	_grant(String(it["kind"]), float(it["amount"]), 1.5 if _has_passive("ye_lan") else 1.0)
+	items.remove_at(idx)
+	if items.is_empty():
+		_loot_target.queue_free()
+		close_loot()
+	else:
+		hud.update_loot(_loot_head, items)
+
+## HUD 全部拿取
+func take_loot_all() -> void:
+	if not looting or not is_instance_valid(_loot_target):
+		return
+	var mult := 1.5 if _has_passive("ye_lan") else 1.0
+	for it in _loot_target.items:
+		_grant(String(it["kind"]), float(it["amount"]), mult)
+	_loot_target.items.clear()
+	_loot_target.queue_free()
+	close_loot()
+
+func close_loot() -> void:
+	if not looting:
+		return
+	looting = false
+	_loot_target = null
+	hud.hide_loot()
+	hud.set_interact_prompt("")
+	if combat_active:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## 通用资源入库（搜刮/拾取共用）
+func _grant(kind: String, amount: float, mult := 1.0) -> void:
+	var g := amount * mult
+	match kind:
+		"fuel":
+			fuel = minf(fuel_cap(), fuel + g)
+			hud.toast("+%d 燃料" % int(g))
+		"food":
+			food += g
+			hud.toast("+%d 食物" % int(g))
+		"water":
+			water += g
+			hud.toast("+%d 饮水" % int(g))
+		"materials":
+			materials += g
+			hud.toast("+%d 建材" % int(g))
+		"parts":
+			parts += g
+			hud.toast("+%d 零件" % int(g))
+		"ammo":
+			ammo_reserve += g
+			hud.toast("+%d 备弹" % int(g))
+		"repair":
+			durability = minf(100.0, durability + g)
+			hud.toast("+%d 车况" % int(g))
+	hud.update_stats(self)
 
 ## 下一个小聚落里程：km_range 内确定性随机步进
 func _next_hamlet_km(km: float) -> float:
@@ -5602,6 +5886,7 @@ func _hamlet_town(z: float) -> void:
 				var shops: Array = _hamlet_cfg.get("shops", ["便利店"])
 				_shop_sign(bx, bz, sd, String(shops[randi() % shops.size()]))
 				_loot_box(bx - sd * 4.5, bz + randf_range(-2.0, 2.0))
+				_spawn_loot_point("store", bx - sd * 7.0, bz + randf_range(-3.0, 3.0))
 	_loot_and_zombies(Vector3(road_x(z), 0, z), 18.0, 0, 2 + randi() % 3)
 
 ## 村庄：side 侧 2-3 栋农舍 + 两块农田，丧尸 1-2
@@ -5613,6 +5898,7 @@ func _hamlet_village(z: float, side: float) -> void:
 		_make_farmhouse(hx, hz, side)
 		if i == 0:
 			_loot_box(hx - side * 3.4, hz + randf_range(-1.5, 1.5))
+			_spawn_loot_point("house", hx - side * 6.0, hz + randf_range(-3.0, 3.0))
 	_make_farmland(road_x(z) + side * randf_range(24.0, 34.0), z + randf_range(-16.0, 16.0), randf_range(14.0, 20.0), randf_range(10.0, 14.0))
 	_make_farmland(road_x(z) - side * randf_range(28.0, 45.0), z + randf_range(-22.0, 22.0), randf_range(18.0, 26.0), randf_range(12.0, 16.0))
 	_loot_and_zombies(Vector3(road_x(z) + side * 28.0, 0, z), 16.0, 0, 1 + randi() % 2)
@@ -6157,6 +6443,9 @@ func _spawn_obstacle(z: float) -> void:
 	body.position = Vector3(ox, ground_height(ox, z), z)
 	body.rotation.y = rot_y
 	add_child(body)
+	# 路边废弃车辆：部分可步行搜刮（油 / 零件 / 弹药）
+	if scene == WCAR_SCENE and randf() < 0.6:
+		_spawn_loot_point("wreck", ox + side * 3.2, z + randf_range(-2.0, 2.0))
 
 func _spawn_pickup(z: float) -> void:
 	var p := Node3D.new()
@@ -6164,12 +6453,16 @@ func _spawn_pickup(z: float) -> void:
 	p.add_to_group("consumable")
 	p.add_to_group("pickup")
 	var roll := randf()
-	if roll < 0.4:
+	if roll < 0.35:
 		p.kind = "fuel"
-	elif roll < 0.7:
+	elif roll < 0.58:
 		p.kind = "food"
-	elif roll < 0.85:
+	elif roll < 0.7:
+		p.kind = "water"
+	elif roll < 0.82:
 		p.kind = "ammo"
+	elif roll < 0.92:
+		p.kind = "materials"
 	else:
 		p.kind = "repair"
 	var px := road_x(z) + randf_range(-4.0, 4.0)
@@ -6412,6 +6705,14 @@ func on_pickup(kind: String, boost := 1.0) -> void:
 			var g := 8.0 * mult
 			food += g
 			hud.toast("+%d 食物" % int(g))
+		"water":
+			var g := float(_survival_cfg.get("pickup", {}).get("water", 8.0)) * mult
+			water += g
+			hud.toast("+%d 饮水" % int(g))
+		"materials":
+			var g := float(_survival_cfg.get("pickup", {}).get("materials", 3.0)) * mult
+			materials += g
+			hud.toast("+%d 建材" % int(g))
 		"repair":
 			var g := 15.0 * mult
 			durability = minf(100.0, durability + g)
