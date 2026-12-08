@@ -244,6 +244,7 @@ var _furn_cache: Dictionary = {}
 
 var music_a: AudioStreamPlayer
 var music_b: AudioStreamPlayer
+var music_layer: AudioStreamPlayer   # 威胁氛围层：随战斗/尸群/低车况渐入
 var music_key := ""
 var music_tween: Tween
 var sfx: Sfx
@@ -636,6 +637,47 @@ func _build_music() -> void:
 	music_b.volume_db = -60.0
 	add_child(music_a)
 	add_child(music_b)
+	# 低频脉冲氛围层：无外部素材，随威胁强度从静音渐入，叠在原场景音乐之下
+	if DisplayServer.get_name() != "headless":
+		music_layer = AudioStreamPlayer.new()
+		music_layer.bus = "Music"
+		music_layer.stream = _make_tension_loop()
+		music_layer.volume_db = -60.0
+		add_child(music_layer)
+		music_layer.play()
+
+## 4 秒低频脉冲循环：46Hz 心跳 + 低通噪声床，首尾交叉淡化防爆音
+func _make_tension_loop() -> AudioStreamWAV:
+	var rate := 22050
+	var total := int(rate * 4.0)
+	var fade := int(rate * 0.35)
+	var buf := PackedFloat32Array()
+	buf.resize(total + fade)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77123
+	var low := 0.0
+	for i in total + fade:
+		var t := float(i) / rate
+		low += 0.02 * (rng.randf_range(-1.0, 1.0) - low)
+		var env := exp(-fmod(t, 1.0) * 7.0)
+		buf[i] = sin(TAU * 46.0 * t) * env * 0.55 + sin(TAU * 92.0 * t) * env * 0.18 + low * 0.35
+	for i in fade:
+		var f := float(i) / float(fade)
+		buf[i] = buf[i] * f + buf[total + i] * (1.0 - f)
+	buf.resize(total)
+	var data := PackedByteArray()
+	data.resize(total * 2)
+	for i in total:
+		data.encode_s16(i * 2, int(clampf(buf[i], -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = rate
+	w.stereo = false
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_begin = 0
+	w.loop_end = total
+	return w
 
 ## 双播放器交叉淡入淡出切换场景音乐
 func play_music(key: String) -> void:
@@ -670,22 +712,35 @@ func _exit_tree() -> void:
 	music_b.stop()
 	music_a.stream = null
 	music_b.stream = null
+	if music_layer != null:
+		music_layer.stop()
+		music_layer.stream = null
 
-## 优先级：结局 > 剧情 > 战斗 > 丧尸逼近 > 驻车 > 行驶
-func _update_music() -> void:
+## 优先级：结局 > 剧情 > 战斗 > 丧尸逼近 > 驻车 > 行驶；威胁越高氛围层越响
+func _update_music(delta: float) -> void:
+	var tension := 0.0
 	if game_over:
 		play_music("story" if won else "death")
-		return
-	if story_active:
+	elif story_active:
 		play_music("story")
-		return
-	if combat_active:
+		tension = 0.1
+	elif combat_active:
 		play_music("combat")
-		return
-	if _zombies_hunting():
+		tension = 1.0
+	elif _zombies_hunting():
 		play_music("danger")
-		return
-	play_music("camp" if parked else "drive")
+		tension = 0.72
+	else:
+		play_music("camp" if parked else "drive")
+		if durability < 35.0:
+			tension = 0.45
+		elif is_night():
+			tension = 0.22
+		elif parked:
+			tension = 0.12
+	if music_layer != null:
+		music_layer.volume_db = lerpf(music_layer.volume_db, -60.0 + tension * 46.0,
+			1.0 - exp(-delta * 1.6))
 
 ## 附近是否有丧尸进入冲锋状态
 func _zombies_hunting() -> bool:
@@ -928,7 +983,7 @@ func _process(delta: float) -> void:
 			return
 	if rv == null:
 		return
-	_update_music()
+	_update_music(delta)
 	sfx.set_engine(clampf(rv.speed_kmh / 55.0, 0.0, 1.0))
 	# 驾驶舱/车厢/车内行走隔音；下车与车顶战斗保持原音量
 	sfx.set_rv_interior(view_mode != 0 and not combat_active)

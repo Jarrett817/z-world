@@ -24,7 +24,7 @@ const ROOF_SAFE_DY := 2.2         # 玩家高出丧尸该米数时处于车顶/�
 const PLAYER_SUNROOF := 1         # player.Mode.SUNROOF 枚举值（避免跨脚本类型依赖）
 
 enum St { WANDER, IDLE, CHASE }
-enum Kind { SHAMBLER, RUNNER, BRUTE }
+enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER }
 
 var kind := Kind.SHAMBLER
 var bite_mul := 1.0
@@ -69,21 +69,28 @@ func setup(main: Node3D) -> void:
 	var vis: Vector2 = main_node.zombie_vision()
 	vision_radius = vis.x
 	vision_cos = vis.y
-	# 三种行为变体：蹒跚者（默认）/ 疾行者（快而脆）/ 巨尸（慢而肉、咬得更狠）
+	# 四种行为变体：蹒跚者（默认）/ 疾行者（快而脆）/ 巨尸（慢而肉、咬得更狠）
+	# 尖叫者（瘦小高频、发现目标时尖啸，把周围尸群一起拉进冲锋）
 	var roll := randf()
-	if roll < 0.22:
+	if roll < 0.18:
 		kind = Kind.RUNNER
 		speed = 8.0 + randf_range(-0.5, 1.0) * (1.0 + clampf(main.dist_km * 0.02, 0.0, 0.3))
 		hp = maxf(1.0, hp * 0.6)
 		wander_speed = WANDER_SPEED * 1.8
-	elif roll < 0.42:
+	elif roll < 0.34:
 		kind = Kind.BRUTE
 		speed = 3.5 + randf_range(-0.4, 0.6)
 		hp *= 2.3
 		bite_mul = 1.6
 		wander_speed = WANDER_SPEED * 0.65
+	elif roll < 0.46:
+		kind = Kind.SCREAMER
+		speed = 6.4 + randf_range(-0.3, 0.8)
+		hp = maxf(1.0, hp * 0.8)
+		bite_mul = 0.85
+		wander_speed = WANDER_SPEED * 1.45
 	max_hp = hp
-	mass = 70.0 * (1.6 if kind == Kind.BRUTE else (0.85 if kind == Kind.RUNNER else 1.0))
+	mass = 70.0 * (1.6 if kind == Kind.BRUTE else (0.8 if kind in [Kind.RUNNER, Kind.SCREAMER] else 1.0))
 	linear_damp = 1.2
 	# layer=层3(丧尸独占)：房车不再与丧尸物理互撞（碾压由房车触发区接管），子弹射线仍正常命中
 	collision_layer = 4
@@ -102,7 +109,7 @@ func setup(main: Node3D) -> void:
 	for c in get_children():
 		if c is Node3D and not (c is CollisionShape3D) and c != _agent \
 				and not c.find_children("*", "MeshInstance3D", true, false).is_empty():
-			c.scale *= 1.18 if kind == Kind.BRUTE else (0.92 if kind == Kind.RUNNER else 1.0)
+			c.scale *= 1.18 if kind == Kind.BRUTE else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0))
 			break
 	_vary_materials(self)
 	anim = _find_anim_player(self)
@@ -139,6 +146,8 @@ func _vary_materials(node: Node) -> void:
 		tint = Color(0.92, 0.74, 0.68)   # 疾行者：新鲜尸变，泛血红
 	elif kind == Kind.BRUTE:
 		tint = Color(0.66, 0.70, 0.62)   # 巨尸：干瘪灰绿
+	elif kind == Kind.SCREAMER:
+		tint = Color(0.86, 0.84, 0.58)   # 尖叫者：尸斑蜡黄，远看最扎眼
 	else:
 		tint = tints.pick_random()
 	var brightness := randf_range(0.85, 1.05)
@@ -247,6 +256,9 @@ func on_engine_noise(pos: Vector3, radius: float) -> void:
 func _enter_chase() -> void:
 	state = St.CHASE
 	bite_t = 0.0
+	# 尖叫者：发现目标先来一嗓子，声源会顺着 main 的成群判定把附近游荡者一起拉进冲锋
+	if kind == Kind.SCREAMER and not dead:
+		main_node.sfx.play3d("zombie_growl", global_position, 1.75, 0.04, 6.0)
 
 ## 同伴呼叫：附近的游荡丧尸被卷入冲锋（main 判定成群半径后调用）
 func alert_horde() -> void:
