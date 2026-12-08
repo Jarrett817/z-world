@@ -87,6 +87,8 @@ var crew_visible := false
 var facilities_root: Panel
 var facilities_rows: VBoxContainer
 var facilities_title: Label
+var tutorial_panel: PanelContainer   # 开局引导条（驾驶/驻车/搜刮/营地）
+var tutorial_label: Label
 var interact_label: Label            # 步行靠近搜刮点时的 E 提示
 var loot_root: Panel                 # 搜刮面板
 var loot_title: Label
@@ -221,6 +223,30 @@ func build(rv_node: Node) -> void:
 	hint.offset_top = -30
 	hint.offset_bottom = -8
 	root.add_child(hint)
+
+	# 开局引导条：左下角常驻，随流程推进替换文案
+	tutorial_panel = PanelContainer.new()
+	tutorial_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	tutorial_panel.offset_left = 16
+	tutorial_panel.offset_right = 616
+	tutorial_panel.offset_top = -132
+	tutorial_panel.offset_bottom = -44
+	tutorial_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color(0.105, 0.085, 0.07, 0.9)
+	tsb.set_border_width_all(1)
+	tsb.border_color = Color(0.91, 0.53, 0.18, 0.55)
+	tsb.set_corner_radius_all(8)
+	tsb.content_margin_left = 14
+	tsb.content_margin_right = 14
+	tsb.content_margin_top = 8
+	tsb.content_margin_bottom = 8
+	tutorial_panel.add_theme_stylebox_override("panel", tsb)
+	tutorial_panel.visible = false
+	tutorial_label = _label("", 16, TEXT_MAIN)
+	tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_panel.add_child(tutorial_label)
+	root.add_child(tutorial_panel)
 
 	# 天气
 	weather_label = _label("天气 晴", 13, TEXT_DIM)
@@ -1673,6 +1699,14 @@ func set_facilities_visible(v: bool) -> void:
 func set_interact_prompt(text: String) -> void:
 	interact_label.text = text
 	interact_label.visible = text != ""
+
+## 开局引导条（空字符串隐藏）
+func set_tutorial(text: String) -> void:
+	tutorial_label.text = text
+	tutorial_panel.visible = text != ""
+
+func hide_tutorial() -> void:
+	tutorial_panel.visible = false
 
 func show_loot(title: String, items: Array) -> void:
 	_loot_head = title

@@ -290,6 +290,14 @@ var _save_t := 0.0          # 自动存档计时
 var _saved_parked := false  # 上次存档时的驻车状态（变化即存）
 var _no_save := false       # 从头开始重载时禁止旧实例在 _exit_tree 回写存档
 var _no_story := false      # --nostory：截帧验收时禁用剧情触发，避免冻结战斗准备
+var _tutorial_enabled := false  # 仅全新存档且非调试启动时显示开局引导
+var _tutorial_step := 0
+var _tutorial_t := 0.0
+var _tutorial_shown_step := -1
+var _tutorial_km0 := 0.0
+var _tutorial_looted := false
+var _tutorial_done := false
+var _tut_skip_down := false
 var _shot_ads := false      # --ads：截帧验收时强制 ADS 瞄准
 var _shot_fire := false     # --fire：截帧当帧开一枪，验收枪口闪焰
 var _shot_hurt := false     # --hurt：截帧前受一次假伤，验收受击红晕与方向条
@@ -359,6 +367,8 @@ func _ready() -> void:
 	_load_survivors()
 	# 有存档则续档：里程直接走 --jump 同一套游标对齐逻辑，数值在初始化末尾恢复（调试命令行/无头回归不读写档）
 	var sv := {} if not OS.get_cmdline_user_args().is_empty() or DisplayServer.get_name() == "headless" else _read_save()
+	_tutorial_enabled = sv.is_empty() and OS.get_cmdline_user_args().is_empty() \
+		and DisplayServer.get_name() != "headless"
 	if _jump_km <= 0.0:
 		_jump_km = float(sv.get("dist_km", 0.0))
 	_load_facilities()
@@ -517,6 +527,7 @@ func _physics_process(delta: float) -> void:
 	# 剧情对话框打开：冻结世界逻辑（时间/太阳继续走，车由 rv.gd 自动刹停）
 	if story_active:
 		return
+	_update_tutorial(delta)
 	_update_resources(delta)
 	_update_crew_fatigue(delta)
 	_update_weather(delta)
@@ -1287,6 +1298,56 @@ func facility_upgrade(id: String) -> void:
 ## 士气系数：50 为中轴，高士气增益、低士气惩罚（0.8 ~ 1.2）
 func morale_factor() -> float:
 	return clampf(1.0 + (morale - 50.0) / 250.0, 0.8, 1.2)
+
+## 开局引导：驾驶 → 驻车 → 下车搜刮 → 回营地休整，每步等到玩家动作或超时兜底
+func _update_tutorial(delta: float) -> void:
+	if not _tutorial_enabled or _tutorial_done:
+		return
+	var hk := _key_down(KEY_H)
+	if hk and not _tut_skip_down:
+		_tut_skip_down = true
+		_tutorial_done = true
+		hud.hide_tutorial()
+		return
+	_tut_skip_down = hk
+	_tutorial_t += delta
+	if _tutorial_step != _tutorial_shown_step:
+		_tutorial_shown_step = _tutorial_step
+		_tutorial_t = 0.0
+		match _tutorial_step:
+			0:
+				hud.set_tutorial("驾驶：W 加速 · S 刹车/倒车 · A/D 转向。沿公路向南，目标 680km。（H 跳过引导）")
+			1:
+				hud.set_tutorial("需要休整或搜刮时按 F 驻车，停稳后按 G 下车。")
+			2:
+				hud.set_tutorial("走近路边闪光的物资点按 E 搜刮；听到尸吼就尽快回到车上。")
+			3:
+				_tutorial_km0 = dist_km
+				hud.set_tutorial("按 G 回车上，再按 F 出发。驻车时按 E 打开营地设施：做饭、修车、复装弹药。")
+			_:
+				_tutorial_done = true
+				hud.hide_tutorial()
+	match _tutorial_step:
+		0:
+			if dist_km >= 0.4 or _tutorial_t >= 14.0:
+				_advance_tutorial()
+		1:
+			if parked or combat_active or _tutorial_t >= 18.0:
+				_advance_tutorial()
+		2:
+			if _tutorial_looted or _tutorial_t >= 20.0:
+				_advance_tutorial()
+		3:
+			if dist_km - _tutorial_km0 >= 0.3 or _tutorial_t >= 22.0:
+				_advance_tutorial()
+
+func _advance_tutorial() -> void:
+	_tutorial_step += 1
+	_tutorial_t = 0.0
+	_tutorial_shown_step = -1
+	if _tutorial_step > 3:
+		_tutorial_done = true
+		hud.hide_tutorial()
 
 func _update_resources(delta: float) -> void:
 	var z := rv.global_position.z
@@ -5882,6 +5943,7 @@ func take_loot(idx: int) -> void:
 		return
 	var it: Dictionary = items[idx]
 	_grant(String(it["kind"]), float(it["amount"]), 1.5 if _has_passive("ye_lan") else 1.0)
+	_tutorial_looted = true
 	items.remove_at(idx)
 	if items.is_empty():
 		_loot_target.queue_free()
@@ -5896,6 +5958,7 @@ func take_loot_all() -> void:
 	var mult := 1.5 if _has_passive("ye_lan") else 1.0
 	for it in _loot_target.items:
 		_grant(String(it["kind"]), float(it["amount"]), mult)
+	_tutorial_looted = true
 	_loot_target.items.clear()
 	_loot_target.queue_free()
 	close_loot()
