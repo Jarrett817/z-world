@@ -152,6 +152,7 @@ var story_pic: TextureRect          # 左半屏全身立绘
 var story_divider: ColorRect        # 立绘/对话分隔线
 var story_right: Control            # 右半屏对话区（无立绘时铺满）
 var story_speaker: Label
+var story_km: Label
 var story_text: Label
 var story_options_scroll: ScrollContainer
 var story_options: VBoxContainer
@@ -1182,6 +1183,17 @@ func _build_story(root: Control) -> void:
 	# 挂 CanvasLayer 本体而非 hud_root：剧情显示时 hud_root 整体隐藏，对话框仍在
 	add_child(story_root)
 
+	# 右上里程徽标：把当前旅途进度收进对话画面
+	story_km = _label("", 15, TEXT_DIM)
+	story_km.anchor_left = 1.0
+	story_km.anchor_right = 1.0
+	story_km.offset_left = -240
+	story_km.offset_right = -40
+	story_km.offset_top = 24
+	story_km.offset_bottom = 48
+	story_km.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	story_root.add_child(story_km)
+
 	# 左半屏全身立绘（3:4 原图几乎铺满左半，COVERED 只裁极小边）
 	story_pic = TextureRect.new()
 	story_pic.anchor_left = 0.0
@@ -1345,8 +1357,14 @@ func show_story(ev: Dictionary) -> void:
 	story_divider.visible = _story_has_pic
 	if _story_has_pic:
 		story_pic.texture = load(path)
+	var first_show := not story_root.visible
 	hud_root.visible = false
 	story_root.visible = true
+	story_km.text = "旅途 · 第 %d 公里" % int(rv.main_node.dist_km)
+	story_root.modulate.a = 1.0
+	if first_show:
+		story_root.modulate.a = 0.0
+		create_tween().tween_property(story_root, "modulate:a", 1.0, 0.18)
 	_layout_story_right()
 	story_options_scroll.scroll_vertical = 0
 
@@ -1382,6 +1400,7 @@ func _show_options() -> void:
 
 func hide_story() -> void:
 	story_root.visible = false
+	story_root.modulate.a = 1.0
 	hud_root.visible = true
 
 # ---------- 任务追踪 + 日志 ----------

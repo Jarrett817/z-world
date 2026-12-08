@@ -96,7 +96,6 @@ func choose(idx: int) -> void:
 	# 分支事件链：goto 优先（无即时结算）
 	if opt.has("goto"):
 		fired.append(main.hud.story_event_id)
-		main.hud.hide_story()
 		_open(String(opt["goto"]))
 		return
 	# 概率型选项：60% 好结果
@@ -109,7 +108,6 @@ func choose(idx: int) -> void:
 		# 分支结算后跳转叙事节点（如垂死抢修成功续命）
 		if branch.has("goto"):
 			fired.append(main.hud.story_event_id)
-			main.hud.hide_story()
 			_open(String(branch["goto"]))
 			return
 	else:
@@ -119,7 +117,6 @@ func choose(idx: int) -> void:
 	# 顺序下一节
 	if opt.has("next"):
 		fired.append(main.hud.story_event_id)
-		main.hud.hide_story()
 		_open(String(opt["next"]))
 		return
 	# 事件结束
