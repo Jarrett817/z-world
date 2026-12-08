@@ -1395,6 +1395,7 @@ func _apply_save(sv: Dictionary) -> void:
 	pet_species.clear()
 	for sp in saved_species:
 		pet_species.append(String(sp))
+	_refresh_pet_corner()   # 读档时内饰已先构建，这里按存档物种重摆宠物角
 	_sync_crew()
 	hud.set_crew(crew_members)
 	hud.update_stats(self)
