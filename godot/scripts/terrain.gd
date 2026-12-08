@@ -15,6 +15,8 @@ var _main: Node3D
 var _mats: Array[Material] = []
 var _noise_albedo: NoiseTexture2D   # 细节噪声（三平面）：暗部到亮部的表面斑驳
 var _noise_rough: NoiseTexture2D    # 粗糙度噪声：同一噪声源的不同重映射，干湿颗粒感分层
+var _noise_normal: NoiseTexture2D   # 程序化法线：柏油/碎石/混凝土近景颗粒感
+var _noise_macro: NoiseTexture2D    # 低频脏污遮罩：大块明暗变化，消除花纹重复
 var _noise_detail: FastNoiseLite
 const ROAD_DRY := Color(0.12, 0.145, 0.17)
 var _wet := 0.0
@@ -994,6 +996,41 @@ func _ensure_noise() -> void:
 	_noise_rough.generate_mipmaps = true
 	_noise_rough.noise = n
 	_noise_rough.color_ramp = gr
+	# 更细的颗粒法线：近景柏油/碎石/混凝土不再是平涂色块
+	var nn := FastNoiseLite.new()
+	nn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nn.frequency = 0.06
+	nn.fractal_type = FastNoiseLite.FRACTAL_FBM
+	nn.fractal_octaves = 4
+	nn.fractal_lacunarity = 2.1
+	nn.fractal_gain = 0.55
+	_noise_normal = NoiseTexture2D.new()
+	_noise_normal.width = 256
+	_noise_normal.height = 256
+	_noise_normal.seamless = true
+	_noise_normal.seamless_blend_skirt = 0.12
+	_noise_normal.generate_mipmaps = true
+	_noise_normal.as_normal_map = true
+	_noise_normal.noise = nn
+	# 低频脏污：大尺度暗块/磨损，和细噪声叠加后不再有等距平铺感
+	var nm := FastNoiseLite.new()
+	nm.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	nm.frequency = 0.006
+	nm.fractal_type = FastNoiseLite.FRACTAL_FBM
+	nm.fractal_octaves = 3
+	nm.fractal_gain = 0.6
+	_noise_macro = NoiseTexture2D.new()
+	_noise_macro.width = 128
+	_noise_macro.height = 128
+	_noise_macro.seamless = true
+	_noise_macro.seamless_blend_skirt = 0.16
+	_noise_macro.generate_mipmaps = true
+	_noise_macro.noise = nm
+	var gm := Gradient.new()
+	gm.set_color(0, Color(0.64, 0.62, 0.58))
+	gm.set_color(1, Color(1.0, 1.0, 1.0))
+	gm.add_point(0.55, Color(0.85, 0.84, 0.81))
+	_noise_macro.color_ramp = gm
 
 ## 带程序化噪声 + 三平面映射的材质：无需 UV，曲面/盒体都能均匀铺细节
 func _detail_mat(col: Color, rough: float, scale: float) -> StandardMaterial3D:
@@ -1004,6 +1041,19 @@ func _detail_mat(col: Color, rough: float, scale: float) -> StandardMaterial3D:
 	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3(scale, scale, scale)
+	# 颗粒法线 + 低频脏污遮罩：近景有凹凸与旧化，远看仍保持卡通色块
+	m.normal_enabled = true
+	m.normal_texture = _noise_normal
+	m.normal_scale = 0.85
+	m.detail_enabled = true
+	m.detail_albedo = _noise_macro
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	m.uv2_triplanar = true
+	m.uv2_scale = Vector3(0.045, 0.045, 0.045)
+	m.rim_enabled = true
+	m.rim = 0.1
+	m.rim_tint = 0.4
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 

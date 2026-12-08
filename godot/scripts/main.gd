@@ -642,6 +642,20 @@ func _init_settings() -> void:
 			var idx := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(idx, bn)
 			AudioServer.set_bus_send(idx, "Master")
+	# 枪声专用总线：空间混响给街谷/车厢里的枪响一点尾音，其它音效不受影响
+	if AudioServer.get_bus_index("Gunshot") == -1:
+		AudioServer.add_bus()
+		var gidx := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(gidx, "Gunshot")
+		AudioServer.set_bus_send(gidx, "SFX")
+		var rev := AudioEffectReverb.new()
+		rev.room_size = 0.72
+		rev.damping = 0.55
+		rev.spread = 1.0
+		rev.wet = 0.22
+		rev.dry = 0.92
+		rev.predelay_msec = 30.0
+		AudioServer.add_bus_effect(gidx, rev)
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	for k in ["master", "music", "sfx"]:
@@ -1349,13 +1363,29 @@ func _build_sky() -> void:
 	environment.tonemap_exposure = 0.96
 	# 卡通明暗保留接触阴影与间接光，用清晰色块而不是灰雾统一环境
 	environment.ssao_enabled = true
-	environment.ssao_radius = 1.1
-	environment.ssao_intensity = 2.4
-	environment.ssao_power = 1.6
-	environment.ssao_detail = 0.6
+	environment.ssao_radius = 1.4
+	environment.ssao_intensity = 3.0
+	environment.ssao_power = 1.8
+	environment.ssao_detail = 0.7
 	environment.ssao_horizon = 0.06
 	environment.ssao_sharpness = 0.85
+	# SSIL 补暗部间接光：车辆/街道阴影里保留色相层次，不再死黑或死灰
 	environment.ssil_enabled = true
+	environment.ssil_radius = 3.0
+	environment.ssil_intensity = 1.6
+	environment.ssil_sharpness = 0.9
+	environment.ssil_normal_rejection = 1.0
+	# SDFGI：开放世界实时间接光，驾驶视角的树荫/街谷阴影里有天光与地面反弹
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		environment.sdfgi_enabled = true
+		environment.sdfgi_use_occlusion = true
+		environment.sdfgi_read_sky_light = true
+		environment.sdfgi_cascades = 3
+		environment.sdfgi_min_cell_size = 0.5
+		environment.sdfgi_bounce_feedback = 0.55
+		environment.sdfgi_energy = 0.9
+		environment.sdfgi_normal_bias = 1.1
+		environment.sdfgi_probe_bias = 1.5
 	environment.adjustment_enabled = true
 	environment.adjustment_saturation = 1.0
 	environment.adjustment_contrast = 1.12
@@ -6035,16 +6065,12 @@ func _place_sign(pname: String, z: float, side := 1.0) -> void:
 		post.material_override = _mat(Color(0.42, 0.44, 0.45))
 		root.add_child(post)
 	var back := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(bw, 1.9, 0.07)
-	back.mesh = bm
+	back.mesh = _bevel_box_mesh(Vector3(bw, 1.9, 0.07))
 	back.position.y = 6.0
 	back.material_override = _mat(Color(0.92, 0.93, 0.9))
 	root.add_child(back)
 	var face := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(bw - 0.16, 1.74, 0.03)
-	face.mesh = fm
+	face.mesh = _bevel_box_mesh(Vector3(bw - 0.16, 1.74, 0.03))
 	face.position = Vector3(0.0, 6.0, 0.05)
 	face.material_override = _mat(Color(0.02, 0.38, 0.2))
 	root.add_child(face)
@@ -6253,16 +6279,12 @@ func _spawn_milepost(z: float) -> void:
 	post.material_override = _mat(Color(0.42, 0.44, 0.45))
 	root.add_child(post)
 	var back := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(3.6, 1.8, 0.07)
-	back.mesh = bm
+	back.mesh = _bevel_box_mesh(Vector3(3.6, 1.8, 0.07))
 	back.position.y = 5.0
 	back.material_override = _mat(Color(0.92, 0.93, 0.9))
 	root.add_child(back)
 	var face := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	fm.size = Vector3(3.44, 1.64, 0.03)
-	face.mesh = fm
+	face.mesh = _bevel_box_mesh(Vector3(3.44, 1.64, 0.03))
 	face.position = Vector3(0.0, 5.0, 0.05)
 	face.material_override = _mat(Color(0.02, 0.38, 0.2))
 	root.add_child(face)
@@ -7429,6 +7451,10 @@ func _style_env_model(root: Node3D) -> void:
 			m.metallic = minf(m.metallic, 0.15)
 			m.metallic_specular = 0.25
 			m.roughness = maxf(m.roughness, 0.78)
+			# 边缘高光：车残骸/路障的硬边在逆光时有轮廓亮度，弱化方块感
+			m.rim_enabled = true
+			m.rim = 0.18
+			m.rim_tint = 0.5
 
 var _facade_cache: Dictionary = {}
 
@@ -7988,12 +8014,99 @@ func _spawn_shrub(x: float, z: float) -> void:
 var _poster_cache: Dictionary = {}
 var _grid_cache: Texture2D
 
+var _bevel_cache: Dictionary = {}
+
+## 盒体倒角网格：6 面内缩 + 12 条棱面 + 8 个角面，窄倒角让硬边盒子吃光有高光过渡
+func _bevel_box_mesh(size: Vector3) -> ArrayMesh:
+	var min_dim := minf(size.x, minf(size.y, size.z))
+	# 倒角不能超过半厚度，薄纸片/薄板也保持正体积
+	var b := minf(clampf(min_dim * 0.12, 0.006, 0.04), min_dim * 0.3)
+	var key := "%s|%.4f" % [size, b]
+	if _bevel_cache.has(key):
+		return _bevel_cache[key]
+	if _bevel_cache.size() > 512:
+		_bevel_cache.clear()
+	var h := size * 0.5
+	var dx := h.x - b
+	var dy := h.y - b
+	var dz := h.z - b
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	# 6 个大面（内缩一个倒角宽）
+	_bevel_quad(verts, normals, indices, Vector3(h.x, -dy, -dz), Vector3(h.x, dy, -dz), Vector3(h.x, dy, dz), Vector3(h.x, -dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(-h.x, -dy, -dz), Vector3(-h.x, -dy, dz), Vector3(-h.x, dy, dz), Vector3(-h.x, dy, -dz))
+	_bevel_quad(verts, normals, indices, Vector3(-dx, h.y, -dz), Vector3(dx, h.y, -dz), Vector3(dx, h.y, dz), Vector3(-dx, h.y, dz))
+	_bevel_quad(verts, normals, indices, Vector3(-dx, -h.y, -dz), Vector3(-dx, -h.y, dz), Vector3(dx, -h.y, dz), Vector3(dx, -h.y, -dz))
+	_bevel_quad(verts, normals, indices, Vector3(-dx, -dy, h.z), Vector3(dx, -dy, h.z), Vector3(dx, dy, h.z), Vector3(-dx, dy, h.z))
+	_bevel_quad(verts, normals, indices, Vector3(-dx, -dy, -h.z), Vector3(-dx, dy, -h.z), Vector3(dx, dy, -h.z), Vector3(dx, -dy, -h.z))
+	# 12 条棱面（沿 Z / Y / X 三种方向，各四组正负号）
+	_bevel_quad(verts, normals, indices, Vector3(h.x, dy, -dz), Vector3(dx, h.y, -dz), Vector3(dx, h.y, dz), Vector3(h.x, dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(h.x, -dy, -dz), Vector3(dx, -h.y, -dz), Vector3(dx, -h.y, dz), Vector3(h.x, -dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(-h.x, dy, -dz), Vector3(-dx, h.y, -dz), Vector3(-dx, h.y, dz), Vector3(-h.x, dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(-h.x, -dy, -dz), Vector3(-dx, -h.y, -dz), Vector3(-dx, -h.y, dz), Vector3(-h.x, -dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(h.x, dy, dz), Vector3(dx, h.y, dz), Vector3(dx, -h.y, dz), Vector3(h.x, -dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(h.x, dy, -dz), Vector3(dx, h.y, -dz), Vector3(dx, -h.y, -dz), Vector3(h.x, -dy, -dz))
+	_bevel_quad(verts, normals, indices, Vector3(-h.x, dy, dz), Vector3(-dx, h.y, dz), Vector3(-dx, -h.y, dz), Vector3(-h.x, -dy, dz))
+	_bevel_quad(verts, normals, indices, Vector3(-h.x, dy, -dz), Vector3(-dx, h.y, -dz), Vector3(-dx, -h.y, -dz), Vector3(-h.x, -dy, -dz))
+	_bevel_quad(verts, normals, indices, Vector3(dx, h.y, dz), Vector3(dx, dy, h.z), Vector3(-dx, dy, h.z), Vector3(-dx, h.y, dz))
+	_bevel_quad(verts, normals, indices, Vector3(dx, h.y, -dz), Vector3(dx, dy, -h.z), Vector3(-dx, dy, -h.z), Vector3(-dx, h.y, -dz))
+	_bevel_quad(verts, normals, indices, Vector3(dx, -h.y, dz), Vector3(dx, -dy, h.z), Vector3(-dx, -dy, h.z), Vector3(-dx, -h.y, dz))
+	_bevel_quad(verts, normals, indices, Vector3(dx, -h.y, -dz), Vector3(dx, -dy, -h.z), Vector3(-dx, -dy, -h.z), Vector3(-dx, -h.y, -dz))
+	# 8 个角面
+	_bevel_tri(verts, normals, indices, Vector3(h.x, dy, dz), Vector3(dx, h.y, dz), Vector3(dx, dy, h.z))
+	_bevel_tri(verts, normals, indices, Vector3(h.x, -dy, dz), Vector3(dx, -h.y, dz), Vector3(dx, -dy, h.z))
+	_bevel_tri(verts, normals, indices, Vector3(-h.x, dy, dz), Vector3(-dx, h.y, dz), Vector3(-dx, dy, h.z))
+	_bevel_tri(verts, normals, indices, Vector3(-h.x, -dy, dz), Vector3(-dx, -h.y, dz), Vector3(-dx, -dy, h.z))
+	_bevel_tri(verts, normals, indices, Vector3(h.x, dy, -dz), Vector3(dx, h.y, -dz), Vector3(dx, dy, -h.z))
+	_bevel_tri(verts, normals, indices, Vector3(h.x, -dy, -dz), Vector3(dx, -h.y, -dz), Vector3(dx, -dy, -h.z))
+	_bevel_tri(verts, normals, indices, Vector3(-h.x, dy, -dz), Vector3(-dx, h.y, -dz), Vector3(-dx, dy, -h.z))
+	_bevel_tri(verts, normals, indices, Vector3(-h.x, -dy, -dz), Vector3(-dx, -h.y, -dz), Vector3(-dx, -dy, -h.z))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_bevel_cache[key] = mesh
+	return mesh
+
+## 倒角面：按“法线朝外”自动修正绕序，盒体中心在原点
+func _bevel_quad(verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
+		p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3) -> void:
+	var n := (p1 - p0).cross(p2 - p0).normalized()
+	var cen := (p0 + p1 + p2 + p3) * 0.25
+	if n.dot(cen) < 0.0:
+		var t := p1
+		p1 = p3
+		p3 = t
+		n = -n
+	var base := verts.size()
+	for p in [p0, p1, p2, p3]:
+		verts.append(p)
+		normals.append(n)
+	indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+func _bevel_tri(verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array,
+		p0: Vector3, p1: Vector3, p2: Vector3) -> void:
+	var n := (p1 - p0).cross(p2 - p0).normalized()
+	var cen := (p0 + p1 + p2) / 3.0
+	if n.dot(cen) < 0.0:
+		var t := p1
+		p1 = p2
+		p2 = t
+		n = -n
+	var base := verts.size()
+	for p in [p0, p1, p2]:
+		verts.append(p)
+		normals.append(n)
+	indices.append_array(PackedInt32Array([base, base + 1, base + 2]))
+
 ## 通用盒体零件（程序化噪声 + 三平面：混凝土/木板/锈铁都有表面斑驳）
 func _prop_box(parent: Node3D, p_size: Vector3, pos: Vector3, col: Color, rot := Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = p_size
-	mi.mesh = bm
+	mi.mesh = _bevel_box_mesh(p_size)
 	mi.position = pos
 	mi.rotation = rot
 	mi.material_override = _prop_detail_mat(col, 1.8)
@@ -8015,8 +8128,10 @@ func _prop_cyl(parent: Node3D, top_r: float, bot_r: float, h: float, pos: Vector
 	return mi
 
 var _prop_noise_tex: NoiseTexture2D
+var _prop_normal_tex: NoiseTexture2D
+var _prop_macro_tex: NoiseTexture2D
 
-## 路边道具的做旧材质：同一张噪声做 albedo 斑驳，三平面映射适配任意盒体/圆柱
+## 路边道具的做旧材质：细噪声斑驳 + 颗粒法线 + 低频脏污，三平面适配任意盒体/圆柱
 func _prop_detail_mat(col: Color, scale: float) -> StandardMaterial3D:
 	if _prop_noise_tex == null:
 		var n := FastNoiseLite.new()
@@ -8037,10 +8152,56 @@ func _prop_detail_mat(col: Color, scale: float) -> StandardMaterial3D:
 		ramp.add_point(0.55, Color(0.90, 0.90, 0.90))
 		t.color_ramp = ramp
 		_prop_noise_tex = t
+		var nn := FastNoiseLite.new()
+		nn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		nn.frequency = 0.075
+		nn.fractal_type = FastNoiseLite.FRACTAL_FBM
+		nn.fractal_octaves = 4
+		nn.fractal_gain = 0.55
+		var nt := NoiseTexture2D.new()
+		nt.width = 256
+		nt.height = 256
+		nt.seamless = true
+		nt.seamless_blend_skirt = 0.1
+		nt.generate_mipmaps = true
+		nt.as_normal_map = true
+		nt.noise = nn
+		_prop_normal_tex = nt
+		var mn := FastNoiseLite.new()
+		mn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		mn.frequency = 0.008
+		mn.fractal_type = FastNoiseLite.FRACTAL_FBM
+		mn.fractal_octaves = 3
+		var mt := NoiseTexture2D.new()
+		mt.width = 128
+		mt.height = 128
+		mt.seamless = true
+		mt.seamless_blend_skirt = 0.14
+		mt.generate_mipmaps = true
+		mt.noise = mn
+		var mramp := Gradient.new()
+		mramp.set_color(0, Color(0.66, 0.64, 0.60))
+		mramp.set_color(1, Color(1.0, 1.0, 1.0))
+		mramp.add_point(0.5, Color(0.86, 0.85, 0.82))
+		mt.color_ramp = mramp
+		_prop_macro_tex = mt
 	var m := _mat(col)
 	m.albedo_texture = _prop_noise_tex
 	m.uv1_triplanar = true
 	m.uv1_scale = Vector3(scale, scale, scale)
+	m.normal_enabled = true
+	m.normal_texture = _prop_normal_tex
+	m.normal_scale = 0.9
+	m.detail_enabled = true
+	m.detail_albedo = _prop_macro_tex
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	m.uv2_triplanar = true
+	m.uv2_scale = Vector3(0.08, 0.08, 0.08)
+	# 边缘微高光：硬边盒子/圆柱在逆光时有轮廓亮度，削弱方块感
+	m.rim_enabled = true
+	m.rim = 0.16
+	m.rim_tint = 0.45
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
 

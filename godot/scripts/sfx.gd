@@ -8,6 +8,8 @@ const POOL_2D := 8
 const POOL_3D := 6
 const HORDE_INTERVAL := {"zombie_growl": 0.55, "zombie_bite": 0.18}
 const HORDE_LIMIT := {"zombie_growl": 2, "zombie_bite": 3}
+const SAMPLE_RATE := 22050
+const STEP_KINDS := ["asphalt", "gravel", "grass", "metal"]
 
 var _streams: Dictionary = {}
 var _pool2d: Array[AudioStreamPlayer] = []
@@ -16,6 +18,7 @@ var _pool3d: Array[AudioStreamPlayer3D] = []
 var _i3d := 0
 var _last_horde_sound: Dictionary = {}
 var _engine: AudioStreamPlayer
+var _ambient: AudioStreamPlayer
 var rv_growl_attenuation_db := 0.0
 var _rv_interior := false
 
@@ -43,6 +46,10 @@ func _ready() -> void:
 	_engine.bus = "SFX"
 	_engine.stream = eng
 	add_child(_engine)
+	# 程序化补足缺失音层：环境音 + 分地面脚步（素材缺失时纯代码合成）
+	if DisplayServer.get_name() != "headless":
+		_build_synth()
+		_start_ambient()
 
 ## 2D 播放：pitch 基准 + var_ 随机浮动，避免重复感
 func play(key: String, pitch := 1.0, var_ := 0.07, vol := 0.0) -> void:
@@ -50,6 +57,7 @@ func play(key: String, pitch := 1.0, var_ := 0.07, vol := 0.0) -> void:
 		return
 	var p := _pool2d[_i2d]
 	_i2d = (_i2d + 1) % POOL_2D
+	p.bus = _bus_for(key)
 	p.stream = _streams[key]
 	p.pitch_scale = pitch * (1.0 + randf_range(-var_, var_))
 	p.volume_db = vol
@@ -73,6 +81,7 @@ func play3d(key: String, pos: Vector3, pitch := 1.0, var_ := 0.07, vol := 0.0) -
 		_last_horde_sound[key] = now
 	var p := _pool3d[_i3d]
 	_i3d = (_i3d + 1) % POOL_3D
+	p.bus = _bus_for(key)
 	p.stream = _streams[key]
 	p.global_position = pos
 	p.pitch_scale = pitch * (1.0 + randf_range(-var_, var_))
@@ -102,6 +111,148 @@ func set_engine(speed01: float) -> void:
 	_engine.pitch_scale = 0.75 + speed01 * 0.85
 	_engine.volume_db = -21.0 + speed01 * 11.0
 
+## 枪声走独立混响总线，其余音效仍用 SFX
+func _bus_for(key: String) -> String:
+	return "Gunshot" if key == "gunshot" and AudioServer.get_bus_index("Gunshot") != -1 else "SFX"
+
+## 浮点采样 → 16bit 单声道 WAV；loop=true 时首尾无缝循环
+func _make_wav(samples: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in samples.size():
+		data.encode_s16(i * 2, int(clampf(samples[i], -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = SAMPLE_RATE
+	w.stereo = false
+	w.data = data
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = samples.size()
+	return w
+
+## 生成脚步与环境音流，写入 _streams 供 play/play3d 统一调度
+func _build_synth() -> void:
+	for k in STEP_KINDS:
+		_streams["step_" + k] = _make_step(k)
+	_streams["ambient"] = _make_ambient()
+
+## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
+func _make_step(kind: String) -> AudioStreamWAV:
+	var dur := 0.2
+	match kind:
+		"gravel": dur = 0.24
+		"metal": dur = 0.32
+		"grass": dur = 0.22
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(kind)
+	var low := 0.0
+	var low2 := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		var v := 0.0
+		var env := 1.0
+		match kind:
+			"asphalt":
+				low += 0.3 * (white - low)
+				v = low * 0.55 + sin(TAU * 92.0 * t) * 0.38
+				env = exp(-t * 30.0)
+			"gravel":
+				low += 0.16 * (white - low)
+				var crackle := white if rng.randf() < 0.14 else 0.0
+				v = low * 0.7 + crackle * 0.42
+				env = exp(-t * 17.0)
+			"grass":
+				low += 0.06 * (white - low)
+				low2 += 0.02 * (low - low2)
+				v = low2 * 1.6 + low * 0.25
+				env = exp(-t * 13.0)
+			"metal":
+				low += 0.25 * (white - low)
+				v = low * 0.3 + sin(TAU * 1350.0 * t) * 0.26 + sin(TAU * 2050.0 * t) * 0.14
+				env = exp(-t * 9.0)
+		out[i] = clampf(v * env * 0.62, -1.0, 1.0)
+	return _make_wav(out)
+
+## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝
+func _make_ambient() -> AudioStreamWAV:
+	var seconds := 12.0
+	var total := int(SAMPLE_RATE * seconds)
+	var fade := int(SAMPLE_RATE * 0.6)
+	var buf := PackedFloat32Array()
+	buf.resize(total + fade)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210
+	var low := 0.0
+	var low2 := 0.0
+	for i in total + fade:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		low += 0.008 * (white - low)
+		low2 += 0.045 * (white - low2)
+		var gust := 0.62 + 0.24 * sin(TAU * t / 7.0) + 0.14 * sin(TAU * t / 2.7 + 1.3)
+		buf[i] = (low * 2.2 + low2 * 0.22) * gust * 0.55
+	_ambient_chirps(buf, 2.0, rng, 3)
+	_ambient_chirps(buf, 6.2, rng, 2)
+	_ambient_chirps(buf, 9.8, rng, 1)
+	_ambient_creak(buf, 4.4, rng)
+	_ambient_creak(buf, 10.6, rng)
+	# 首尾交叉淡化：buf[total] 接续 total-1 的波形，循环处无咔哒
+	for i in fade:
+		var f := float(i) / float(fade)
+		buf[i] = buf[i] * f + buf[total + i] * (1.0 - f)
+	buf.resize(total)
+	return _make_wav(buf, true)
+
+## 远处鸟鸣：2~3 声短促上滑啁啾
+func _ambient_chirps(buf: PackedFloat32Array, at: float, rng: RandomNumberGenerator, count: int) -> void:
+	var start := int(at * SAMPLE_RATE)
+	for c in count:
+		var s0 := start + int(float(c) * 0.17 * SAMPLE_RATE)
+		var dur := 0.08 + rng.randf() * 0.045
+		var n := int(dur * SAMPLE_RATE)
+		var f0 := rng.randf_range(1900.0, 2500.0)
+		var f1 := f0 + rng.randf_range(500.0, 900.0)
+		for i in n:
+			var idx := s0 + i
+			if idx >= buf.size():
+				break
+			var u := float(i) / float(n)
+			var env := sin(PI * u)
+			var phase := TAU * lerpf(f0, f1, u) * float(i) / SAMPLE_RATE
+			buf[idx] += sin(phase) * env * 0.055
+
+## 远处金属吱呀：慢速弯折的粗糙方波 + 高频摩擦泛音
+func _ambient_creak(buf: PackedFloat32Array, at: float, rng: RandomNumberGenerator) -> void:
+	var s0 := int(at * SAMPLE_RATE)
+	var n := int(0.9 * SAMPLE_RATE)
+	var base := rng.randf_range(180.0, 260.0)
+	var bend := rng.randf_range(-90.0, 120.0)
+	var phase := 0.0
+	for i in n:
+		var idx := s0 + i
+		if idx >= buf.size():
+			break
+		var u := float(i) / float(n)
+		var freq := base + bend * sin(PI * u) + sin(u * 20.0) * 12.0
+		phase += TAU * freq / SAMPLE_RATE
+		var env := sin(PI * u) * (0.7 + 0.3 * sin(u * 40.0))
+		var sq := 1.0 if sin(phase) >= 0.0 else -1.0
+		buf[idx] += (sq * 0.5 + sin(phase * 4.3) * 0.28 + sin(phase * 7.1) * 0.12) * env * 0.032
+
+func _start_ambient() -> void:
+	_ambient = AudioStreamPlayer.new()
+	_ambient.bus = "SFX"
+	_ambient.stream = _streams["ambient"]
+	_ambient.volume_db = -16.0
+	add_child(_ambient)
+	_ambient.play()
+
 func _exit_tree() -> void:
 	for p in _pool2d:
 		p.stop()
@@ -111,4 +262,7 @@ func _exit_tree() -> void:
 		p.stream = null
 	_engine.stop()
 	_engine.stream = null
+	if _ambient != null:
+		_ambient.stop()
+		_ambient.stream = null
 	_streams.clear()

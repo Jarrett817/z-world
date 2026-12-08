@@ -86,6 +86,7 @@ var _bob_roll := 0.0
 var _breath_y := 0.0
 var _breath_roll := 0.0
 var _move_speed := 0.0
+var _step_t := 0.0   # 脚步间隔计时：落地移动时按材质合成脚步声
 ## 地面手感：柏油/碎石/草地不同的步伐幅度与脚下沉降
 var _ground_bob := 1.0
 var _ground_sink := 0.0
@@ -510,6 +511,14 @@ func _move_rv(delta: float) -> void:
 	else:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
+	# 车厢金属地板脚步：比野外更脆，音量压低避免盖住对话
+	if is_on_floor() and _move_speed > 0.1:
+		_step_t -= delta
+		if _step_t <= 0.0:
+			_step_t = 0.5
+			main_node.sfx.play("step_metal", randf_range(0.96, 1.06), 0.04, -15.0)
+	else:
+		_step_t = 0.0
 	# 车内行走恒第一人称：锁端枪姿势，避免手臂摆动脱离枪挂点
 	if _cur_anim != "aim":
 		_cur_anim = "aim"
@@ -562,6 +571,21 @@ func _move_foot(delta: float) -> void:
 	if _airborne and is_on_floor():
 		velocity.y = 0.0
 		_airborne = false
+	# 脚步按脚下材质：柏油/碎石路肩/草地各自不同音色，间隔随速度变化
+	if is_on_floor() and _move_speed > 0.1:
+		_step_t -= delta
+		if _step_t <= 0.0:
+			_step_t = clampf(0.58 - _move_speed * 0.025, 0.32, 0.55)
+			var d := absf(global_position.x - float(main_node.road_x(global_position.z)))
+			var step_key := "step_asphalt"
+			if d > 20.0:
+				step_key = "step_grass"
+			elif d > float(main_node.ROAD_HALF) - 0.4:
+				step_key = "step_gravel"
+			main_node.sfx.play3d(step_key, global_position + Vector3(0.0, 0.08, 0.0),
+				randf_range(0.92, 1.08), 0.04, -9.0)
+	else:
+		_step_t = 0.0
 	# 下蹲时枪挂点下放在 _apply_gun 统一处理
 	# 模型朝瞄准方向（GLB 正面朝 +Z，瞄准基准是 -Z，故补 180°）
 	model_root.rotation.y = aim_yaw + PI
