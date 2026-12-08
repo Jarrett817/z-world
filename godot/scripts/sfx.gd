@@ -137,6 +137,9 @@ func _build_synth() -> void:
 	for k in STEP_KINDS:
 		_streams["step_" + k] = _make_step(k)
 	_streams["ambient"] = _make_ambient()
+	_streams["hit_flesh"] = _make_hit("flesh")
+	_streams["hit_head"] = _make_hit("head")
+	_streams["player_hurt"] = _make_hit("hurt")
 
 ## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
 func _make_step(kind: String) -> AudioStreamWAV:
@@ -177,6 +180,41 @@ func _make_step(kind: String) -> AudioStreamWAV:
 				v = low * 0.3 + sin(TAU * 1350.0 * t) * 0.26 + sin(TAU * 2050.0 * t) * 0.14
 				env = exp(-t * 9.0)
 		out[i] = clampf(v * env * 0.62, -1.0, 1.0)
+	return _make_wav(out)
+
+## 命中与受伤音：肉体闷响 / 爆头脆裂 / 玩家负伤低喘（纯合成，避免缺素材时静音）
+func _make_hit(kind: String) -> AudioStreamWAV:
+	var dur := 0.18
+	match kind:
+		"head": dur = 0.14
+		"hurt": dur = 0.42
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(kind)
+	var low := 0.0
+	var low2 := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		var v := 0.0
+		var env := 1.0
+		match kind:
+			"flesh":
+				low += 0.22 * (white - low)
+				v = low * 0.85 + sin(TAU * 92.0 * t) * 0.5
+				env = exp(-t * 26.0)
+			"head":
+				low += 0.5 * (white - low)
+				v = low * 0.55 + sin(TAU * 1650.0 * t) * 0.33 + sin(TAU * 980.0 * t) * 0.2
+				env = exp(-t * 42.0)
+			"hurt":
+				low += 0.05 * (white - low)
+				low2 += 0.012 * (low - low2)
+				v = low2 * 2.2 + sin(TAU * (118.0 - 26.0 * t) * t) * 0.32
+				env = exp(-t * 5.5)
+		out[i] = clampf(v * env * 0.7, -1.0, 1.0)
 	return _make_wav(out)
 
 ## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝

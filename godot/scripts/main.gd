@@ -5124,10 +5124,12 @@ func _update_bullets(delta: float) -> void:
 func _bullet_impact(hit: Dictionary, dmg: float, dir: Vector3) -> void:
 	var col: Object = hit["collider"]
 	var flesh: bool = col is RigidBody3D and col.has_method("on_shot")
+	var headshot := false
 	if flesh:
 		# 命中点高于碰撞原点 1.05m（胶囊上半球=头颈）算爆头，伤害 ×2
-		var headshot: bool = hit["position"].y > col.global_position.y + 1.05
+		headshot = hit["position"].y > col.global_position.y + 1.05
 		on_zombie_shot(col.on_shot(dmg, headshot, dir), headshot)
+		sfx.play3d("hit_head" if headshot else "hit_flesh", hit["position"], 1.0, 0.1, 4.0)
 	var pos: Vector3 = hit["position"]
 	var nrm: Vector3 = hit["normal"]
 	_spawn_impact_fx(pos, nrm, flesh)

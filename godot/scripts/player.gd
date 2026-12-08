@@ -1010,6 +1010,7 @@ func _finish_reload() -> void:
 
 func take_damage(amount: float, from := Vector3.ZERO) -> void:
 	hp = maxf(0.0, hp - amount)
+	main_node.sfx.play("player_hurt", 1.0, 0.08, -3.0)
 	main_node.add_trauma(0.35)
 	main_node.hud.set_combat_hp(hp)
 	main_node.hud.flash_damage(amount, from, aim_yaw, global_position)
