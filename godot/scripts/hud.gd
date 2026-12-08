@@ -1585,11 +1585,15 @@ func set_pause_visible(v: bool) -> void:
 func set_settings_visible(v: bool) -> void:
 	settings_root.visible = v
 	if v:
+		# 设置面板挂在 HUD 根下；从开始菜单进入时先恢复根节点可见性
+		if _settings_origin_start:
+			hud_root.visible = true
 		_sync_settings_ui()
 	else:
 		rv.main_node.save_settings()
 		if get_tree().paused:
 			if _settings_origin_start:
+				hud_root.visible = false
 				start_root.visible = true
 			else:
 				pause_root.visible = true
