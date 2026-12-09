@@ -1,5 +1,17 @@
 # 开发日志
 
+## 2026-12-10 · 500m 真实资产样板路验证
+
+- 独立场景 `godot/sample_road.tscn` + `scripts/sample_road.gd`，不接游戏状态机；同机位（路中 2m、看 70m 前方、FOV 62）对比 500km 城市段
+- 资产全部 Poly Haven CC0（`godot/assets/sample_road/`，126 个导入文件，走 LFS）：模块化公寓立面套件 + 消防梯 + 路灯 + 遮布车 + 路障/消防栓/垃圾桶/轮胎/木箱/井盖/配电箱/电线杆 + 灌木/枯树/岩石 + 2k 柏油/人行道/破损抹灰与 1k 草地 PBR；逐项来源见 `assets/sample_road/sources.json`
+- 代码只做布局/生成/光照/摆放：31 栋沿街楼（2708 个立面模块实例，MultiMesh 批处理）、252 件道具，路面/人行道/路缘/标线/斑马线程序化生成
+- 实测（RTX 4060 Laptop，1280×720，Forward+，vsync off，同样 SDFGI/SSAO/SSIL/雾）
+  - 样板段：draw 1043 / prims 2.92M / VRAM 1095MB / 平均帧 15–16ms（≈63–67fps）
+  - 现有程序化城市段（500km）：draw 1287 / prims 2.53M / VRAM 939MB / 平均帧 4–6ms（≈167–250fps）
+  - 差异：draw -19%，VRAM +17%，GPU 帧时间约 ×3
+- 对比图：`docs/sample-road/real_assets.png`（样板） vs `docs/sample-road/procedural.png`（现有）
+- 验证：主场景无头回归 EXIT=0；样板场景窗口截帧无脚本错误（仅沙箱 `user://` 日志/着色器缓存写入噪声）
+
 ## 2026-12-08 · 资源循环 / 搜刮点 / 丧尸威胁 / 搜刮界面
 
 - 资源：新增饮水与建材两项状态（与燃料、弹药、食物、零件并列），初始值、每日营地消耗、搜刮产出全部进 `world.json survival`

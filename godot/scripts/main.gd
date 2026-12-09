@@ -291,6 +291,8 @@ var _saved_parked := false  # 上次存档时的驻车状态（变化即存）
 var _no_save := false       # 从头开始重载时禁止旧实例在 _exit_tree 回写存档
 static var _skip_start_menu := false  # new_game 重载后的新实例直接进游戏，不再弹开始菜单
 var _no_story := false      # --nostory：截帧验收时禁用剧情触发，避免冻结战斗准备
+var _no_hud := false        # --nohud：截帧对比时隐藏 HUD
+var _no_vsync := false      # --novsync：性能采样时关闭垂直同步
 var _tutorial_enabled := false  # 仅全新存档且非调试启动时显示开局引导
 var _tutorial_step := 0
 var _tutorial_t := 0.0
@@ -312,6 +314,8 @@ var _shot_cam := false      # 截帧专用机位覆盖：稳定后按固定机�
 var _shot_cam_pos := Vector3.ZERO
 var _shot_cam_look := Vector3.ZERO
 var _shot_cam_fov := 60.0
+var _shot_ft_acc := 0.0
+var _shot_ft_n := 0
 var _skyline_amt := 0.62    # 远景天际线当前不透明度（按景观带淡入淡出）
 var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1280, "res_h": 720}
 var keymap: Dictionary = DEFAULT_KEYS.duplicate()
@@ -370,6 +374,10 @@ func _ready() -> void:
 			_shot_at = 3.0
 		elif a == "--nostory":
 			_no_story = true
+		elif a == "--nohud":
+			_no_hud = true
+		elif a == "--novsync":
+			_no_vsync = true
 		elif a == "--ads":
 			_shot_ads = true
 		elif a == "--fire":
@@ -414,6 +422,10 @@ func _ready() -> void:
 	_build_city_backdrop()
 	_build_weather()
 	_build_hud()
+	if _no_hud:
+		hud.visible = false
+	if _no_vsync:
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_build_music()
 	# --crew=N 调试补员：配合截帧验收座位角色
 	if _gunner_test:
@@ -895,6 +907,9 @@ func _process(delta: float) -> void:
 				int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
 	if _shot_at > 0.0:
 		_shot_t += delta
+		if _shot_cam:
+			_shot_ft_acc += delta
+			_shot_ft_n += 1
 		if _shot_t >= _shot_at:
 			_shot_at = -1.0
 			if _dump:
@@ -1048,6 +1063,9 @@ func _process(delta: float) -> void:
 			print("SHOTSTAT ", _shot_path.get_file(), " draw_calls=",
 				int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 				" fps=", Engine.get_frames_per_second(),
+				" avg_ms=", snappedf(_shot_ft_acc / maxf(_shot_ft_n, 1) * 1000.0, 0.1),
+				" prims=", int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+				" vram_mb=", snappedf(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, 0.1),
 				" process_ms=", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1),
 				" physics_ms=", snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1),
 				" gpu=", RenderingServer.get_video_adapter_name(),
@@ -1182,6 +1200,8 @@ func _shot_city_pose() -> void:
 		_shot_cam_look = Vector3(road_x(lz2), ground_height(road_x(lz2), lz2) + 2.4, lz2)
 		_shot_cam_fov = 62.0
 		_shot_cam = true
+		_shot_ft_acc = 0.0
+		_shot_ft_n = 0
 		return
 	var left: Array[float] = []
 	var right: Array[float] = []
@@ -1245,6 +1265,8 @@ func _shot_skyline_pose() -> void:
 	_shot_cam_look = Vector3(lx, ground_height(lx, lz) + 4.2, lz)
 	_shot_cam_fov = 50.0
 	_shot_cam = true
+	_shot_ft_acc = 0.0
+	_shot_ft_n = 0
 
 ## 截帧：把玩家沿视线方向前移，离开车侧/棚顶的遮挡
 func _push_shot_player_forward(dist: float) -> void:
