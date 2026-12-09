@@ -1739,7 +1739,10 @@ func _fill_loot(items: Array) -> void:
 		var it: Dictionary = items[i]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
-		var l := _label("%s +%d" % [_resource_name(String(it["kind"])), int(it["amount"])], 17, TEXT_MAIN)
+		var nm := String(it.get("label", ""))
+		if nm == "":
+			nm = _resource_name(String(it["kind"]))
+		var l := _label("%s +%d" % [nm, int(it["amount"])], 17, TEXT_MAIN)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(l)
 		var b := _facility_button("拿取", true)

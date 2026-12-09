@@ -5929,14 +5929,15 @@ func _spawn_loot_point(kind: String, x: float, z: float) -> void:
 		if e.is_empty():
 			continue
 		var amt := maxi(1, roundi(randi_range(int(e.get("min", 1)), int(e.get("max", 1))) * mult))
+		var tlabel := String(e.get("label", ""))
 		var merged := false
 		for it in contents:
-			if String(it["kind"]) == String(e["kind"]):
+			if String(it["kind"]) == String(e["kind"]) and String(it.get("label", "")) == tlabel:
 				it["amount"] = int(it["amount"]) + amt
 				merged = true
 				break
 		if not merged:
-			contents.append({"kind": String(e["kind"]), "amount": amt})
+			contents.append({"kind": String(e["kind"]), "label": tlabel, "amount": amt})
 	var p = Node3D.new()
 	p.set_script(LOOT_SCRIPT)
 	p.add_to_group("consumable")
@@ -8913,7 +8914,7 @@ func _spawn_road_clutter(z: float) -> void:
 	root.add_to_group("consumable")
 	add_child(root)
 	_clutter_contact_shadow(root)
-	match int(_h1(z, 65) * 7.0):
+	match int(_h1(z, 65) * 11.0):
 		0:
 			# 纸箱堆：三只不同大小的潮湿纸箱
 			var k := 0
@@ -8965,6 +8966,46 @@ func _spawn_road_clutter(z: float) -> void:
 			# 锈蚀油桶：一只立着、一只倒下
 			_prop_cyl(root, 0.30, 0.30, 0.92, Vector3(0, 0.46, 0), Color(0.40, 0.24, 0.12))
 			_prop_cyl(root, 0.30, 0.30, 0.92, Vector3(0.9, 0.30, 0.2), Color(0.36, 0.22, 0.11), Vector3(0, 0, PI * 0.5))
+		7:
+			# 翻倒的购物车：钢丝筐 + 四轮 + 推把
+			var steel := Color(0.56, 0.58, 0.57)
+			_prop_box(root, Vector3(0.86, 0.05, 0.56), Vector3(0, 0.46, 0), steel)
+			for sz in [-0.27, 0.27]:
+				_prop_box(root, Vector3(0.86, 0.48, 0.04), Vector3(0, 0.7, sz), steel)
+				_prop_box(root, Vector3(0.04, 0.48, 0.56), Vector3(0.43, 0.7, 0), steel)
+			_prop_box(root, Vector3(0.9, 0.04, 0.04), Vector3(0, 1.02, 0.3), Color(0.2, 0.2, 0.2))
+			for wx in [-0.36, 0.36]:
+				for wz in [-0.22, 0.22]:
+					_prop_cyl(root, 0.055, 0.055, 0.09, Vector3(wx, 0.06, wz), Color(0.09, 0.09, 0.1), Vector3(PI * 0.5, 0, 0))
+		8:
+			# 被丢弃的床垫与枕头，布面被雨泡得发灰
+			_prop_box(root, Vector3(1.8, 0.18, 0.92), Vector3(0, 0.12, 0), Color(0.74, 0.72, 0.64), Vector3(0, 0.12, 0.02))
+			_prop_box(root, Vector3(1.0, 0.06, 0.8), Vector3(0.2, 0.23, 0), Color(0.44, 0.48, 0.42), Vector3(0, 0.3, 0))
+			_prop_box(root, Vector3(0.42, 0.12, 0.3), Vector3(-0.55, 0.26, 0.05), Color(0.82, 0.8, 0.72), Vector3(0, -0.3, 0.05))
+		9:
+			# 没电的自动售货机：柜体 + 发光面板 + 底部散落饮料
+			_prop_box(root, Vector3(1.05, 1.9, 0.78), Vector3(0, 0.95, 0), Color(0.58, 0.18, 0.16))
+			_prop_box(root, Vector3(0.9, 1.35, 0.03), Vector3(0, 1.12, 0.41), Color(0.16, 0.3, 0.34))
+			_prop_box(root, Vector3(0.8, 0.16, 0.04), Vector3(0, 0.34, 0.42), Color(0.1, 0.1, 0.1))
+			for i in 6:
+				_prop_cyl(root, 0.045, 0.045, 0.14, Vector3(-0.3 + float(i % 3) * 0.3, 0.08, 0.62 + float(i / 3) * 0.22),
+					Color(0.2, 0.48, 0.7) if i % 2 == 0 else Color(0.7, 0.3, 0.2), Vector3(PI * 0.5, 0, 0))
+		10:
+			# 倒在路肩的自行车：两只车轮 + 三角车架
+			for wz in [-0.55, 0.55]:
+				var wheel := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.25
+				tm.outer_radius = 0.36
+				wheel.mesh = tm
+				wheel.position = Vector3(0, 0.34, wz)
+				wheel.rotation = Vector3(PI * 0.5, 0, 0)
+				wheel.material_override = _mat(Color(0.1, 0.1, 0.11))
+				root.add_child(wheel)
+			var frame_col := Color(0.24, 0.42, 0.5)
+			_prop_box(root, Vector3(0.05, 0.05, 1.0), Vector3(0.05, 0.52, 0), frame_col, Vector3(0.35, 0, 0))
+			_prop_box(root, Vector3(0.05, 0.55, 0.05), Vector3(0.05, 0.7, -0.18), frame_col, Vector3(0.2, 0, 0))
+			_prop_box(root, Vector3(0.5, 0.04, 0.04), Vector3(0, 0.98, -0.2), Color(0.18, 0.18, 0.18))
 		_:
 			# 歪斜的黄色警示牌
 			for px in [-0.35, 0.35]:

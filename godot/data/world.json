@@ -88,26 +88,35 @@
 		"wreck": {
 			"label": "废弃车辆", "rolls": [2, 3],
 			"entries": [
-				{ "kind": "fuel", "min": 4, "max": 9, "w": 4 },
-				{ "kind": "parts", "min": 1, "max": 2, "w": 2 },
-				{ "kind": "ammo", "min": 8, "max": 18, "w": 2 }
+				{ "kind": "fuel", "label": "油箱残油", "min": 4, "max": 9, "w": 4 },
+				{ "kind": "parts", "label": "汽车零件", "min": 1, "max": 2, "w": 2 },
+				{ "kind": "ammo", "label": "散装子弹", "min": 8, "max": 18, "w": 2 },
+				{ "kind": "repair", "label": "补胎工具", "min": 2, "max": 5, "w": 1 },
+				{ "kind": "food", "label": "车主干粮", "min": 1, "max": 3, "w": 1 }
 			]
 		},
 		"store": {
-			"label": "便利店", "rolls": [2, 3],
+			"label": "便利店", "rolls": [2, 4],
 			"entries": [
-				{ "kind": "food", "min": 3, "max": 8, "w": 4 },
-				{ "kind": "water", "min": 2, "max": 6, "w": 4 },
-				{ "kind": "materials", "min": 1, "max": 4, "w": 2 }
+				{ "kind": "food", "label": "罐头", "min": 3, "max": 8, "w": 4 },
+				{ "kind": "food", "label": "压缩饼干", "min": 2, "max": 5, "w": 2 },
+				{ "kind": "food", "label": "能量棒", "min": 1, "max": 3, "w": 2 },
+				{ "kind": "water", "label": "瓶装水", "min": 2, "max": 6, "w": 4 },
+				{ "kind": "water", "label": "桶装水", "min": 3, "max": 6, "w": 1 },
+				{ "kind": "materials", "label": "货架铁皮", "min": 1, "max": 4, "w": 2 },
+				{ "kind": "parts", "label": "收音机零件", "min": 1, "max": 2, "w": 1 },
+				{ "kind": "ammo", "label": "柜台防身弹", "min": 4, "max": 10, "w": 1 }
 			]
 		},
 		"house": {
-			"label": "民宅", "rolls": [2, 3],
+			"label": "民宅", "rolls": [2, 4],
 			"entries": [
-				{ "kind": "materials", "min": 2, "max": 5, "w": 4 },
-				{ "kind": "food", "min": 2, "max": 5, "w": 2 },
-				{ "kind": "water", "min": 1, "max": 4, "w": 2 },
-				{ "kind": "parts", "min": 1, "max": 2, "w": 1 }
+				{ "kind": "materials", "label": "旧家具木料", "min": 2, "max": 5, "w": 4 },
+				{ "kind": "food", "label": "腌菜罐", "min": 2, "max": 5, "w": 2 },
+				{ "kind": "water", "label": "桶装水", "min": 1, "max": 4, "w": 2 },
+				{ "kind": "parts", "label": "工具箱", "min": 1, "max": 2, "w": 1 },
+				{ "kind": "ammo", "label": "猎枪弹", "min": 2, "max": 6, "w": 1 },
+				{ "kind": "repair", "label": "防水胶带", "min": 2, "max": 4, "w": 1 }
 			]
 		}
 	},
