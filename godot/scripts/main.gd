@@ -4779,17 +4779,20 @@ func _build_hud() -> void:
 # ---------- 丧尸 ----------
 func _update_zombies(delta: float) -> void:
 	zombie_timer -= delta
-	# 区域（景观带）与昼夜共同决定密度：城区/夜间更密，湖区/白天更稀
+	# 区域、昼夜与里程曲线共同决定密度：前期宽松、后期尸群规模上来
+	var pace := _pacing()
 	var zm := float((_threat_cfg.get("zone_mult", {}) as Dictionary).get(zone_at(rv.global_position.z), 1.0))
 	var tm := float(_threat_cfg.get("night_mult" if is_night() else "day_mult", 1.0))
-	var density := clampf(zm * tm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2)))
-	var max_alive := int(_threat_cfg.get("max_alive", 48))
+	var pm := float(pace.get("density", 1.0))
+	var density := clampf(zm * tm * pm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2)))
+	var max_alive := int(pace.get("max_alive", _threat_cfg.get("max_alive", 48)))
 	# 最后 1.5km 进入方舟防区，只停止刷怪，旧丧尸仍须正常回收
 	if dist_km >= GOAL_KM - 1.5:
 		zombie_timer = 2.0
 	elif zombie_timer <= 0.0 and zombies.size() < max_alive:
 		var difficulty: float = clampf(dist_km * 0.8 + (rv.speed_kmh / MAX_KMH) * 1.5, 0.0, 2.8)
-		zombie_timer = clampf((1.5 - difficulty * 0.35) / density, 0.35, 1.5)
+		var interval := clampf((1.5 - difficulty * 0.35) / density, 0.35, 1.5)
+		zombie_timer = interval * float(pace.get("spawn_interval", 1.0))
 		_spawn_zombie(density)
 	# 引擎声推送与回收合并为一次原地反向遍历
 	var engine_radius: float = lerpf(6.0, 34.0, clampf(rv.speed_kmh / MAX_KMH, 0.0, 1.0))
@@ -4809,17 +4812,29 @@ func _update_zombies(delta: float) -> void:
 				hunter_pos = z.global_position
 	# 成群：一只丧尸开始冲锋会把附近游荡者一起拉进狂暴
 	if hunter_near:
-		var hr := float(_threat_cfg.get("horde_radius", 24.0))
+		var hr := float(pace.get("horde_radius", _threat_cfg.get("horde_radius", 24.0)))
 		for z in zombies:
 			if is_instance_valid(z) and not z.is_hunting() and not z.dead \
 					and z.global_position.distance_squared_to(hunter_pos) < hr * hr:
 				z.alert_horde()
 
+## 里程紧张曲线：取当前里程所处的阶段配置（world.json threat.pacing）
+func _pacing() -> Dictionary:
+	var entries: Array = _threat_cfg.get("pacing", [])
+	if entries.is_empty():
+		return {}
+	for e in entries:
+		if dist_km < float(e.get("to_km", 9999.0)):
+			return e
+	return entries[-1]
+
 func _spawn_zombie(density := 1.0) -> void:
 	# 成批生成在车前各处：路面、路肩、远处野地都有踱步的丧尸，靠声音/视觉才被惊动
 	var rvz := rv.global_position.z
-	var bmin := int(_threat_cfg.get("batch_min", 3))
-	var bmax := int(_threat_cfg.get("batch_max", 6))
+	var pace := _pacing()
+	var batch: Array = pace.get("batch", [_threat_cfg.get("batch_min", 3), _threat_cfg.get("batch_max", 6)])
+	var bmin := int(batch[0])
+	var bmax := int(batch[1])
 	var count := clampi(roundi(randi_range(bmin, bmax) * density),
 		int(_threat_cfg.get("spawn_min", 2)), int(_threat_cfg.get("spawn_max", 10)))
 	# 遭遇组合：同批丧尸按里程权重混编（尸群/疾行队/巨尸护卫/爆尸群），而不是逐只随机
@@ -5598,6 +5613,9 @@ func zombie_explode(pos: Vector3, radius: float, dmg: float) -> void:
 # ---------- 前方内容生成 ----------
 func _update_frontier() -> void:
 	var rvz := rv.global_position.z
+	var pace := _pacing()
+	var obs_gap: Array = pace.get("obstacle_spacing", [32.0, 68.0])
+	var pick_gap: Array = pace.get("pickup_spacing", [30.0, 70.0])
 	# 方舟防区（最后约 1km）保持道路通畅，不刷障碍/物资/幸存者
 	var safe_z := rvz - (GOAL_KM - dist_km) * KMH_FACTOR + 250.0
 	while obs_z > rvz - VIEW_AHEAD:
@@ -5606,14 +5624,14 @@ func _update_frontier() -> void:
 			break
 		_wseed(obs_z, 1)
 		_spawn_obstacle(obs_z)
-		obs_z -= randf_range(32.0, 68.0)
+		obs_z -= randf_range(float(obs_gap[0]), float(obs_gap[1]))
 	while pick_z > rvz - VIEW_AHEAD:
 		if pick_z < safe_z:
 			pick_z = safe_z - 1.0
 			break
 		_wseed(pick_z, 2)
 		_spawn_pickup(pick_z)
-		pick_z -= randf_range(30.0, 70.0)
+		pick_z -= randf_range(float(pick_gap[0]), float(pick_gap[1]))
 	while surv_z > rvz - VIEW_AHEAD:
 		if surv_z < safe_z:
 			surv_z = safe_z - 1.0
@@ -5865,6 +5883,10 @@ func _town(z: float, pj: Dictionary) -> void:
 
 ## 聚落可探索内容：c 个搜刮箱（walkable 步行可拾取，×2.5 奖励）+ zn 只丧尸，散布 center 半径 r 内
 func _loot_and_zombies(center: Vector3, r: float, c: int, zn: int) -> void:
+	var pace := _pacing()
+	if c > 0:
+		c = maxi(1, roundi(float(c) * float(pace.get("loot_mult", 1.0))))
+	zn = maxi(0, roundi(float(zn) * float(pace.get("place_zombie_mult", 1.0))))
 	for i in range(c):
 		var kp: Vector3 = center + Vector3(randf_range(-r, r), 0, randf_range(-r, r))
 		_loot_box(kp.x, kp.z)
@@ -5899,13 +5921,14 @@ func _spawn_loot_point(kind: String, x: float, z: float) -> void:
 	if entries.is_empty():
 		return
 	var rolls: Array = cfg.get("rolls", [2, 2])
-	var n := randi_range(int(rolls[0]), int(rolls[1]))
+	var mult := float(_pacing().get("loot_mult", 1.0))
+	var n := maxi(1, roundi(randi_range(int(rolls[0]), int(rolls[1])) * mult))
 	var contents: Array = []
 	for i in n:
 		var e := _weighted_loot(entries)
 		if e.is_empty():
 			continue
-		var amt := randi_range(int(e.get("min", 1)), int(e.get("max", 1)))
+		var amt := maxi(1, roundi(randi_range(int(e.get("min", 1)), int(e.get("max", 1))) * mult))
 		var merged := false
 		for it in contents:
 			if String(it["kind"]) == String(e["kind"]):
@@ -6677,8 +6700,8 @@ func _spawn_obstacle(z: float) -> void:
 	body.position = Vector3(ox, ground_height(ox, z), z)
 	body.rotation.y = rot_y
 	add_child(body)
-	# 路边废弃车辆：部分可步行搜刮（油 / 零件 / 弹药）
-	if scene == WCAR_SCENE and randf() < 0.6:
+	# 路边废弃车辆：部分可步行搜刮（油 / 零件 / 弹药）；前期更容易遇到，后期补给点变稀
+	if scene == WCAR_SCENE and randf() < float(_pacing().get("wreck_loot", 0.6)):
 		_spawn_loot_point("wreck", ox + side * 3.2, z + randf_range(-2.0, 2.0))
 
 func _spawn_pickup(z: float) -> void:
