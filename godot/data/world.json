@@ -51,7 +51,31 @@
 		"batch_min": 3,
 		"batch_max": 6,
 		"spawn_min": 2,
-		"spawn_max": 10
+		"spawn_max": 10,
+		"kind_weights": [
+			{ "to_km": 70,   "SHAMBLER": 82, "RUNNER": 14, "BRUTE": 4,  "SCREAMER": 0,  "BLOATER": 0 },
+			{ "to_km": 180,  "SHAMBLER": 62, "RUNNER": 22, "BRUTE": 11, "SCREAMER": 3,  "BLOATER": 2 },
+			{ "to_km": 360,  "SHAMBLER": 46, "RUNNER": 24, "BRUTE": 17, "SCREAMER": 8,  "BLOATER": 5 },
+			{ "to_km": 520,  "SHAMBLER": 34, "RUNNER": 24, "BRUTE": 21, "SCREAMER": 12, "BLOATER": 9 },
+			{ "to_km": 9999, "SHAMBLER": 26, "RUNNER": 23, "BRUTE": 24, "SCREAMER": 15, "BLOATER": 12 }
+		],
+		"encounters": [
+			{ "min_km": 0,   "max_km": 90,   "w": 8, "kinds": ["SHAMBLER", "SHAMBLER"] },
+			{ "min_km": 0,   "max_km": 90,   "w": 4, "kinds": ["SHAMBLER", "RUNNER"] },
+			{ "min_km": 0,   "max_km": 90,   "w": 2, "kinds": ["SHAMBLER", "SHAMBLER", "RUNNER"] },
+			{ "min_km": 90,  "max_km": 260,  "w": 6, "kinds": ["SHAMBLER", "SHAMBLER", "RUNNER"] },
+			{ "min_km": 90,  "max_km": 260,  "w": 5, "kinds": ["RUNNER", "RUNNER", "SHAMBLER", "SHAMBLER"] },
+			{ "min_km": 90,  "max_km": 260,  "w": 3, "kinds": ["BRUTE", "SHAMBLER", "SHAMBLER"] },
+			{ "min_km": 90,  "max_km": 260,  "w": 2, "kinds": ["SCREAMER", "SHAMBLER", "SHAMBLER", "RUNNER"] },
+			{ "min_km": 260, "max_km": 450,  "w": 5, "kinds": ["SHAMBLER", "RUNNER", "RUNNER", "SCREAMER"] },
+			{ "min_km": 260, "max_km": 450,  "w": 4, "kinds": ["BRUTE", "BRUTE", "SHAMBLER", "RUNNER"] },
+			{ "min_km": 260, "max_km": 450,  "w": 3, "kinds": ["BLOATER", "SHAMBLER", "RUNNER", "SHAMBLER"] },
+			{ "min_km": 260, "max_km": 450,  "w": 3, "kinds": ["RUNNER", "RUNNER", "RUNNER", "SCREAMER"] },
+			{ "min_km": 450, "max_km": 9999, "w": 4, "kinds": ["RUNNER", "RUNNER", "RUNNER", "RUNNER", "SCREAMER"] },
+			{ "min_km": 450, "max_km": 9999, "w": 4, "kinds": ["BRUTE", "BRUTE", "BLOATER", "SHAMBLER"] },
+			{ "min_km": 450, "max_km": 9999, "w": 4, "kinds": ["SCREAMER", "SHAMBLER", "SHAMBLER", "BLOATER", "RUNNER"] },
+			{ "min_km": 450, "max_km": 9999, "w": 3, "kinds": ["BLOATER", "BLOATER", "BRUTE", "SHAMBLER"] }
+		]
 	},
 	"loot": {
 		"wreck": {

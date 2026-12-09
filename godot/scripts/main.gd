@@ -4822,6 +4822,8 @@ func _spawn_zombie(density := 1.0) -> void:
 	var bmax := int(_threat_cfg.get("batch_max", 6))
 	var count := clampi(roundi(randi_range(bmin, bmax) * density),
 		int(_threat_cfg.get("spawn_min", 2)), int(_threat_cfg.get("spawn_max", 10)))
+	# 遭遇组合：同批丧尸按里程权重混编（尸群/疾行队/巨尸护卫/爆尸群），而不是逐只随机
+	var pattern := _pick_encounter()
 	# 刷在车前 12~90m：保持在无雾视野内，远处太散既看不见也构不成威胁
 	var base_z := rvz - 12.0 - randf() * 78.0
 	for i in count:
@@ -4833,7 +4835,8 @@ func _spawn_zombie(density := 1.0) -> void:
 		else:
 			var side2 := 1.0 if randf() > 0.5 else -1.0
 			off = side2 * randf_range(ROAD_HALF + 3.0, 35.0)
-		var body := _make_zombie_body()
+		var kind_name := String(pattern[i % pattern.size()])
+		var body := _make_zombie_body(kind_name)
 		var x := road_x(zz) + off
 		body.position = Vector3(x, ground_height(x, zz) + 0.03, zz)
 		add_child(body)
@@ -4842,11 +4845,51 @@ func _spawn_zombie(density := 1.0) -> void:
 		if i < count - 1:
 			await get_tree().process_frame
 
+## 按里程抽取一支遭遇组合；返回类型名数组，数量不足时循环使用
+func _pick_encounter() -> Array:
+	var pool: Array = []
+	var total := 0.0
+	for e in _threat_cfg.get("encounters", []):
+		if dist_km >= float(e.get("min_km", 0.0)) and dist_km < float(e.get("max_km", 9999.0)):
+			pool.append(e)
+			total += float(e.get("w", 1.0))
+	if pool.is_empty():
+		return ["SHAMBLER"]
+	var roll := randf() * total
+	for e in pool:
+		roll -= float(e.get("w", 1.0))
+		if roll <= 0.0:
+			return e.get("kinds", ["SHAMBLER"])
+	return pool[-1].get("kinds", ["SHAMBLER"])
+
+## 按里程权重抽单只丧尸类型（城镇巡逻、幸存者追兵等无组合场景用）
+func roll_zombie_kind() -> String:
+	var entries: Array = _threat_cfg.get("kind_weights", [])
+	if entries.is_empty():
+		return "SHAMBLER"
+	var chosen: Dictionary = entries[-1]
+	for e in entries:
+		if dist_km < float(e.get("to_km", 9999.0)):
+			chosen = e
+			break
+	var total := 0.0
+	for k in ["SHAMBLER", "RUNNER", "BRUTE", "SCREAMER", "BLOATER"]:
+		total += float(chosen.get(k, 0.0))
+	if total <= 0.0:
+		return "SHAMBLER"
+	var roll := randf() * total
+	for k in ["SHAMBLER", "RUNNER", "BRUTE", "SCREAMER", "BLOATER"]:
+		roll -= float(chosen.get(k, 0.0))
+		if roll <= 0.0:
+			return k
+	return "SHAMBLER"
+
 ## 创建一只丧尸实体（胶囊碰撞 + Quaternius 模型随机缩放）；位置与 AI 目标由调用者设置
-func _make_zombie_body() -> RigidBody3D:
+func _make_zombie_body(kind_name := "") -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.set_script(ZOMBIE_SCRIPT)
 	body.name = "Zombie"
+	body.set("kind_name", kind_name)
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -4854,9 +4897,17 @@ func _make_zombie_body() -> RigidBody3D:
 	col.shape = cap
 	col.position.y = 0.7
 	body.add_child(col)
-	# 三种丧尸混编：精致写实(ripper) 30% / 蓝胖 28% / 绿瘦 42%
+	# 按类型挑基础模型：疾行者偏精瘦 ripper，巨尸/爆尸偏厚实绿胖，其余保持混编
 	var roll := randf()
-	var model: Node3D = (ZMB_SCENE_R if roll < 0.3 else (ZMB_SCENE_G if roll < 0.58 else ZMB_SCENE)).instantiate()
+	var model: Node3D
+	if kind_name == "RUNNER":
+		model = ZMB_SCENE_R.instantiate()
+	elif kind_name == "BRUTE" or kind_name == "BLOATER":
+		model = ZMB_SCENE_G.instantiate()
+	elif kind_name == "SCREAMER":
+		model = ZMB_SCENE_R.instantiate() if roll < 0.5 else ZMB_SCENE_G.instantiate()
+	else:
+		model = (ZMB_SCENE_R if roll < 0.3 else (ZMB_SCENE_G if roll < 0.58 else ZMB_SCENE)).instantiate()
 	# Quaternius 模型按真实米数建模（站立约 2m），随机缩放保持体型差异
 	model.scale = Vector3.ONE * randf_range(0.75, 0.9)
 	body.add_child(model)
@@ -5528,6 +5579,20 @@ func zombie_bite(mul := 1.0) -> void:
 	bite *= 2.0 - morale_factor()
 	durability = maxf(0.0, durability - bite)
 	add_trauma(0.12)
+	hud.update_stats(self)
+
+## 臃肿爆尸爆炸：复用榴弹的范围杀伤与火光，额外伤及房车与下车玩家
+func zombie_explode(pos: Vector3, radius: float, dmg: float) -> void:
+	if game_over:
+		return
+	_explode_grenade(pos, dmg, radius)
+	if rv.global_position.distance_to(pos) < radius + RV_HALF_LENGTH:
+		durability = maxf(0.0, durability - dmg * 0.55)
+		add_trauma(0.35)
+	var pb := get_player_body()
+	if pb != null and pb.global_position.distance_to(pos) < radius:
+		pb.take_damage(dmg * 0.8, pos)
+	hud.toast("臃肿爆尸炸开了！")
 	hud.update_stats(self)
 
 # ---------- 前方内容生成 ----------

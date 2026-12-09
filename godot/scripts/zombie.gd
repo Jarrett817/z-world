@@ -22,11 +22,18 @@ const FLASH_TIME := 0.14          # 受击红闪时长
 const HP_BAR_HEIGHT := 2.35       # 头顶血条离地高度
 const ROOF_SAFE_DY := 2.2         # 玩家高出丧尸该米数时处于车顶/够不到的位置，免疫啃咬
 const PLAYER_SUNROOF := 1         # player.Mode.SUNROOF 枚举值（避免跨脚本类型依赖）
+const BLOATER_FUSE_RANGE := 5.8   # 臃肿爆尸靠近目标该距离后停下引信
+const BLOATER_FUSE_TIME := 1.35   # 引信时长，给玩家拉开距离的窗口
+const BLOATER_RADIUS := 5.6       # 爆炸伤害半径
+const BLOATER_DMG := 22.0         # 对丧尸/玩家的爆炸伤害
 
 enum St { WANDER, IDLE, CHASE }
-enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER }
+enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER }
 
 var kind := Kind.SHAMBLER
+var kind_name := ""   # main 遭遇组合指定的类型名；空则由 main 按里程权重抽取
+var _fuse_t := 0.0
+var _fuse_started := false
 var bite_mul := 1.0
 var wander_speed := WANDER_SPEED
 var vision_radius := 40.0   # 视觉感知半径（白天远、夜间近，由 main 按昼夜下发）
@@ -69,28 +76,33 @@ func setup(main: Node3D) -> void:
 	var vis: Vector2 = main_node.zombie_vision()
 	vision_radius = vis.x
 	vision_cos = vis.y
-	# 四种行为变体：蹒跚者（默认）/ 疾行者（快而脆）/ 巨尸（慢而肉、咬得更狠）
-	# 尖叫者（瘦小高频、发现目标时尖啸，把周围尸群一起拉进冲锋）
-	var roll := randf()
-	if roll < 0.18:
-		kind = Kind.RUNNER
-		speed = 8.0 + randf_range(-0.5, 1.0) * (1.0 + clampf(main.dist_km * 0.02, 0.0, 0.3))
-		hp = maxf(1.0, hp * 0.6)
-		wander_speed = WANDER_SPEED * 1.8
-	elif roll < 0.34:
-		kind = Kind.BRUTE
-		speed = 3.5 + randf_range(-0.4, 0.6)
-		hp *= 2.3
-		bite_mul = 1.6
-		wander_speed = WANDER_SPEED * 0.65
-	elif roll < 0.46:
-		kind = Kind.SCREAMER
-		speed = 6.4 + randf_range(-0.3, 0.8)
-		hp = maxf(1.0, hp * 0.8)
-		bite_mul = 0.85
-		wander_speed = WANDER_SPEED * 1.45
+	# 五种行为变体：蹒跚者（默认）/ 疾行者（快而脆）/ 巨尸（慢而肉、咬得更狠）
+	# 尖叫者（瘦小高频、发现目标时尖啸拉群） / 臃肿爆尸（缓慢逼近，近身自爆）
+	if kind_name == "":
+		kind_name = String(main_node.roll_zombie_kind())
+	kind = _kind_from_name(kind_name)
+	match kind:
+		Kind.RUNNER:
+			speed = 8.0 + randf_range(-0.5, 1.0) * (1.0 + clampf(main.dist_km * 0.02, 0.0, 0.3))
+			hp = maxf(1.0, hp * 0.6)
+			wander_speed = WANDER_SPEED * 1.8
+		Kind.BRUTE:
+			speed = 3.5 + randf_range(-0.4, 0.6)
+			hp *= 2.3
+			bite_mul = 1.6
+			wander_speed = WANDER_SPEED * 0.65
+		Kind.SCREAMER:
+			speed = 6.4 + randf_range(-0.3, 0.8)
+			hp = maxf(1.0, hp * 0.8)
+			bite_mul = 0.85
+			wander_speed = WANDER_SPEED * 1.45
+		Kind.BLOATER:
+			speed = 2.6 + randf_range(-0.2, 0.4)
+			hp *= 3.4
+			bite_mul = 0.0
+			wander_speed = WANDER_SPEED * 0.55
 	max_hp = hp
-	mass = 70.0 * (1.6 if kind == Kind.BRUTE else (0.8 if kind in [Kind.RUNNER, Kind.SCREAMER] else 1.0))
+	mass = 70.0 * (1.6 if kind == Kind.BRUTE else (0.8 if kind in [Kind.RUNNER, Kind.SCREAMER] else (2.4 if kind == Kind.BLOATER else 1.0)))
 	linear_damp = 1.2
 	# layer=层3(丧尸独占)：房车不再与丧尸物理互撞（碾压由房车触发区接管），子弹射线仍正常命中
 	collision_layer = 4
@@ -109,7 +121,7 @@ func setup(main: Node3D) -> void:
 	for c in get_children():
 		if c is Node3D and not (c is CollisionShape3D) and c != _agent \
 				and not c.find_children("*", "MeshInstance3D", true, false).is_empty():
-			c.scale *= 1.18 if kind == Kind.BRUTE else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0))
+			c.scale *= 1.18 if kind == Kind.BRUTE else (1.24 if kind == Kind.BLOATER else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0)))
 			break
 	_vary_materials(self)
 	anim = _find_anim_player(self)
@@ -148,6 +160,8 @@ func _vary_materials(node: Node) -> void:
 		tint = Color(0.66, 0.70, 0.62)   # 巨尸：干瘪灰绿
 	elif kind == Kind.SCREAMER:
 		tint = Color(0.86, 0.84, 0.58)   # 尖叫者：尸斑蜡黄，远看最扎眼
+	elif kind == Kind.BLOATER:
+		tint = Color(0.78, 0.82, 0.42)   # 臃肿爆尸：病态黄绿，腹部泛亮
 	else:
 		tint = tints.pick_random()
 	var brightness := randf_range(0.85, 1.05)
@@ -385,6 +399,29 @@ func _chase(delta: float) -> void:
 			bite_range = RV_BITE_RANGE
 	var to_t := target_pos - global_position
 	var d_xz := Vector2(to_t.x, to_t.z).length()
+	# 臃肿爆尸：不啃咬，贴近到引信距离后停下倒数，给玩家拉开距离的最后窗口
+	if kind == Kind.BLOATER:
+		if d_xz <= BLOATER_FUSE_RANGE:
+			_agent.velocity = Vector3.ZERO
+			linear_velocity = Vector3(0, linear_velocity.y, 0)
+			if not _fuse_started:
+				_fuse_started = true
+				main_node.sfx.play3d("zombie_growl", global_position, 2.0, 0.04, 9.0)
+			if anim != null:
+				anim.speed_scale = 1.6
+			_fuse_t += delta
+			if _fuse_t >= BLOATER_FUSE_TIME:
+				_detonate()
+		else:
+			_fuse_t = 0.0
+			_fuse_started = false
+			var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()
+			_agent.velocity = dir * speed
+			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), delta * 4.0)
+			_play(WALK)
+			if anim != null:
+				anim.speed_scale = 0.8
+		return
 	if d_xz > bite_range:
 		var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()
 		_agent.velocity = dir * speed
@@ -422,6 +459,9 @@ func on_hit_by_rv(speed_kmh: float, _normal: Vector3) -> void:
 	flung_t = 1.3
 	_stop_anim()
 	if speed_kmh > 45.0:
+		if kind == Kind.BLOATER:
+			_detonate()
+			return
 		dead = true
 		death_t = 1.5
 		main_node.sfx.play3d("zombie_die", global_position, 1.1, 0.12)
@@ -447,6 +487,9 @@ func on_shot(dmg: float, headshot: bool, dir: Vector3) -> bool:
 
 ## 死亡公共路径：尸体不挡车、停 AI、播死亡音效与动画，返回 true 供调用方做击杀反馈
 func _die() -> bool:
+	if kind == Kind.BLOATER:
+		_detonate()
+		return true
 	set_collision_mask_value(2, false)
 	dead = true
 	death_t = 1.5
@@ -458,6 +501,36 @@ func _die() -> bool:
 	main_node.sfx.play3d("zombie_die", global_position, 1.0, 0.12)
 	_play_once(DEATH)
 	return true
+
+## 臃肿爆尸自爆：停止 AI、造成范围伤害，尸体短暂停留后回收
+func _detonate() -> void:
+	if dead:
+		return
+	set_collision_mask_value(2, false)
+	dead = true
+	death_t = 0.8
+	_agent.velocity = Vector3.ZERO
+	linear_velocity = Vector3(0, linear_velocity.y, 0)
+	if _hp_bar != null:
+		_hp_bar.visible = false
+		_hp_bar_bg.visible = false
+	main_node.sfx.play3d("zombie_die", global_position, 1.2, 0.08)
+	main_node.zombie_explode(global_position, BLOATER_RADIUS, BLOATER_DMG)
+	_play_once(DEATH)
+
+## 类型名 → 枚举；未知类型退回蹒跚者
+func _kind_from_name(n: String) -> int:
+	match n:
+		"RUNNER":
+			return Kind.RUNNER
+		"BRUTE":
+			return Kind.BRUTE
+		"SCREAMER":
+			return Kind.SCREAMER
+		"BLOATER":
+			return Kind.BLOATER
+		_:
+			return Kind.SHAMBLER
 
 # ---------- 命中反馈 ----------
 
