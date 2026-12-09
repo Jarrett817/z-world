@@ -242,11 +242,11 @@ void fragment() {
 	// 越接近平视越亮：低角度看水面主要反射天空，俯视则透出底下深色
 	float fres = pow(1.0 - clamp(v.y, 0.0, 1.0), 2.2);
 	float ripple = sin(wpos.x * 2.7 + TIME * 1.6) * sin(wpos.z * 3.3 - TIME * 1.2);
-	vec3 sky = vec3(0.34, 0.47, 0.60);
-	vec3 deep = vec3(0.05, 0.07, 0.09);
-	vec3 col = mix(deep, sky, 0.22 + fres * 0.42 + ripple * 0.04);
+	vec3 sky = vec3(0.20, 0.32, 0.46);
+	vec3 deep = vec3(0.03, 0.045, 0.06);
+	vec3 col = mix(deep, sky, 0.10 + fres * 0.24 + ripple * 0.03);
 	ALBEDO = col;
-	ALPHA = 0.42 + fres * 0.26;
+	ALPHA = 0.07 + fres * 0.08;
 }
 """
 	var puddle_mat := ShaderMaterial.new()

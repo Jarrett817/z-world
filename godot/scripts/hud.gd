@@ -72,6 +72,7 @@ var res_label: Label
 var info_label: Label
 var weather_label: Label
 var journey_label: Label
+var drive_hint: Label
 var dur_fill: ColorRect
 var fuel_fill: ColorRect
 var battery_fill: ColorRect
@@ -216,13 +217,16 @@ func build(rv_node: Node) -> void:
 	panel.add_child(energy_label)
 
 	# 底部单行操作提示（不再与右上按钮抢顶栏）
-	var hint := _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	hint.offset_left = 16
-	hint.offset_right = -160
-	hint.offset_top = -30
-	hint.offset_bottom = -8
-	root.add_child(hint)
+	drive_hint = _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
+	drive_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	drive_hint.offset_left = 16
+	drive_hint.offset_right = -160
+	drive_hint.offset_top = -30
+	drive_hint.offset_bottom = -8
+	# 明亮路面/白车道线上也要能读：加暗描边而不是压暗整条底栏
+	drive_hint.add_theme_constant_override("outline_size", 3)
+	drive_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
+	root.add_child(drive_hint)
 
 	# 开局引导条：左下角常驻，随流程推进替换文案
 	tutorial_panel = PanelContainer.new()
@@ -255,6 +259,8 @@ func build(rv_node: Node) -> void:
 	weather_label.offset_right = -14
 	weather_label.offset_top = 54
 	weather_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	weather_label.add_theme_constant_override("outline_size", 3)
+	weather_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
 	root.add_child(weather_label)
 
 	# 顶部旅程条：前方地点 + 距离（单行细条，右侧留给按钮）
@@ -264,6 +270,8 @@ func build(rv_node: Node) -> void:
 	journey_label.offset_right = 215
 	journey_label.offset_top = 14
 	journey_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	journey_label.add_theme_constant_override("outline_size", 3)
+	journey_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
 	root.add_child(journey_label)
 
 	# toast 提示
@@ -994,6 +1002,8 @@ void fragment() {
 	combat_hint.offset_top = 26
 	combat_hint.offset_bottom = 50
 	combat_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	combat_hint.add_theme_constant_override("outline_size", 3)
+	combat_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
 	combat_root.add_child(combat_hint)
 	# 右下：弹匣 + 枪名（左侧按钮列上方，避免与跳跃/下蹲按钮重叠）
 	ammo_label = _label("12/12", 30, ACCENT)
@@ -1070,8 +1080,16 @@ void fragment() {
 	combat_hp_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	combat_root.add_child(combat_hp_label)
 
+## ADS 时收起准星下方的长操作提示，避免挡住瞄准画面
+func set_ads_mode(active: bool) -> void:
+	combat_hint.visible = not active
+
 func set_combat_active(active: bool, ammo: int, hp: float) -> void:
 	combat_root.visible = active
+	# 战斗右上按钮是竖列，会压住天气；战斗期间收起天气
+	weather_label.visible = not active
+	# 底部一行是驾驶键位，战斗中有中央战斗提示，收起避免误导
+	drive_hint.visible = not active
 	rvwalk_roof_btn.visible = false
 	# 战斗时收起整个驾驶面板；结束按驻车状态恢复
 	drive_joystick.visible = not active and not _is_parked() and not rv.main_node.crew_driving

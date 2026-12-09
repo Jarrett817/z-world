@@ -58,11 +58,17 @@ func setup(kind_id: String, label_text: String, contents: Array) -> void:
 
 ## 便利店：两组货架 + 冰柜 + 收银台 + 散落商品
 func _dress_store() -> void:
-	var wood := Color(0.42, 0.33, 0.24)
+	var wood := Color(0.5, 0.4, 0.3)
 	var steel := Color(0.55, 0.57, 0.56)
-	# 两组背靠背货架，沿本地 x 轴排开
+	# 两组端头货架 + 贯通长货架：给中段商品真正的搁板，避免货箱悬空
 	_glb("bookshelf", Vector3(-1.9, 0.0, -1.3), 2.05, PI * 0.5)
 	_glb("bookshelf", Vector3(1.9, 0.0, -1.3), 2.05, -PI * 0.5)
+	var board := Color(0.36, 0.32, 0.27)
+	for by in [0.38, 0.90, 1.42]:
+		_box(Vector3(4.9, 0.06, 0.72), Vector3(0, by, -1.3), board)
+	_box(Vector3(4.9, 2.0, 0.06), Vector3(0, 1.0, -1.66), board.darkened(0.22))
+	_box(Vector3(0.06, 2.0, 0.72), Vector3(-2.45, 1.0, -1.3), board.darkened(0.12))
+	_box(Vector3(0.06, 2.0, 0.72), Vector3(2.45, 1.0, -1.3), board.darkened(0.12))
 	var colors: Array[Color] = [Color(0.82, 0.32, 0.24), Color(0.85, 0.68, 0.24), Color(0.32, 0.56, 0.72), Color(0.42, 0.62, 0.34), Color(0.78, 0.52, 0.28)]
 	for row in 3:
 		for i in 7:

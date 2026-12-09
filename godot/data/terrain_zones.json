@@ -49,7 +49,7 @@
 		{ "start_km": 320.0, "end_km": 390.0, "type": "mountain", "ridge_h": 1.90, "ridge_phase": 4.5 },
 		{ "start_km": 390.0, "end_km": 430.0, "type": "hills",    "ridge_h": 1.32, "ridge_phase": 5.7 },
 		{ "start_km": 430.0, "end_km": 475.0, "type": "coast",    "ridge_h": 0.58, "ridge_phase": 1.8 },
-		{ "start_km": 475.0, "end_km": 520.0, "type": "plain",    "ridge_h": 0.76, "ridge_phase": 3.0 },
+		{ "start_km": 475.0, "end_km": 520.0, "type": "city",     "ridge_h": 0.66, "ridge_phase": 3.0 },
 		{ "start_km": 520.0, "end_km": 560.0, "type": "forest",   "ridge_h": 1.12, "ridge_phase": 4.2 },
 		{ "start_km": 560.0, "end_km": 610.0, "type": "hills",    "ridge_h": 1.38, "ridge_phase": 5.4 },
 		{ "start_km": 610.0, "end_km": 700.0, "type": "forest",   "ridge_h": 1.16, "ridge_phase": 0.6 }

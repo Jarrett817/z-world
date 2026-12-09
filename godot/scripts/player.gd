@@ -486,6 +486,8 @@ func set_ads(v: bool) -> void:
 	if mode == Mode.RV_WALK:
 		return
 	_ads = v
+	if main_node != null and main_node.hud != null:
+		main_node.hud.set_ads_mode(v)
 
 ## 车内行走：输入在 rv 本地空间解算，转换成世界速度后由物理引擎碰撞；地板顶 y=-0.4，车头 -Z
 func _move_rv(delta: float) -> void:

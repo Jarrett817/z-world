@@ -301,6 +301,17 @@ var _tut_skip_down := false
 var _shot_ads := false      # --ads：截帧验收时强制 ADS 瞄准
 var _shot_fire := false     # --fire：截帧当帧开一枪，验收枪口闪焰
 var _shot_hurt := false     # --hurt：截帧前受一次假伤，验收受击红晕与方向条
+var _shot_city := false     # --shotcity：截帧机位落到城区/聚落街道
+var _shot_skyline := false  # --shotskyline：截帧机位看向远景天际线
+var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮点前保留 E 提示
+var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
+var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
+var _perf_t := 0.0
+var _shot_cam := false      # 截帧专用机位覆盖：稳定后按固定机位截帧
+var _shot_cam_pos := Vector3.ZERO
+var _shot_cam_look := Vector3.ZERO
+var _shot_cam_fov := 60.0
+var _skyline_amt := 0.62    # 远景天际线当前不透明度（按景观带淡入淡出）
 var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1280, "res_h": 720}
 var keymap: Dictionary = DEFAULT_KEYS.duplicate()
 var menu_open := false   # 开始菜单打开中：世界暂停，不写档
@@ -364,6 +375,18 @@ func _ready() -> void:
 			_shot_fire = true
 		elif a == "--hurt":
 			_shot_hurt = true
+		elif a == "--shotcity":
+			_shot_city = true
+		elif a == "--shotskyline":
+			_shot_skyline = true
+		elif a.begins_with("--shotloot"):
+			_shot_loot = a.get_slice("=", 1) if a.contains("=") else "store"
+		elif a.begins_with("--shotzombies="):
+			_shot_zombies = int(a.trim_prefix("--shotzombies="))
+		elif a == "--perf":
+			_perf = true
+	if _perf:
+		_shot_at = 10.0
 	_load_survivors()
 	# 有存档则续档：里程直接走 --jump 同一套游标对齐逻辑，数值在初始化末尾恢复（调试命令行/无头回归不读写档）
 	var sv := {} if not OS.get_cmdline_user_args().is_empty() or DisplayServer.get_name() == "headless" else _read_save()
@@ -843,7 +866,7 @@ func save_settings() -> void:
 # ---------- 相机（追尾 / 驾驶舱 / 车内） ----------
 func _process(delta: float) -> void:
 	_update_clouds(delta)
-	_update_city_backdrop()
+	_update_city_backdrop(delta)
 	if _drive_test and not _drive_started:
 		_drive_started = true
 		var ev := InputEventKey.new()
@@ -858,6 +881,15 @@ func _process(delta: float) -> void:
 				" weather=", weather, " zombies=", zombies.size(), " durability=", durability)
 	if _gunner_test:
 		_gunner_test_tick(delta)
+	if _perf:
+		_perf_t += delta
+		if _perf_t >= 1.0:
+			_perf_t = 0.0
+			print("PERF fps=", Engine.get_frames_per_second(),
+				" process_ms=", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1),
+				" children=", get_child_count(), " props=", props.size(),
+				" zombies=", zombies.size(), " objects=",
+				int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)))
 	if _shot_at > 0.0:
 		_shot_t += delta
 		if _shot_t >= _shot_at:
@@ -889,7 +921,15 @@ func _process(delta: float) -> void:
 					get_player_body().toggle_fps()
 				if _shot_ads:
 					get_player_body().set_ads(true)
-				_shot_at = 1.5
+				if _shot_zombies > 0:
+					# 先让玩家离开车门/车顶棚，再摆好丧尸；丧尸冻结 AI，稳定入镜且不会贴身抓伤
+					_push_shot_player_forward(8.0)
+					_spawn_shot_zombies(_shot_zombies)
+					_shot_zombies = 0
+				if _shot_loot != "":
+					_setup_shot_loot(_shot_loot)
+				# 等入场 toast 淡出，避免文字盖住画面
+				_shot_at = 2.6 if _shot_ads else 2.2
 				_shot_t = 0.0
 				return
 			if _shot_sunroof and not combat_active:
@@ -977,6 +1017,20 @@ func _process(delta: float) -> void:
 				_shot_at = 0.5
 				_shot_t = 0.0
 				return
+			if _shot_city:
+				# --shotcity：机位落进最近镇区支路，验收街道楼群/店铺/道具
+				_shot_city = false
+				_shot_city_pose()
+				_shot_at = 0.8
+				_shot_t = 0.0
+				return
+			if _shot_skyline:
+				# --shotskyline：站在路面上平视远景天际线
+				_shot_skyline = false
+				_shot_skyline_pose()
+				_shot_at = 0.8
+				_shot_t = 0.0
+				return
 			# 剧情可能在截帧准备阶段再次触发，保存前始终收起，避免挡住验收画面
 			if story != null and not _shot_story_shown:
 				story.set_process(false)
@@ -988,6 +1042,13 @@ func _process(delta: float) -> void:
 			if _shot_hurt and get_player_body() != null:
 				var pb := get_player_body()
 				pb.take_damage(12.0, pb.global_position + Vector3(3.0, 0.0, 4.0))
+			print("SHOTSTAT ", _shot_path.get_file(), " draw_calls=",
+				int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+				" fps=", Engine.get_frames_per_second(),
+				" process_ms=", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1),
+				" physics_ms=", snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1),
+				" gpu=", RenderingServer.get_video_adapter_name(),
+				" focused=", DisplayServer.window_is_focused())
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_shot_path)
 			get_tree().quit()
@@ -1088,6 +1149,10 @@ func _process(delta: float) -> void:
 			cam.global_position = rv.to_global(Vector3(-0.20, 1.90, 0.90) * INTERIOR_SCALE)
 			cam.look_at(rv.to_global(Vector3(-1.05, 0.30, 2.20) * INTERIOR_SCALE), Vector3.UP)
 			cam.fov = 72.0
+	elif _shot_cam:
+		cam.global_position = _shot_cam_pos
+		cam.look_at(_shot_cam_look, Vector3.UP)
+		cam.fov = _shot_cam_fov
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -1103,6 +1168,135 @@ func _process(delta: float) -> void:
 
 func add_trauma(amount: float) -> void:
 	trauma = minf(1.0, trauma + amount)
+
+## 截帧：城区段直接站路中看楼群峡谷；其他区域找路两侧都有楼的聚落，找不到再摆一段小镇街
+func _shot_city_pose() -> void:
+	if zone_at(rv.global_position.z) == "city":
+		var cz := rv.global_position.z - 10.0
+		var ccx := road_x(cz)
+		var lz2 := cz - 70.0
+		_shot_cam_pos = Vector3(ccx, ground_height(ccx, cz) + 2.0, cz)
+		_shot_cam_look = Vector3(road_x(lz2), ground_height(road_x(lz2), lz2) + 2.4, lz2)
+		_shot_cam_fov = 62.0
+		_shot_cam = true
+		return
+	var left: Array[float] = []
+	var right: Array[float] = []
+	for n in get_children():
+		var n3 := n as Node3D
+		if n3 == null or n3.scene_file_path != BUILDING_SCENE.resource_path:
+			continue
+		var bz := n3.global_position.z
+		if bz > rv.global_position.z + 20.0 or bz < rv.global_position.z - 420.0:
+			continue
+		if n3.global_position.x < road_x(bz) - 12.0:
+			left.append(bz)
+		elif n3.global_position.x > road_x(bz) + 12.0:
+			right.append(bz)
+	var best_z := INF
+	var best_score := 0
+	for lz in left:
+		var lcount := 0
+		var rcount := 0
+		for z2 in left:
+			if absf(z2 - lz) < 45.0:
+				lcount += 1
+		var rz_near := INF
+		for rz in right:
+			if absf(rz - lz) < 45.0:
+				rcount += 1
+				if absf(rz - lz) < absf(rz_near - lz):
+					rz_near = rz
+		var score := mini(lcount, rcount)
+		if score > best_score:
+			best_score = score
+			best_z = (lz + rz_near) * 0.5
+	if best_score >= 2:
+		var cam_z := best_z + 26.0
+		var cx := road_x(cam_z)
+		var ahead := best_z - 34.0
+		_shot_cam_pos = Vector3(cx, ground_height(cx, cam_z) + 2.0, cam_z)
+		_shot_cam_look = Vector3(road_x(ahead), ground_height(road_x(ahead), ahead) + 2.2, ahead)
+		_shot_cam_fov = 62.0
+		_shot_cam = true
+		return
+	# 附近没有天然双面街道：用同一套聚落生成器在车前固定摆一段小镇街，验收镇区画面
+	var zc := rv.global_position.z - 150.0
+	_wseed(zc, 11)
+	_hamlet_town(zc)
+	var cam_z := zc + 55.0
+	var cx := road_x(cam_z)
+	var look_z := zc - 25.0
+	_shot_cam_pos = Vector3(cx, ground_height(cx, cam_z) + 2.0, cam_z)
+	_shot_cam_look = Vector3(road_x(look_z), ground_height(road_x(look_z), look_z) + 2.2, look_z)
+	_shot_cam_fov = 62.0
+	_shot_cam = true
+
+## 截帧：站在右车道看向地平线，验收远景天际线与空气透视
+func _shot_skyline_pose() -> void:
+	var cz := rv.global_position.z - 12.0
+	var cx := road_x(cz) + 3.0
+	var lz := cz - 260.0
+	var lx := road_x(lz)
+	_shot_cam_pos = Vector3(cx, ground_height(cx, cz) + 2.6, cz)
+	_shot_cam_look = Vector3(lx, ground_height(lx, lz) + 4.2, lz)
+	_shot_cam_fov = 50.0
+	_shot_cam = true
+
+## 截帧：把玩家沿视线方向前移，离开车侧/棚顶的遮挡
+func _push_shot_player_forward(dist: float) -> void:
+	var pb := get_player_body()
+	if pb == null:
+		return
+	var fwd := Basis(Vector3.UP, float(pb.get("aim_yaw"))) * Vector3(0.0, 0.0, -1.0)
+	var p: Vector3 = pb.global_position + fwd * dist
+	pb.global_position = Vector3(p.x, ground_height(p.x, p.z), p.z)
+
+## 截帧：在玩家正前方补生成 N 只丧尸，验收交火/ADS 画面
+func _spawn_shot_zombies(n: int) -> void:
+	var pb := get_player_body()
+	if pb == null:
+		return
+	var yaw_basis := Basis(Vector3.UP, float(pb.get("aim_yaw")))
+	var fwd := yaw_basis * Vector3(0.0, 0.0, -1.0)
+	var right := yaw_basis * Vector3(1.0, 0.0, 0.0)
+	for i in n:
+		var off := right * (float(i) - float(n - 1) * 0.5) * 2.5
+		var pos := pb.global_position + fwd * 7.0 + off
+		pos.y = ground_height(pos.x, pos.z) + 0.03
+		var zb := _make_zombie_body()
+		zb.position = pos
+		add_child(zb)
+		zb.setup(self)
+		zb.set_physics_process(false)
+		zombies.append(zb)
+
+## 截帧：把玩家站到最近的目标类型搜刮点前，保留 E 搜刮提示（不弹面板挡陈设）
+func _setup_shot_loot(kind: String) -> void:
+	var target: Node3D = null
+	var best_d := INF
+	for p in get_tree().get_nodes_in_group("loot_point"):
+		if String(p.get("kind")) != kind:
+			continue
+		var d: float = (p as Node3D).global_position.distance_to(rv.global_position)
+		if d < best_d:
+			best_d = d
+			target = p
+	var pb := get_player_body()
+	if target == null or pb == null:
+		return
+	var g := target.global_position
+	# 镇内丧尸凑在搜刮点旁会立刻抓伤玩家，验收画面先清掉近身威胁
+	for i in range(zombies.size() - 1, -1, -1):
+		if is_instance_valid(zombies[i]) and (zombies[i] as Node3D).global_position.distance_to(g) < 16.0:
+			zombies[i].queue_free()
+			zombies.remove_at(i)
+	# 从店铺正面右前方 3/4 角取景：能看到货架、冰柜和收银台，不被背板/柜台挡死
+	var pos := g + Vector3(-2.8, 0.0, 3.2)
+	var to_target := (g - pos).normalized()
+	pb.global_position = Vector3(pos.x, ground_height(pos.x, pos.z), pos.z)
+	pb.set("aim_yaw", atan2(-to_target.x, -to_target.z))
+	pb.set("aim_pitch", -0.22)
 
 ## 车内自由视角：PC 按住右键拖动 / 手机单指拖动环顾（不捕获鼠标，左键仍可点设施 UI）
 func _unhandled_input(event: InputEvent) -> void:
@@ -1840,10 +2034,23 @@ void fragment() {
 	_skyline.extra_cull_margin = 900.0
 	add_child(_skyline)
 
-func _update_city_backdrop() -> void:
+func _update_city_backdrop(delta: float) -> void:
 	if _skyline == null:
 		return
 	_skyline.global_position = Vector3(rv.global_position.x, ground_y(rv.global_position.z) + 115.0, rv.global_position.z)
+	# 山脊/丘陵近景会遮住 850m 外的远景层，只露出楼顶就会像悬空：按景观带淡出
+	var target := 0.62
+	match zone_at(rv.global_position.z):
+		"mountain":
+			target = 0.0
+		"hills":
+			target = 0.16
+		"forest":
+			target = 0.4
+		"coast":
+			target = 0.5
+	_skyline_amt = lerpf(_skyline_amt, target, 1.0 - exp(-1.6 * delta))
+	_skyline_mat.set_shader_parameter("amount", _skyline_amt)
 
 func _update_time(delta: float) -> void:
 	var day0 := day
@@ -5873,12 +6080,13 @@ func _town(z: float, pj: Dictionary) -> void:
 		_place_scenery(JUNK_SCENE, jp.x, jp.z, randf_range(2.4, 3.2))
 	# 镇内探索：楼间搜刮箱 + 丧尸巡逻
 	_loot_and_zombies(org + dir * (len * 0.75), 15.0, 2 + randi() % 2, 3 + randi() % 4)
-	# 可交互搜刮点：支路旁的便利店与民宅
-	var sx: float = org.x + dir.x * len * 0.62 + perp.x * 7.0
-	var sz: float = org.z + dir.z * len * 0.62 + perp.z * 7.0
+	# 可交互搜刮点：支路旁的便利店与民宅（perp 指向随 side 翻转，用 outward 保证落在路肩外侧不压车道）
+	var outward := perp * side
+	var sx: float = org.x + dir.x * len * 0.62 + outward.x * 7.0
+	var sz: float = org.z + dir.z * len * 0.62 + outward.z * 7.0
 	_spawn_loot_point("store", sx, sz)
-	var hx: float = org.x + dir.x * len * 0.92 - perp.x * 8.0
-	var hz: float = org.z + dir.z * len * 0.92 - perp.z * 8.0
+	var hx: float = org.x + dir.x * len * 0.92 - outward.x * 8.0
+	var hz: float = org.z + dir.z * len * 0.92 - outward.z * 8.0
 	_spawn_loot_point("house", hx, hz)
 
 ## 聚落可探索内容：c 个搜刮箱（walkable 步行可拾取，×2.5 奖励）+ zn 只丧尸，散布 center 半径 r 内
@@ -6198,25 +6406,47 @@ func _make_farmhouse(x: float, z: float, side: float) -> void:
 	_solid_box(root, Vector3(5.0, 3.2, 4.2), Vector3(0, 1.6, 0))
 	add_child(root)
 
-## 农田：土色底 + 绿色田垄（纯视觉）
+## 农田：土色底 + 绿色田垄（纯视觉）；土面按地面网格贴合，坡地上不再整块悬空露硬边
 func _make_farmland(x: float, z: float, w: float, d: float) -> void:
 	var root := Node3D.new()
 	root.add_to_group("consumable")
-	root.position = Vector3(x, ground_height(x, z) + 0.04, z)
+	root.position = Vector3(x, 0.0, z)
+	var nx := 4
+	var nz := 4
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for iz in nz + 1:
+		for ix in nx + 1:
+			var px := -w * 0.5 + w * float(ix) / float(nx)
+			var pz := -d * 0.5 + d * float(iz) / float(nz)
+			verts.append(Vector3(px, ground_height(x + px, z + pz) + 0.03, pz))
+			normals.append(Vector3.UP)
+	for iz in nz:
+		for ix in nx:
+			var a := iz * (nx + 1) + ix
+			indices.append_array(PackedInt32Array([a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1]))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_INDEX] = indices
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var soil := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(w, 0.05, d)
-	soil.mesh = sm
+	soil.mesh = am
 	soil.material_override = _mat(Color(0.45, 0.34, 0.2))
 	root.add_child(soil)
+	var ridge_mat := _mat(Color(0.38, 0.52, 0.22))
 	var rows := int(d / 1.6)
 	for i in range(rows):
 		var ridge := MeshInstance3D.new()
 		var rm := BoxMesh.new()
 		rm.size = Vector3(w - 1.0, 0.14, 0.5)
 		ridge.mesh = rm
-		ridge.position = Vector3(0, 0.1, -d * 0.5 + 0.8 + i * 1.6)
-		ridge.material_override = _mat(Color(0.38, 0.52, 0.22))
+		var rz := -d * 0.5 + 0.8 + float(i) * 1.6
+		ridge.position = Vector3(0.0, ground_height(x, z + rz) + 0.11, rz)
+		ridge.material_override = ridge_mat
 		root.add_child(ridge)
 	add_child(root)
 
