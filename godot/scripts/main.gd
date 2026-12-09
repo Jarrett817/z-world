@@ -289,6 +289,7 @@ var _dump := false          # --dump：截帧时刻打印房车周边节点并�
 var _save_t := 0.0          # 自动存档计时
 var _saved_parked := false  # 上次存档时的驻车状态（变化即存）
 var _no_save := false       # 从头开始重载时禁止旧实例在 _exit_tree 回写存档
+static var _skip_start_menu := false  # new_game 重载后的新实例直接进游戏，不再弹开始菜单
 var _no_story := false      # --nostory：截帧验收时禁用剧情触发，避免冻结战斗准备
 var _tutorial_enabled := false  # 仅全新存档且非调试启动时显示开局引导
 var _tutorial_step := 0
@@ -491,7 +492,9 @@ func _ready() -> void:
 			_hamlet_km = _next_hamlet_km(_hamlet_km)
 	_apply_save(sv)
 	# 正常启动先进开始菜单（命令行截帧/无头回归/自动驾驶不经过菜单）
-	if OS.get_cmdline_user_args().is_empty() and DisplayServer.get_name() != "headless":
+	var skip_menu := _skip_start_menu
+	_skip_start_menu = false
+	if not skip_menu and OS.get_cmdline_user_args().is_empty() and DisplayServer.get_name() != "headless":
 		menu_open = true
 		get_tree().paused = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1761,6 +1764,7 @@ func _apply_save(sv: Dictionary) -> void:
 ## 从头开始：清档后重载场景（暂停菜单/结算界面共用）
 func new_game() -> void:
 	_no_save = true
+	_skip_start_menu = true
 	menu_open = false
 	get_tree().paused = false
 	_delete_save()
