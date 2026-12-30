@@ -1710,3 +1710,15 @@ assets/
 **验收**：`--drive --jump=105 --nostory --armor=0|1|2|3` 截 `a_f0..a_f3`、`a_h1/a_h3`（`a_f3` 3086 draw / 35fps / 0 ERROR）；`--shotfac` 打开设施面板截 `a_fac5`（条目、造价、明细行都正确）。无头 `--quit-after 120` EXIT=0；`--check-only` main.gd / hud.gd 均 0 报错。
 
 **下一刀**：招募好感度（对话加好感 → 解锁岗位/被动/外观）仍是空白，`godot/data/*.json` 里没有 affection 字段，宠物角已有 `_refresh_pet_corner()` 可挂"收养第 N 只"的可见痕迹。
+## 2026-12-31 · 羁绊变成真数值（默契 → 产出 / 伤害 / 每日升温）
+
+`bonds` 原来只存在面板上（每 15 一颗心、满 3 心），除了剧情选项 +值之外没有任何机制在读它。这一刀把它接进三条实际回路：
+
+- **每日升温**：`_on_day_passed()` 里补给够的那天，每个队员 `add_bond(id, 2.0)`（约 7.5 天一颗心）；补给不足当天不涨——"吃饱睡稳才聊得起来"。
+- **默契 → 干活**：`crew_avg_hearts()` / `bond_work_mult()`（每心 +4%，满 3 心 +12%）乘进 `facility_action()` 的 `fx_morale / fx_dur / fx_food / fx_parts / fx_ammo`，toast 末尾带"（默契 +N%）"。
+- **默契 → 枪**：`bond_combat_mult()`（每心 +3%）在 `player.gd::_try_fire()` 乘进 `spawn_bullet` 的 damage。
+- **可见**：HUD 队伍卡副行从"士气% · 车厢%"扩成"士气% · 车厢% · 默契 +N%"，`crew_avg_hearts()` 为 0 时保持旧文案。
+
+`--shotcrew` 原来在空车上什么都不显示（crew 0），改成先塞 4 名命名队友再注入 3/2/1/0 心阶梯，`a_bond2.png` 里可直接读到"队伍 4/12 · 默契 +6%"与四张队友卡的三星/二星/一星/空星。
+
+**踩坑**：`main` 在 hud 里是 `Node`，`main.crew_avg_hearts()` 返回 Variant，`var rapport := ...` 直接 Parse Error（"Cannot infer the type"），必须 `var rapport: float = float(...)`。

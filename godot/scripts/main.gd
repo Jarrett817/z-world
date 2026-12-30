@@ -1098,12 +1098,22 @@ func _process(delta: float) -> void:
 				_shot_t = 0.0
 				return
 			if _shot_crew:
-				# --shotcrew：注入演示羁绊阶梯值（3/2/1/0 心），打开队伍面板
+				# --shotcrew：注入演示羁绊阶梯值（3/2/1/0 心），打开队伍面板；空车时先塞 4 名命名队友
 				_shot_crew = false
+				if crew_members.is_empty():
+					for id in CREW_ORDER:
+						var d: Dictionary = survivors_data.get(id, {})
+						if d.is_empty():
+							continue
+						crew_members.append(d)
+						if crew_members.size() >= 4:
+							break
+					crew = crew_members.size()
 				var demo_b := [45.0, 30.0, 15.0, 0.0, 0.0]
 				for i in crew_members.size():
 					bonds[String(crew_members[i].get("id", ""))] = demo_b[i]
 				hud.set_crew(crew_members)
+				hud.update_stats(self)
 				hud.crew_visible = true
 				hud.crew_panel.visible = true
 				_shot_at = 0.5
@@ -1550,6 +1560,9 @@ func _on_day_passed() -> void:
 		morale = maxf(0.0, morale - float(up.get("short_morale", 6.0)))
 		hud.toast("营地补给不足 · 士气 -%d" % int(up.get("short_morale", 6.0)))
 	else:
+		# 同车安顿的一天：每个人羁绊 +2（吃饱睡稳才会聊两句），补给不足的当天不加
+		for m in crew_members:
+			add_bond(String(m.get("id", "")), 2.0)
 		hud.toast("第 %d 天 · 营地消耗 食物 %d · 水 %d%s" % [
 			day, int(food_cost), int(water_cost),
 			(" · 燃料 %d" % int(fuel_cost)) if fuel_cost > 0.0 else ""])
@@ -1602,26 +1615,29 @@ func facility_action(id: String) -> void:
 	water -= need_water
 	parts -= need_parts
 	_advance_hours(float(act.get("hours", 0)))
+	# 默契加成：同车相处越久，干活越顺手（每 1 心 +4%，HUD 队伍卡有读数）
+	var bond_m := bond_work_mult()
+	var bond_pct := int(round((bond_m - 1.0) * 100.0))
 	if act.has("fx_morale"):
 		var gains: Array = act["fx_morale"]
-		morale = minf(100.0, morale + float(gains[lv]))
-		hud.toast("热饭下肚，士气 +%d" % int(gains[lv]))
+		morale = minf(100.0, morale + float(gains[lv]) * bond_m)
+		hud.toast("热饭下肚，士气 +%d%s" % [int(float(gains[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	if act.has("fx_dur"):
 		var reps: Array = act["fx_dur"]
-		durability = minf(100.0, durability + float(reps[lv]))
-		hud.toast("深度检修完成，车况 +%d" % int(reps[lv]))
+		durability = minf(100.0, durability + float(reps[lv]) * bond_m)
+		hud.toast("深度检修完成，车况 +%d%s" % [int(float(reps[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	if act.has("fx_food"):
 		var crops: Array = act["fx_food"]
-		food += float(crops[lv])
-		hud.toast("收获了一箱速生菜，食物 +%d" % int(crops[lv]))
+		food += float(crops[lv]) * bond_m
+		hud.toast("收获了一箱速生菜，食物 +%d%s" % [int(float(crops[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	if act.has("fx_parts"):
 		var scraps: Array = act["fx_parts"]
-		parts += float(scraps[lv])
-		hud.toast("拆出能用的零件，零件 +%d" % int(scraps[lv]))
+		parts += float(scraps[lv]) * bond_m
+		hud.toast("拆出能用的零件，零件 +%d%s" % [int(float(scraps[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	if act.has("fx_ammo"):
 		var rounds: Array = act["fx_ammo"]
-		ammo_reserve += float(rounds[lv])
-		hud.toast("复装子弹完成，备弹 +%d" % int(rounds[lv]))
+		ammo_reserve += float(rounds[lv]) * bond_m
+		hud.toast("复装子弹完成，备弹 +%d%s" % [int(float(rounds[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	hud.update_stats(self)
 	hud.refresh_facilities()
 
@@ -8035,6 +8051,23 @@ func add_bond(id: String, delta: float) -> void:
 ## 某名队友当前羁绊星级（0..3）
 func bond_hearts(id: String) -> int:
 	return int(floorf(float(bonds.get(id, 0.0)) / 15.0))
+
+## 队伍平均羁绊星级（0..3）：默契的总开关，设施产出与子弹伤害都按它加成
+func crew_avg_hearts() -> float:
+	if crew_members.is_empty():
+		return 0.0
+	var total := 0.0
+	for m in crew_members:
+		total += float(bond_hearts(String(m.get("id", ""))))
+	return total / float(crew_members.size())
+
+## 默契 → 设施干活产出：每 1 心 +4%（满 3 心 +12%）
+func bond_work_mult() -> float:
+	return 1.0 + 0.04 * crew_avg_hearts()
+
+## 默契 → 子弹伤害：每 1 心 +3%（满 3 心 +9%），配合干得越多越信任的循环
+func bond_combat_mult() -> float:
+	return 1.0 + 0.03 * crew_avg_hearts()
 
 func _next_crew_member() -> Dictionary:
 	for id in CREW_ORDER:

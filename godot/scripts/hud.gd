@@ -2143,7 +2143,12 @@ func update_stats(main: Node3D) -> void:
 	_batt_bar.size.x = 190.0 * clampf(main.battery / maxf(main.battery_cap(), 1.0), 0.0, 1.0)
 	_batt_txt.text = "%d/%d" % [int(main.battery), int(main.battery_cap())]
 	_crew_txt.text = "队伍 %d/12" % int(main.crew)
-	_crew_sub.text = "士气 %d%% · 车厢 %d%%" % [int(main.morale), int(main.durability)]
+	var rapport: float = float(main.crew_avg_hearts())
+	if rapport > 0.05:
+		_crew_sub.text = "士气 %d%% · 车厢 %d%% · 默契 +%d%%" % [
+			int(main.morale), int(main.durability), int(round(rapport * 4.0))]
+	else:
+		_crew_sub.text = "士气 %d%% · 车厢 %d%%" % [int(main.morale), int(main.durability)]
 	if main.rv != null:
 		_mini.rv_pos = main.rv.global_position
 		_mini.heading = main.rv.rotation.y
