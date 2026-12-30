@@ -1690,3 +1690,23 @@ assets/
 - 验证：`--drive --jump=105` 截帧 3002 draw / 2.84M prim / 43fps / 0 ERROR；headless `--quit-after 120` EXIT=0。
 - 提交：`d15075a feat(rv): armored tailgate doors, dust emitters moved out of hull`，已 push（含 LFS 141 个对象）。
 - 下一步（按 AGENTS.md 的优先级）：车顶堡垒可见升级（太阳能板/瞭望台随等级长出来）→ 招募好感度 → 宠物。 
+## 2026-12-31 · 车身装甲板（房车成长第一条可见升级轴）
+
+《末日方舟》定位里"房车成长要看得见"，这一刀落在车身装甲：`data/facilities.json` 新增第 7 项设施 `armor`（车身装甲板，3 级，造价 6/9/12 建材，无主动动作，纯被动减伤 + 车尾可见改装），并排在列表第一位，打开设施面板第一眼就能看到。
+
+**数值**：`armor_mult()` = 1 - 0.08×等级（3 级 = 减伤 24%，封顶）。全工程 6 处扣耐久点全部乘上它：掠夺者撞击 `dmg`、丧尸咬 `bite`、`dmg*0.55`、高速撞击 `8+speed*0.06`、低速 `3+speed*0.03`、碾压 `dmg`。撞车掉血从此和装甲等级挂钩，`durability` 仍是 0..100。
+
+**可见升级（三段逐级长出来）**：`_build_hull_armor()` 在 `rv_model` 下建 `HullArmor/ArmorSeg0..2`，`_refresh_hull_armor()` 按 `facility_levels["armor"]` 显隐前 N 段；`facility_upgrade()` 里升级 armor 后立刻刷新，读档时建完即按存档等级刷新。
+- 一级：尾门下半 1.24×0.36 钢板（带深色底边框，边缘不糊）+ 底沿锈色焊道
+- 二级：门顶通长补强梁 1.24×0.14 + 锈色焊道
+- 三级：门面两道竖向压条 0.10×0.94 + 锈点
+
+**位置依据（靠实测，不靠猜）**：加了 `--armordbg` 打印 `_merged_aabb(rv_model)` 与每个网格的本地 AABB，量出车壳 x 最宽 ±1.62、原厂侧裙 x 1.74~1.90 / y -1.01~-0.71 / z -3.72~3.72、尾门框平面 z≈-4.78（更负 = 更朝镜头）、门板 x ±0.62 / y -0.02~0.96。第一版装甲按 ±1.93 挂在侧裙外、按 -4.86 贴尾门，结果是**浮空钢板**（侧裙比车尾圆角还宽，后视看到两根黑杆伸到车外）；最终改成"只贴已有面"：侧面接侧裙外沿、正面压门面 -4.82，并把侧裙那段整段删掉。
+
+**踩坑**：`_refresh_hull_armor()` 原来只在 `_build_hull_armor()` 末尾跑一次，而 `--armor=N` 在更早的截帧准备里写 `facility_levels`，随后被 `_apply_save()` 覆盖 → 截帧恒为 0 级。修法：`_refresh_hull_armor()` 开头直接读 `_shot_armor`，验收开关优先于存档。另：`Start-Process -ArgumentList` 里用单引号拼 `'--shot='+$out` 会传成空串（`ERROR: Can't save PNG at path: ''`），必须用双引号插值 `"--shot=$out"`。
+
+**HUD**：设施条目从 6 涨到 7，原面板高度装不下 → 条目区包进 `ScrollContainer`（禁横向滚动），面板高度 −372 → −512；新增 `detail` 字段支持，`armor` 用它显示"未改装 / 一级 −8% / 二级 −16% / 三级 −24%"。
+
+**验收**：`--drive --jump=105 --nostory --armor=0|1|2|3` 截 `a_f0..a_f3`、`a_h1/a_h3`（`a_f3` 3086 draw / 35fps / 0 ERROR）；`--shotfac` 打开设施面板截 `a_fac5`（条目、造价、明细行都正确）。无头 `--quit-after 120` EXIT=0；`--check-only` main.gd / hud.gd 均 0 报错。
+
+**下一刀**：招募好感度（对话加好感 → 解锁岗位/被动/外观）仍是空白，`godot/data/*.json` 里没有 affection 字段，宠物角已有 `_refresh_pet_corner()` 可挂"收养第 N 只"的可见痕迹。

@@ -309,6 +309,7 @@ var _drive_log := 0.0
 var _shot_fps := false     # --fps：配合 --shotcombat 切第一人称截帧
 var _shot_credits := false  # --shotcredits：截帧前先打开署名面板
 var _shot_settings := false  # --shotsettings：截帧前先打开设置面板
+var _shot_fac := false       # --shotfac：截帧前驻车并打开设施面板（验收装甲板条目）
 var _shot_cab := false      # --shotcab：截帧前切车内视角看驾驶座
 var _shot_cab_cam := false  # --shotcab：截帧专用近距离侧拍驾驶座相机
 var _shot_seat := false     # --shotseat：截帧前切车内视角看副驾队友
@@ -347,6 +348,7 @@ var _camp_probe := false   # --campprobe：直接生成支路尽头营地并近�
 var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮点前保留 E 提示
 var _shot_loot_bar := 0.0   # --lootbar=0.6：截帧时把搜刮读条固定在 60%（验收提示条，不弹面板）
 var _shot_over := false     # --overweight：截帧时把物资堆到超重（验收负重守卫/掉速）
+var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验收车尾装甲逐段可见）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
 var _perf_t := 0.0
@@ -383,6 +385,8 @@ func _ready() -> void:
 			_shot_credits = true
 		elif a == "--shotsettings":
 			_shot_settings = true
+		elif a == "--shotfac":
+			_shot_fac = true
 		elif a == "--shotcab":
 			_shot_cab = true
 		elif a == "--shotseat":
@@ -434,6 +438,8 @@ func _ready() -> void:
 			_shot_zombies = int(a.trim_prefix("--shotzombies="))
 		elif a.begins_with("--lootbar="):
 			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
+		elif a.begins_with("--armor="):
+			_shot_armor = clampi(int(a.trim_prefix("--armor=")), 0, 3)
 		elif a == "--overweight":
 			_shot_over = true
 		elif a == "--junctiondbg":
@@ -1037,6 +1043,14 @@ func _process(delta: float) -> void:
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
+			if _shot_fac:
+				# --shotfac：把车停稳后打开设施面板（验收装甲板条目），稳定 1.5s 后截帧
+				_shot_fac = false
+				parked = true
+				hud.set_facilities_visible(true)
+				_shot_at = 1.5
+				_shot_t = 0.0
+				return
 			if _shot_cab:
 				# --shotcab：切车内视角看驾驶座，稳定 1.5s 后截帧
 				_shot_cab = false
@@ -1629,6 +1643,9 @@ func facility_upgrade(id: String) -> void:
 		return
 	materials -= cost
 	facility_levels[id] = lv + 1
+	# 装甲板是"看得见"的升级：焊完立刻在车身两侧长出新钢板
+	if id == "armor":
+		_refresh_hull_armor()
 	hud.toast("%s 已升级" % String(f.get("name", "")))
 	hud.update_stats(self)
 	hud.refresh_facilities()
@@ -1637,6 +1654,10 @@ func facility_upgrade(id: String) -> void:
 ## 士气系数：50 为中轴，高士气增益、低士气惩罚（0.8 ~ 1.2）
 func morale_factor() -> float:
 	return clampf(1.0 + (morale - 50.0) / 250.0, 0.8, 1.2)
+
+## 车体装甲减伤系数：装甲板每升一级减 8% 车身伤害，3 级封顶 24%
+func armor_mult() -> float:
+	return 1.0 - 0.08 * float(facility_levels.get("armor", 0))
 
 ## 开局引导：驾驶 → 驻车 → 下车搜刮 → 回营地休整，每步等到玩家动作或超时兜底
 func _update_tutorial(delta: float) -> void:
@@ -3287,6 +3308,104 @@ func _build_duty_props() -> void:
 	_build_life_props()
 	_refresh_pet_corner()   # 读档后 pet_species 已就位，这里一次性摆好宠物角
 	_build_roof_coop()      # 车顶鸡笼（固定装饰，不随存档变化）
+	_build_hull_armor()     # 车尾装甲：按 armor 等级逐段可见
+
+var armor_rig: Node3D
+
+## 车尾装甲：三段按 armor 等级逐段焊上去（等级 0 全隐），配合 armor_mult() 的减伤
+func _build_hull_armor() -> void:
+	if armor_rig != null:
+		return
+	armor_rig = Node3D.new()
+	armor_rig.name = "HullArmor"
+	rv_model.add_child(armor_rig)
+	if OS.get_cmdline_user_args().has("--armordbg"):
+		print("ARMVDBG ", _merged_aabb(rv_model))
+		_dump_mesh_aabb(rv_model, Transform3D.IDENTITY)
+	var plate_mat := _mat(Color(0.26, 0.25, 0.23))
+	plate_mat.metallic = 0.55
+	plate_mat.roughness = 0.52
+	var rim_mat := _mat(Color(0.12, 0.12, 0.11))
+	rim_mat.metallic = 0.45
+	rim_mat.roughness = 0.66
+	var rust_mat := _mat(Color(0.42, 0.25, 0.13))
+	rust_mat.metallic = 0.25
+	rust_mat.roughness = 0.78
+	# 实测：车壳 x 最宽 ±1.62；原厂侧裙 x 1.74~1.90 / y -1.01~-0.71 / z -3.72~3.72；
+	# 尾门框平面 z≈-4.78（更负 = 更朝镜头），门板 x ±0.62 / y -0.02~0.96。
+	# 所以装甲必须"贴着已有面"长：侧面接在侧裙外沿 1.90，正面压在门面 -4.82，避免浮空。
+	var stages := [
+		# 一级：尾门下半通长钢板（带深色底边框，边缘不糊）+ 底沿锈色焊道
+		{"boxes": [
+			[Vector3(1.30, 0.42, 0.03), Vector3(0.0, 0.16, -4.775), 1],
+			[Vector3(1.24, 0.36, 0.06), Vector3(0.0, 0.16, -4.79), 0],
+			[Vector3(1.24, 0.04, 0.07), Vector3(0.0, 0.35, -4.79), 2]],
+		 "bolts": [Vector3(0.52, 0.16, -4.83), Vector3(-0.52, 0.16, -4.83),
+				   Vector3(0.0, 0.16, -4.83), Vector3(0.0, 0.30, -4.83)]},
+		# 二级：尾门上方通长补强梁（压在门顶窗沿）+ 锈色焊道
+		{"boxes": [
+			[Vector3(1.30, 0.20, 0.03), Vector3(0.0, 1.02, -4.775), 1],
+			[Vector3(1.24, 0.14, 0.06), Vector3(0.0, 1.02, -4.79), 0],
+			[Vector3(1.24, 0.04, 0.07), Vector3(0.0, 1.11, -4.79), 2]],
+		 "bolts": [Vector3(0.52, 1.02, -4.83), Vector3(0.0, 1.02, -4.83),
+				   Vector3(-0.52, 1.02, -4.83)]},
+		# 三级：门面两道竖向补强压条（跨过中缝，像焊上去的加强筋）
+		{"boxes": [
+			[Vector3(0.10, 0.94, 0.05), Vector3(0.16, 0.47, -4.82), 0],
+			[Vector3(0.10, 0.94, 0.05), Vector3(-0.16, 0.47, -4.82), 0],
+			[Vector3(0.11, 0.05, 0.06), Vector3(0.16, 0.92, -4.82), 2],
+			[Vector3(0.11, 0.05, 0.06), Vector3(-0.16, 0.92, -4.82), 2]],
+		 "bolts": [Vector3(0.16, 0.10, -4.86), Vector3(-0.16, 0.10, -4.86),
+				   Vector3(0.16, 0.84, -4.86), Vector3(-0.16, 0.84, -4.86)]},
+	]
+	var mats := [plate_mat, rim_mat, rust_mat]
+	for si in stages.size():
+		var seg := Node3D.new()
+		seg.name = "ArmorSeg%d" % si
+		for bx in stages[si]["boxes"]:
+			var plate := MeshInstance3D.new()
+			plate.mesh = BoxMesh.new()
+			(plate.mesh as BoxMesh).size = bx[0]
+			plate.material_override = mats[int(bx[2])]
+			plate.position = bx[1]
+			seg.add_child(plate)
+		for bp in stages[si]["bolts"]:
+			var bolt := MeshInstance3D.new()
+			bolt.mesh = SphereMesh.new()
+			(bolt.mesh as SphereMesh).radius = 0.026
+			(bolt.mesh as SphereMesh).height = 0.052
+			bolt.material_override = rim_mat
+			bolt.position = bp
+			seg.add_child(bolt)
+		armor_rig.add_child(seg)
+	_refresh_hull_armor()
+
+## 装甲等级 → 显示前 N 段（升级后立刻生效，读档后也重建一次）
+func _refresh_hull_armor() -> void:
+	if armor_rig == null:
+		return
+	# 验收开关优先于存档：--armor=0..3 直接决定显示几段
+	if _shot_armor >= 0:
+		facility_levels["armor"] = _shot_armor
+	var lv := int(facility_levels.get("armor", 0))
+	var i := 0
+	for seg in armor_rig.get_children():
+		(seg as Node3D).visible = i < lv
+		i += 1
+	if OS.get_cmdline_user_args().has("--armordbg"):
+		print("ARMREFRESH lv=%d segs=%d vis=%s" % [lv, armor_rig.get_child_count(),
+			str((armor_rig.get_child(0) as Node3D).visible)])
+
+## 调试：打印车身各网格的本地 AABB（找车壳真实外沿，避免装甲板埋进模型/浮空）
+func _dump_mesh_aabb(node: Node, xform: Transform3D) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var ab: AABB = xform * (node as MeshInstance3D).get_aabb()
+		if ab.size.z > 0.4 or ab.size.y > 0.4:
+			print("MESHAABB %s z[%.2f,%.2f] x[%.2f,%.2f] y[%.2f,%.2f]" % [
+				node.name, ab.position.z, ab.end.z, ab.position.x, ab.end.x, ab.position.y, ab.end.y])
+	for c in node.get_children():
+		if c is Node3D:
+			_dump_mesh_aabb(c, xform * (c as Node3D).transform)
 
 ## 车顶哨兵台：护栏延伸为太阳能板低棚，主车顶可半蹲、凸起舱顶保留卧姿净空
 func _build_roof_props() -> void:
@@ -5650,7 +5769,7 @@ func raider_hit_rv(dmg: float, _pos: Vector3) -> void:
 	if game_over or raider_atk_cd > 0.0:
 		return
 	raider_atk_cd = 0.9
-	durability = maxf(0.0, durability - dmg)
+	durability = maxf(0.0, durability - dmg * armor_mult())
 	add_trauma(0.15)
 	hud.update_stats(self)
 	# 枪声由开枪的掠夺者本体在 _fire() 中按世界坐标播放；此处不再贴车位补一声
@@ -6274,7 +6393,7 @@ func zombie_bite(mul := 1.0) -> void:
 		bite *= 0.6
 	# 低士气时反应迟钝，咬伤更重；高士气时配合更默契
 	bite *= 2.0 - morale_factor()
-	durability = maxf(0.0, durability - bite)
+	durability = maxf(0.0, durability - bite * armor_mult())
 	add_trauma(0.12)
 	hud.update_stats(self)
 
@@ -6284,7 +6403,7 @@ func zombie_explode(pos: Vector3, radius: float, dmg: float) -> void:
 		return
 	_explode_grenade(pos, dmg, radius)
 	if rv.global_position.distance_to(pos) < radius + RV_HALF_LENGTH:
-		durability = maxf(0.0, durability - dmg * 0.55)
+		durability = maxf(0.0, durability - dmg * 0.55 * armor_mult())
 		add_trauma(0.35)
 	var pb := get_player_body()
 	if pb != null and pb.global_position.distance_to(pos) < radius:
@@ -7776,7 +7895,7 @@ func on_obstacle_hit(hard: bool, speed_kmh: float, obstacle: Node3D = null) -> v
 		return
 	hit_cd = 0.8 if hard else 0.45
 	if hard:
-		durability = maxf(0.0, durability - (8.0 + speed_kmh * 0.06))
+		durability = maxf(0.0, durability - (8.0 + speed_kmh * 0.06) * armor_mult())
 		rv.speed_kmh = 0.0
 		add_trauma(0.8)
 		hud.toast("撞上硬障碍！车况受损")
@@ -7784,7 +7903,7 @@ func on_obstacle_hit(hard: bool, speed_kmh: float, obstacle: Node3D = null) -> v
 		var drive_dir := -1.0 if rv.reversing else 1.0
 		rv.global_position += rv.global_transform.basis.z * drive_dir * 0.8
 	else:
-		durability = maxf(0.0, durability - (3.0 + speed_kmh * 0.03))
+		durability = maxf(0.0, durability - (3.0 + speed_kmh * 0.03) * armor_mult())
 		rv.speed_kmh *= 0.6
 		add_trauma(0.4)
 		hud.toast("撞飞路障")
@@ -7805,7 +7924,7 @@ func on_zombie_run_over() -> void:
 		return
 	hit_cd = 0.25
 	var dmg := 0.3 if _has_passive("tang_tang") else 0.5
-	durability = maxf(0.0, durability - dmg)
+	durability = maxf(0.0, durability - dmg * armor_mult())
 	add_trauma(0.08)
 	sfx.play("run_over")
 	# 闷闷的肉体撞击声（低频 thud，叠加在碾轧声下）

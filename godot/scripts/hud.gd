@@ -495,7 +495,7 @@ func build(rv_node: Node) -> void:
 	facilities_root.anchor_bottom = 1.0
 	facilities_root.offset_left = -306
 	facilities_root.offset_right = 306
-	facilities_root.offset_top = -372
+	facilities_root.offset_top = -512
 	facilities_root.offset_bottom = -28
 	facilities_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	var fsb := StyleBoxFlat.new()
@@ -533,11 +533,16 @@ func build(rv_node: Node) -> void:
 	var fac_close := _facility_button("收起", true)
 	fac_close.pressed.connect(func() -> void: rv.main_node.set_facilities_ui(false))
 	fac_title_row.add_child(fac_close)
+	# 设施条目已到 7 项，面板改成可滚动，避免新条目掉到屏幕外
+	var fac_scroll := ScrollContainer.new()
+	fac_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	fac_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	fac_vbox.add_child(fac_scroll)
 	facilities_rows = VBoxContainer.new()
-	facilities_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	facilities_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	facilities_rows.add_theme_constant_override("separation", 6)
 	facilities_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fac_vbox.add_child(facilities_rows)
+	fac_scroll.add_child(facilities_rows)
 
 	# 交互提示：步行靠近搜刮点时出现（不挡底部操作条）
 	interact_label = _label("", 18, ACCENT)
@@ -2002,6 +2007,10 @@ func _refresh_facilities() -> void:
 		elif f.has("fuel_cap"):
 			var caps: Array = f["fuel_cap"]
 			col.add_child(_label("当前燃料上限 %d" % int(caps[lv]), 13, TEXT_MAIN))
+		elif f.has("detail"):
+			var det: Array = f["detail"]
+			var txt: String = String(det[mini(lv, det.size() - 1)])
+			col.add_child(_label(txt, 13, TEXT_MAIN))
 		facilities_rows.add_child(card)
 
 ## 拼接动作当前收益描述
