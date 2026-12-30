@@ -7,6 +7,8 @@ const TEXT_MAIN := Color("e8ded2")
 const TEXT_DIM := Color("8a7d6d")
 const BAR_W := 240.0
 const RESOLUTIONS: Array = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]]
+## 触屏（导出到手机）才显示虚拟按键；桌面端把屏幕让给画面（笔记本自带触摸屏也按桌面处理）
+var _touch_ui: bool = OS.has_feature("mobile")
 ## 设置面板可重绑定键位（action, 显示名）
 const KEY_BINDINGS: Array = [
 	["forward", "前进"], ["back", "后退"], ["left", "左转"], ["right", "右转"],
@@ -176,6 +178,26 @@ var quest_log_rows: VBoxContainer
 var quest_log_visible := false
 var _quest_key_down := false
 
+# ---------- 参考图风格 HUD 字段（小地图/目标卡/资源条/表盘） ----------
+var _mini                       # Minimap（自定义绘制）
+var _speedo                     # Speedo（自定义绘制）
+var _fuel_pan: Control
+var info_line: Label
+var obj_name: Label
+var obj_dist: Label
+var spd_num: Label
+var spd_unit: Label
+var _chip_labels: Array = []
+var _fuel_bar: ColorRect
+var _batt_bar: ColorRect
+var _fuel_txt: Label
+var _batt_txt: Label
+var crew_chip: Panel
+var _crew_txt: Label
+var _crew_sub: Label
+var horde_label: Label
+var _horde_tween: Tween
+
 func build(rv_node: Node) -> void:
 	rv = rv_node
 	# Esc 暂停菜单需要暂停期间仍能响应点击
@@ -215,14 +237,141 @@ func build(rv_node: Node) -> void:
 	panel.add_child(res_label)
 	energy_label = _label("燃料 0/0 · 电量 0/0", 12, TEXT_DIM, Vector2(14, 148))
 	panel.add_child(energy_label)
+	# 旧生存卡降级为数据源：数值改由小地图/目标卡/资源条/表盘承载，避免左上堆两套信息
+	panel.visible = false
+
+	# ---------- 参考图 HUD：圆形小地图 + 目标卡 ----------
+	_mini = Minimap.new()
+	_mini.position = Vector2(16, 16)
+	_mini.size = Vector2(132, 132)
+	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_mini)
+
+	var obj := _panel(Vector2(16, 156), Vector2(238, 58))
+	root.add_child(obj)
+	obj.add_child(_label("◆", 17, Color(1.0, 0.78, 0.2), Vector2(10, 6)))
+	obj_name = _label("前往 未知", 15, TEXT_MAIN, Vector2(32, 6))
+	obj_name.size = Vector2(196, 20)
+	obj.add_child(obj_name)
+	obj_dist = _label("距离 0 km", 13, TEXT_DIM, Vector2(32, 30))
+	obj.add_child(obj_dist)
+	info_line = _label("里程 0.0 km · 第 1 天 09:00", 13, TEXT_DIM, Vector2(18, 222))
+	info_line.add_theme_constant_override("outline_size", 3)
+	info_line.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
+	root.add_child(info_line)
+
+	# ---------- 参考图 HUD：右上资源条（图标 + 数值） ----------
+	var chips := HBoxContainer.new()
+	chips.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	chips.offset_left = -448
+	chips.offset_right = -14
+	chips.offset_top = 12
+	chips.offset_bottom = 46
+	chips.add_theme_constant_override("separation", 8)
+	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(chips)
+	var chip_defs := [
+		[Color(0.72, 0.56, 0.34), "食物"],
+		[Color(0.35, 0.62, 0.86), "水"],
+		[Color(0.62, 0.63, 0.58), "建材"],
+		[Color(0.78, 0.66, 0.32), "零件"],
+		[Color(0.85, 0.45, 0.28), "弹药"],
+	]
+	for cd in chip_defs:
+		var pc := _panel(Vector2.ZERO, Vector2(84, 32))
+		pc.custom_minimum_size = Vector2(84, 32)
+		var ic := ColorRect.new()
+		ic.color = cd[0]
+		ic.position = Vector2(8, 10)
+		ic.size = Vector2(12, 12)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pc.add_child(ic)
+		var lb := _label("0", 14, TEXT_MAIN, Vector2(26, 5))
+		lb.size = Vector2(54, 22)
+		pc.add_child(lb)
+		_chip_labels.append(lb)
+		chips.add_child(pc)
+
+	# 队伍卡：士气 + 车厢耐久（参考图右上 5/12、85%、92% 三组读数）
+	crew_chip = _panel(Vector2.ZERO, Vector2(228, 46))
+	crew_chip.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	crew_chip.offset_left = -242
+	crew_chip.offset_right = -14
+	crew_chip.offset_top = 54
+	crew_chip.offset_bottom = 100
+	root.add_child(crew_chip)
+	_crew_txt = _label("队伍 0/12", 14, TEXT_MAIN, Vector2(12, 4))
+	crew_chip.add_child(_crew_txt)
+	_crew_sub = _label("士气 0% · 车厢 0%", 12, TEXT_DIM, Vector2(12, 24))
+	crew_chip.add_child(_crew_sub)
+
+	# ---------- 参考图 HUD：左下速度表盘 + 燃料/电量细条 ----------
+	_speedo = Speedo.new()
+	_speedo.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_speedo.offset_left = 14
+	_speedo.offset_right = 214
+	_speedo.offset_top = -214
+	_speedo.offset_bottom = -14
+	_speedo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_speedo)
+	spd_num = _label("0", 34, TEXT_MAIN)
+	spd_num.set_anchors_preset(Control.PRESET_CENTER)
+	spd_num.offset_left = -46
+	spd_num.offset_right = 46
+	spd_num.offset_top = -30
+	spd_num.offset_bottom = 14
+	spd_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spd_num.add_theme_constant_override("outline_size", 6)
+	spd_num.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_speedo.add_child(spd_num)
+	spd_unit = _label("km/h", 12, TEXT_DIM)
+	spd_unit.set_anchors_preset(Control.PRESET_CENTER)
+	spd_unit.offset_left = -30
+	spd_unit.offset_right = 30
+	spd_unit.offset_top = 14
+	spd_unit.offset_bottom = 30
+	spd_unit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speedo.add_child(spd_unit)
+
+	var fpan := _panel(Vector2.ZERO, Vector2(214, 76))
+	fpan.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	fpan.offset_left = 222
+	fpan.offset_right = 436
+	fpan.offset_top = -94
+	fpan.offset_bottom = -18
+	root.add_child(fpan)
+	_fuel_pan = fpan
+	fpan.add_child(_label("燃料", 12, TEXT_DIM, Vector2(10, 4)))
+	_fuel_txt = _label("0/0", 12, TEXT_MAIN, Vector2(140, 4))
+	_fuel_txt.size = Vector2(64, 18)
+	fpan.add_child(_fuel_txt)
+	_fuel_bar = _bar_pair(fpan, Vector2(10, 22), 194, Color(0.92, 0.66, 0.28))
+	fpan.add_child(_label("电量", 12, TEXT_DIM, Vector2(10, 38)))
+	_batt_txt = _label("0/0", 12, TEXT_MAIN, Vector2(140, 38))
+	_batt_txt.size = Vector2(64, 18)
+	fpan.add_child(_batt_txt)
+	_batt_bar = _bar_pair(fpan, Vector2(10, 56), 194, Color(0.32, 0.74, 0.86))
+
+	# 尸潮横幅：红底 + 白字，一次性闪入闪出
+	horde_label = _label("尸潮来袭！", 26, Color(1.0, 0.94, 0.9))
+	horde_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	horde_label.offset_left = -240
+	horde_label.offset_right = 240
+	horde_label.offset_top = 118
+	horde_label.offset_bottom = 162
+	horde_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	horde_label.add_theme_constant_override("outline_size", 5)
+	horde_label.add_theme_color_override("font_outline_color", Color(0.45, 0.05, 0.04, 0.95))
+	horde_label.modulate.a = 0.0
+	root.add_child(horde_label)
 
 	# 底部单行操作提示（不再与右上按钮抢顶栏）
 	drive_hint = _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
 	drive_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	drive_hint.offset_left = 16
-	drive_hint.offset_right = -160
-	drive_hint.offset_top = -30
-	drive_hint.offset_bottom = -8
+	drive_hint.offset_left = 448
+	drive_hint.offset_right = -16
+	drive_hint.offset_top = -26
+	drive_hint.offset_bottom = -6
 	# 明亮路面/白车道线上也要能读：加暗描边而不是压暗整条底栏
 	drive_hint.add_theme_constant_override("outline_size", 3)
 	drive_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
@@ -257,7 +406,8 @@ func build(rv_node: Node) -> void:
 	weather_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	weather_label.offset_left = -220
 	weather_label.offset_right = -14
-	weather_label.offset_top = 54
+	weather_label.offset_top = 106
+	weather_label.offset_bottom = 126
 	weather_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	weather_label.add_theme_constant_override("outline_size", 3)
 	weather_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
@@ -1100,30 +1250,29 @@ func set_combat_active(active: bool, ammo: int, hp: float) -> void:
 	if active:
 		var roof: bool = rv.main_node.get_player_body().mode == 1
 		for b in combat_stance_buttons:
-			b.visible = not roof
-		combat_joystick.visible = not roof
+			b.visible = _touch_ui and not roof
+		combat_joystick.visible = _touch_ui and not roof
 		combat_hint.text = "左键 开火 · R 换弹 · X 手雷 · 1-4 换枪 · V 视角 · G 上车" if roof else "左键 开火 · R 换弹 · X 手雷 · 1-4 换枪 · C 下蹲 · V 视角 · G 上车"
 		set_combat_ammo(ammo, 0)
 		set_combat_hp(hp)
 
 func _is_parked() -> bool:
 	return rv != null and rv.main_node != null and rv.main_node.parked
-
 ## 车内行走：复用战斗 HUD 底板，只留移动与底部「回座」，射击点附近再开放开火/换弹
 func set_rv_walk_active(v: bool) -> void:
 	combat_root.visible = v
 	combat_exit_btn.visible = not v
 	if v:
-		combat_joystick.visible = true
+		combat_joystick.visible = _touch_ui
 		# 行走时相机由玩家接管，驾驶视角循环无效，藏「视角」避免点了没反应
 		drive_view_btn.visible = false
 		rvwalk_btn.text = "回座"
-		rvwalk_btn.visible = true
+		rvwalk_btn.visible = _touch_ui
 	else:
-		drive_view_btn.visible = not _is_parked()
+		drive_view_btn.visible = _touch_ui and not _is_parked()
 		rvwalk_btn.text = "起身"
 	for b in combat_fire_buttons:
-		b.visible = not v
+		b.visible = _touch_ui and not v
 	ammo_label.visible = not v
 	gun_label.visible = not v
 	combat_hint.visible = not v
@@ -1451,7 +1600,7 @@ func hide_story() -> void:
 func _build_quests(root: Control) -> void:
 	# 左上常驻追踪条：生存卡（底边 y≈190）下方
 	quest_track = PanelContainer.new()
-	quest_track.position = Vector2(12, 200)
+	quest_track.position = Vector2(12, 250)
 	quest_track.custom_minimum_size = Vector2(310, 0)
 	quest_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tsb := StyleBoxFlat.new()
@@ -1956,7 +2105,10 @@ func update_stats(main: Node3D) -> void:
 	var mr: float = main.morale / 100.0
 	morale_fill.size.x = (BAR_W - 4.0) * mr
 	morale_fill.color = Color(0.75, 0.3, 0.2).lerp(Color(0.91, 0.53, 0.18), mr)
-	res_label.text = "食物 %d · 水 %d · 建材 %d · 零件 %d" % [int(main.food), int(main.water), int(main.materials), int(main.parts)]
+	var wtot: float = main.carry_weight()
+	var wcap: float = main.weight_cap()
+	res_label.text = "食物 %d · 水 %d · 建材 %d · 零件 %d · 负重 %d/%d%s" % [int(main.food), int(main.water),
+		int(main.materials), int(main.parts), int(wtot), int(wcap), " 超重" if wtot > wcap else ""]
 	energy_label.text = "燃料 %d/%d · 电量 %d/%d · 弹 %d · 队 %d" % [int(main.fuel), int(main.fuel_cap()), int(main.battery), int(main.battery_cap()), int(main.ammo_reserve), main.crew]
 	var h := int(main.hour)
 	var m := int((main.hour - h) * 60.0)
@@ -1969,6 +2121,42 @@ func update_stats(main: Node3D) -> void:
 	for pl in main.next_places(3):
 		legs.append("%s %.0fkm" % [pl[0], pl[1]])
 	journey_label.text = " → ".join(legs)
+	# ---------- 参考图 HUD 同步 ----------
+	info_line.text = info_label.text
+	_chip_labels[0].text = "%d" % int(main.food)
+	_chip_labels[1].text = "%d" % int(main.water)
+	_chip_labels[2].text = "%d" % int(main.materials)
+	_chip_labels[3].text = "%d" % int(main.parts)
+	_chip_labels[4].text = "%d" % int(main.ammo_reserve)
+	var fr: float = clampf(main.fuel / maxf(main.fuel_cap(), 1.0), 0.0, 1.0)
+	_fuel_bar.size.x = 190.0 * fr
+	_fuel_txt.text = "%d/%d" % [int(main.fuel), int(main.fuel_cap())]
+	_batt_bar.size.x = 190.0 * clampf(main.battery / maxf(main.battery_cap(), 1.0), 0.0, 1.0)
+	_batt_txt.text = "%d/%d" % [int(main.battery), int(main.battery_cap())]
+	_crew_txt.text = "队伍 %d/12" % int(main.crew)
+	_crew_sub.text = "士气 %d%% · 车厢 %d%%" % [int(main.morale), int(main.durability)]
+	if main.rv != null:
+		_mini.rv_pos = main.rv.global_position
+		_mini.heading = main.rv.rotation.y
+		_mini.zombies = main.get("zombies")
+		var nxt: Array = main.next_places(1)
+		if not nxt.is_empty():
+			obj_name.text = "前往 " + String(nxt[0][0])
+			obj_dist.text = "距离 %.0f km" % float(nxt[0][1])
+			# 目标点按里程换算到世界坐标（main 的 KMH_FACTOR），只用于小地图指向
+			var oz: float = main.rv.global_position.z - float(nxt[0][1]) * 250.0
+			_mini.obj_pos = Vector3(main.road_x(oz), 0.0, oz)
+			_mini.obj_ok = true
+		_mini.queue_redraw()
+		var kmh: float = float(main.rv.speed_kmh)
+		_speedo.kmh = kmh
+		_speedo.queue_redraw()
+		# 车厢视角（view_mode==2）下表盘无意义，让位给内饰视野
+		var drv_view: bool = int(main.view_mode) != 2
+		_speedo.visible = drv_view
+		spd_num.visible = not main.parked
+		spd_unit.visible = not main.parked
+		spd_num.text = "%d" % int(absf(kmh))
 	if crew_visible:
 		for row in crew_rows.get_children():
 			if not row.has_meta("fatigue_label"):
@@ -2044,6 +2232,8 @@ func _add_bar(panel: Control, pos: Vector2) -> ColorRect:
 func _touch_button(parent: Control, text: String, preset: int, rect: Rect2, action: String, fs := 22) -> Button:
 	var b := Button.new()
 	b.text = text
+	# 桌面端不显示触屏虚拟键：键盘/鼠标已覆盖同样操作，虚拟大按钮只会挡视野
+	b.visible = _touch_ui
 	b.set_anchors_preset(preset)
 	b.offset_left = rect.position.x
 	b.offset_top = rect.position.y
@@ -2068,6 +2258,22 @@ func _touch_button(parent: Control, text: String, preset: int, rect: Rect2, acti
 	b.button_up.connect(_on_btn_up.bind(action))
 	parent.add_child(b)
 	return b
+
+## 细进度条（参考图里的燃料/电量胶囊条）：返回 fill 节点
+func _bar_pair(parent: Control, pos: Vector2, w: float, col: Color) -> ColorRect:
+	var bg := ColorRect.new()
+	bg.color = Color(0, 0, 0, 0.55)
+	bg.position = pos
+	bg.size = Vector2(w, 10)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(bg)
+	var fill := ColorRect.new()
+	fill.color = col
+	fill.position = pos + Vector2(2, 2)
+	fill.size = Vector2(w - 4, 6)
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(fill)
+	return fill
 
 func _on_btn_down(action: String) -> void:
 	match action:
@@ -2143,3 +2349,82 @@ func _on_btn_up(action: String) -> void:
 		"fire":
 			if rv.main_node != null and rv.main_node.get_player_body() != null:
 				rv.main_node.get_player_body().release_fire()
+
+
+# ---------- 参考图 HUD 自绘控件 ----------
+
+## 圆形小地图：北向上、房车三角、红点敌人、琥珀菱形目标（目标出圈钉在边缘指方向）
+class Minimap extends Control:
+	var rv_pos := Vector3.ZERO
+	var heading := 0.0
+	var obj_pos := Vector3.ZERO
+	var obj_ok := false
+	var zombies: Array = []
+	const RNG_M := 130.0
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 3.0
+		draw_circle(c, r, Color(0.05, 0.06, 0.07, 0.76))
+		for i in range(1, 4):
+			draw_arc(c, r * float(i) / 4.0, 0.0, TAU, 40, Color(1, 1, 1, 0.05), 1.0, true)
+		draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(1, 1, 1, 0.07), 1.0)
+		draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(1, 1, 1, 0.07), 1.0)
+		# 主路：世界 -z 是前方，屏幕竖直向上
+		draw_line(c + Vector2(0, -r * 0.95), c + Vector2(0, r * 0.95), Color(0.66, 0.62, 0.54, 0.30), 7.0)
+		for z in zombies:
+			if not is_instance_valid(z):
+				continue
+			var d: Vector3 = (z as Node3D).global_position - rv_pos
+			var p := Vector2(d.x, d.z) / RNG_M * r
+			if p.length() > r - 2.0:
+				continue
+			draw_circle(c + p, 2.6, Color(0.88, 0.24, 0.18, 0.95))
+		if obj_ok:
+			var od: Vector3 = obj_pos - rv_pos
+			var op := Vector2(od.x, od.z) / RNG_M * r
+			if op.length() > r - 9.0:
+				op = op.normalized() * (r - 9.0)
+			var s := 6.5
+			draw_colored_polygon(PackedVector2Array([
+				c + op + Vector2(0, -s), c + op + Vector2(s, 0),
+				c + op + Vector2(0, s), c + op + Vector2(-s, 0)]), Color(1.0, 0.78, 0.2))
+		var f := Vector2(sin(heading), -cos(heading))
+		var rt := Vector2(f.y, -f.x)
+		draw_colored_polygon(PackedVector2Array([
+			c + f * 9.0, c - f * 5.0 + rt * 6.0, c - f * 5.0 - rt * 6.0]), Color(0.96, 0.95, 0.9))
+		draw_arc(c, r, 0.0, TAU, 56, Color(0.91, 0.53, 0.18, 0.55), 2.0, true)
+
+## 速度表盘：270° 刻度弧 + 进度弧 + 指针，数字用叠加 Label
+class Speedo extends Control:
+	var kmh := 0.0
+	const SWEEP := PI * 1.5
+	const START := PI * 0.75
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 10.0
+		draw_arc(c, r, START, START + SWEEP, 64, Color(0.10, 0.105, 0.115, 0.88), 13.0, true)
+		for i in 11:
+			var a: float = START + SWEEP * float(i) / 10.0
+			var v := Vector2(cos(a), sin(a))
+			draw_line(c + v * (r - 13.0), c + v * (r - 6.0), Color(1, 1, 1, 0.34), 2.0, true)
+		var k: float = clampf(kmh / 120.0, 0.0, 1.0)
+		if k > 0.001:
+			draw_arc(c, r, START, START + SWEEP * k, 48, Color(0.93, 0.94, 0.96, 0.92), 13.0, true)
+		var a2: float = START + SWEEP * k
+		draw_line(c, c + Vector2(cos(a2), sin(a2)) * (r - 8.0), Color(0.95, 0.55, 0.2), 3.0, true)
+		draw_circle(c, 5.0, Color(0.95, 0.55, 0.2))
+
+## 尸潮横幅：红字闪入 → 停留 → 淡出
+func show_horde(text: String = "尸潮来袭！") -> void:
+	horde_label.text = text
+	if _horde_tween != null:
+		_horde_tween.kill()
+	horde_label.modulate.a = 0.0
+	horde_label.scale = Vector2(1.18, 1.18)
+	_horde_tween = create_tween()
+	_horde_tween.tween_property(horde_label, "modulate:a", 1.0, 0.18)
+	_horde_tween.parallel().tween_property(horde_label, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK)
+	_horde_tween.tween_interval(2.2)
+	_horde_tween.tween_property(horde_label, "modulate:a", 0.0, 0.6)

@@ -215,7 +215,7 @@ func _ready() -> void:
 	_equip_current()
 	cam = Camera3D.new()
 	cam.fov = 68.0
-	cam.near = 0.12   # 全身第一人称：裁掉贴脸衣领/兜帽内壁，手臂与枪在 0.3m 外不受影响
+	cam.near = 0.05   # 全身第一人称：近裁剪面贴近 5cm，枪托/护木在极限贴脸时不再被剖开露出内壁
 	cam.current = false
 	add_child(cam)
 	cam.attributes = main_node._cam_attrs
@@ -259,8 +259,9 @@ func _equip_current() -> void:
 	# 车内端枪加装消音器：沿枪管方向套在枪口，出膛点顺延到消音器前端
 	_suppressed = mode == Mode.RV_WALK
 	if _suppressed:
-		# 所有枪械在挂点空间里枪管都朝 +Z（模型自带旋转已在 wm 上抵消）
-		var barrel := Vector3(0, 0, 1)
+		# 消音器沿各枪模型自身的枪管轴套在枪口：M4/AK 为模型 -Z，手枪为模型 +X
+		var ba: Array = cfg.get("barrel_axis", [0.0, 0.0, 1.0])
+		var barrel := Vector3(ba[0], ba[1], ba[2]).normalized()
 		var sup_len := 1.8
 		var sup := MeshInstance3D.new()
 		var sup_mesh := CylinderMesh.new()
@@ -273,7 +274,7 @@ func _equip_current() -> void:
 		sup_mat.metallic = 0.55
 		sup_mat.roughness = 0.45
 		sup.material_override = sup_mat
-		sup.basis = Basis(Vector3.RIGHT, PI * 0.5)
+		sup.basis = Basis(Quaternion(Vector3.UP, barrel))
 		sup.position = mz_v + barrel * (sup_len * 0.5 - 0.25)
 		wm.add_child(sup)
 		muzzle.position = mz_v + barrel * (sup_len - 0.25)
@@ -557,6 +558,8 @@ func _move_foot(delta: float) -> void:
 	if _crouching:
 		spd *= CROUCH_MUL
 	spd *= lerpf(1.0, float(_ads_cfg.get("move_mul", 0.62)), _ads_t)
+	# 超重：背着建材走得慢（main.gd 每帧算好 move_mult，1.0 = 正常）
+	spd *= float(main_node.get("move_mult"))
 	var yaw_basis := Basis(Vector3.UP, aim_yaw)
 	var dir := yaw_basis * Vector3(input.x, 0, input.y)
 	_move_speed = spd if dir.length() > 0.01 else 0.0
@@ -751,8 +754,10 @@ func _apply_gun(delta: float) -> void:
 	# 第一人称 ADS：按相机坐标系摆枪，后照门始终落在屏幕中心，抬头低头不漂移
 	if _first_person() and mode == Mode.ON_FOOT and _ads_t > 0.0:
 		var cam_b := cam.global_transform.basis
-		var ads_grip := cam.global_position + cam_b * Vector3(0.0, -0.155, -0.34) + cam_b * Vector3(_bob_x * 0.4, _bob_y * 0.4, 0.0)
-		var ads_basis := (cam_b * Basis(Vector3.UP, PI)).orthonormalized()
+		# 挂点前移：原来 0.34m 时枪托后脸正好压在近裁剪面上，ADS 整屏都是枪托内壁
+		var ads_grip := cam.global_position + cam_b * Vector3(0.0, -0.19, -0.80) + cam_b * Vector3(_bob_x * 0.4, _bob_y * 0.4, 0.0)
+		# 不再绕 Y 轴翻转 PI：模型枪口朝 -Z，翻转后是把枪口怼到镜头前（ADS 只看到枪口那一圈）
+		var ads_basis := cam_b.orthonormalized()
 		var cur := gun.global_transform
 		gun.global_transform = Transform3D(cur.basis.slerp(ads_basis, _ads_t).orthonormalized(), cur.origin.lerp(ads_grip, _ads_t))
 	_align_fps_hands()
@@ -869,6 +874,11 @@ func _aim_and_camera(delta: float) -> void:
 	if mode == Mode.RV_WALK:
 		# 车内：aim_yaw 是 rv 本地朝向，相机直接用本地变换（车转弯不甩视角）+ 步伐浮动
 		var eye := Vector3(_cam_bob.x, FPS_EYE + _cam_bob.y + _breath_y * 1.5, 0)
+		# 相机活动范围约束在内饰净空内，避免贴墙/贴柜时近裁剪面切进几何看到破面
+		var eye_rv := position + eye
+		eye_rv.x = clampf(eye_rv.x, -1.00, 1.00)
+		eye_rv.z = clampf(eye_rv.z, -3.80, 2.55)
+		eye = eye_rv - position
 		var head_basis := Basis(Vector3.UP, aim_yaw) * Basis(Vector3.RIGHT, aim_pitch) * Basis(Vector3.BACK, _cam_roll + _breath_roll)
 		cam.transform = Transform3D(head_basis, eye)
 		_apply_gun(delta)

@@ -48,6 +48,7 @@ var state_t := 0.0
 var wander_target := Vector3.ZERO
 var flung_t := 0.0
 var stagger_t := 0.0  # 中弹硬直：短暂定身，读得出命中感
+var lunge_t := 0.0    # 冲锋节奏：扑击-踉跄交替，避免匀速直线滑行过来的"扫地机器人"观感
 var hp := 2.0         # 身体血量；爆头伤害 ×2，身体按枪械 dmg 扣血
 var max_hp := 2.0     # 血量上限（血条比例用，setup 时与 hp 同步）
 var bite_t := 0.0
@@ -424,11 +425,19 @@ func _chase(delta: float) -> void:
 		return
 	if d_xz > bite_range:
 		var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()
-		_agent.velocity = dir * speed
+		# 扑击节奏：远距离先冲刺 0.85s，再踉跄 0.45s（速度掉到三成），贴脸后恢复全速
+		lunge_t += delta
+		var mult := 1.0
+		if d_xz > bite_range + 3.0:
+			var cyc := fmod(lunge_t, 1.30)
+			mult = 1.30 if cyc < 0.85 else 0.32
+		else:
+			lunge_t = 0.0
+		_agent.velocity = dir * speed * mult
 		rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), delta * 8.0)
 		_play(WALK)
 		if anim != null:
-			anim.speed_scale = clampf(speed * 0.45, 1.4, 2.8)
+			anim.speed_scale = clampf(speed * 0.45 * mult, 1.0, 2.8)
 	else:
 		# 贴身啃咬：猎杀目标有自卫钩子则交给它（幸存者反杀），玩家由 main 结算，否则啃车
 		_agent.velocity = Vector3.ZERO

@@ -226,6 +226,9 @@ void fragment() {
 """
 	water_mat.shader = wsh
 	var crack_mat := _mat(Color(1.0, 1.0, 1.0), 0.98)
+	# 土路支路：顶点色当反照率，边缘顶点往草色偏，条带才不会是一块硬边棕板
+	var dirt_mat := _mat(Color(0.29, 0.235, 0.155), 1.0)
+	dirt_mat.vertex_color_use_as_albedo = true
 	var decal_mat := _mat(Color(1.0, 1.0, 1.0), 0.72)
 	decal_mat.vertex_color_use_as_albedo = true
 	var structure_mat := _detail_mat(Color(1.0, 1.0, 1.0), 0.86, 1.6)
@@ -252,7 +255,7 @@ void fragment() {
 	var puddle_mat := ShaderMaterial.new()
 	puddle_mat.shader = puddle_sh
 	_mats = [
-		_mat(Color(0.095, 0.19, 0.075), 1.0),
+		_grass_tex_mat(Color(0.095, 0.19, 0.075), "res://assets/textures/terrain/forest_ground_04", 0.45),
 		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
 		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
 		_detail_mat(Color(0.12, 0.145, 0.17), 0.95, 0.45),
@@ -278,6 +281,10 @@ void fragment() {
 		_mat(Color(0.78, 0.8, 0.76), 0.9),
 		_mat(Color(0.78, 0.8, 0.76), 0.9),
 	]
+	dirt_mat.albedo_color = Color(0.20, 0.165, 0.12)
+	_mats[17] = dirt_mat
+	# 主路沥青：换成真实沥青贴图，色调用中性灰保亮度，不再是一块纯色板
+	_mats[18] = _texture_mat(Color(0.62, 0.62, 0.64), 0.92, "res://assets/textures/terrain/asphalt_05", 0.30)
 
 ## 三层空气透视注入：中景山体 / 地平线山脊 / 地面淡出分三档独立调
 func set_atmosphere(cfg: Dictionary) -> void:
@@ -524,14 +531,23 @@ func _branch_road(verts: PackedVector3Array, normals: PackedVector3Array,
 		if not is_loop and t >= 0.85:
 			half *= maxf(0.15, (1.0 - t) / 0.15)
 		var y: float = _main.ground_height(p.x, p.z) + 0.015
+		var gy: float = _main.ground_height(p.x, p.z) + 0.004
+		var mott := _mottle(p.x, p.z)
+		# 羽化边的顶点色按草/土反射率比 (0.17,0.23,0.1)/(0.29,0.235,0.155) 偏绿，
+		# 配合 dirt_mat 的 vertex_color_use_as_albedo，让条带边缘淡到草色而不是一刀切
+		var edge := Color(0.62, 1.0, 0.66) * mott
+		# 每行 4 点：中间两条是土路本体，最外两条是羽化边，压低 1cm 埋进草地
 		var row: int = verts.size()
-		verts.append(Vector3(p.x - perp.x * half, y, p.z - perp.z * half))
-		verts.append(Vector3(p.x + perp.x * half, y, p.z + perp.z * half))
-		normals.append_array([Vector3.UP, Vector3.UP])
-		colors.append_array([_mottle(p.x, p.z), _mottle(p.x, p.z)])
+		for k in 4:
+			var off: float = [-1.5, -1.0, 1.0, 1.5][k] * half
+			var inner := k == 1 or k == 2
+			verts.append(Vector3(p.x + perp.x * off, y if inner else gy, p.z + perp.z * off))
+			normals.append(Vector3.UP)
+			colors.append(mott if inner else edge)
 		if i > 0:
-			var a := row - 2
-			indices.append_array([a, a + 2, a + 3, a, a + 3, a + 1])
+			var prev := row - 4
+			for k in 3:
+				indices.append_array([prev + k, row + k, row + k + 1, prev + k, row + k + 1, prev + k + 1])
 
 ## 沥青十字路口：垂直主路横穿 ±80m，略抬高避免与主路 z-fight
 func _cross_road(verts: PackedVector3Array, normals: PackedVector3Array,
@@ -1055,6 +1071,81 @@ func _detail_mat(col: Color, rough: float, scale: float) -> StandardMaterial3D:
 	m.rim = 0.1
 	m.rim_tint = 0.4
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## PBR 贴图版地表材质：贴图自己当反照率（世界三平面，按米铺），顶点色只做色调权重，
+## 专给"颜色均匀、面积巨大"的路面/铺装用；草地那类靠顶点色分生境的表面继续走 _detail_mat
+func _texture_mat(col: Color, rough: float, tex_base: String, tile: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	var d := load(tex_base + "_diffuse.jpg") as Texture2D
+	if d == null:
+		return _detail_mat(col, rough, tile)
+	m.albedo_texture = d
+	var n := load(tex_base + "_nor_gl.jpg") as Texture2D
+	if n != null:
+		m.normal_enabled = true
+		m.normal_texture = n
+		m.normal_scale = 0.9
+	var r := load(tex_base + "_rough.jpg") as Texture2D
+	if r != null:
+		m.roughness_texture = r
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * tile
+	m.uv1_triplanar_sharpness = 3.0
+	# 低频脏污遮罩压住贴图的中尺度重复
+	_ensure_noise()
+	m.detail_enabled = true
+	m.detail_albedo = _noise_macro
+	m.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	m.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	m.uv2_triplanar = true
+	m.uv2_scale = Vector3(0.03, 0.03, 0.03)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+## 草地：顶点色继续负责生境配色，真实草地贴图只做明暗粒度（归一化后当亮度乘子），
+## 这样既不会把分区染色压死，也不会让 10 米级的大草甸是一块平涂
+func _grass_tex_mat(col: Color, tex_base: String, tile: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode diffuse_toon, specular_toon;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float tile = 0.45;
+uniform float lift = 0.55;
+uniform float gain = 1.35;
+varying vec3 wpos;
+varying vec3 wnrm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec3 n = abs(wnrm);
+	n = n / max(n.x + n.y + n.z, 0.001);
+	vec3 p = wpos * tile;
+	vec3 a = texture(tex, p.zy).rgb * n.x;
+	vec3 b = texture(tex, p.xz).rgb * n.y;
+	vec3 c = texture(tex, p.xy).rgb * n.z;
+	vec3 t = a + b + c;
+	float l = dot(t, vec3(0.3333));
+	// 贴图当亮度乘子（均值≈1）；本层顶点不带颜色，基色由 tint 给，避免乘出白色草甸
+	ALBEDO = tint.rgb * (lift + l * gain);
+	ROUGHNESS = 1.0;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var d := load(tex_base + "_diffuse.jpg") as Texture2D
+	if d != null:
+		m.set_shader_parameter("tex", d)
+	m.set_shader_parameter("tint", col)
+	m.set_shader_parameter("tile", tile)
 	return m
 
 func _mat(col: Color, rough: float) -> StandardMaterial3D:

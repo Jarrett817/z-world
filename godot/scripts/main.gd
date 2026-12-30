@@ -30,6 +30,23 @@ const MATE_SCRIPT := preload("res://scripts/mate.gd")
 const BUILDING_SCENE := preload("res://assets/props/scene_models/building/scene.gltf")
 const TREE_SCENE := preload("res://assets/props/scene_models/tree/scene.gltf")
 const JUNK_SCENE := preload("res://assets/props/scene_models/container/scene.gltf")
+# 工程里早已下好但一直没用的 CC0 实景素材（Poly Haven 1k）：灌木/岩石/枯木/散件
+const SHRUB_SCENES := [
+	preload("res://assets/sample_road/shrub_03/shrub_03_1k.gltf"),
+	preload("res://assets/sample_road/shrub_02/shrub_02_1k.gltf"),
+	preload("res://assets/sample_road/shrub_04/shrub_04_1k.gltf"),
+]
+const ROCK_SCENES := [
+	preload("res://assets/sample_road/rock_07/rock_07_1k.gltf"),
+	preload("res://assets/sample_road/boulder_01/boulder_01_1k.gltf"),
+]
+const DEADTRUNK_SCENE := preload("res://assets/sample_road/dead_tree_trunk/dead_tree_trunk_1k.gltf")
+const CRATE_SCENE := preload("res://assets/sample_road/wooden_crate_01/wooden_crate_01_1k.gltf")
+const BARREL_SCENE := preload("res://assets/sample_road/wooden_barrels_01/wooden_barrels_01_1k.gltf")
+const TYRE_SCENE := preload("res://assets/sample_road/old_tyre/old_tyre_1k.gltf")
+const TRASHBAG_SCENE := preload("res://assets/sample_road/trashbag/trashbag_1k.gltf")
+const COVERED_CAR_SCENE := preload("res://assets/sample_road/covered_car/covered_car_1k.gltf")
+const BARRIER_SCENE := preload("res://assets/sample_road/concrete_road_barrier/concrete_road_barrier_1k.gltf")
 
 const GROUND_Y := -1.56
 const KMH_FACTOR := 250.0   # 世界米 → 里程公里（1440 旧值，调快后一局实际驾驶 ~15 分钟走完序章的 680km 目标）
@@ -168,6 +185,7 @@ var pets_rescued := 0         # 已救上车的小动物数量（车内温馨慰
 var pet_species: Array = []   # 已救上车宠物的物种序列（dog/cat/rabbit），驱动车内宠物角摆件
 var terrain_front := 0.0
 var trauma := 0.0
+var _horde_banner_t := 0.0
 var hit_cd := 0.0
 var bite_cd := 0.0
 var last_z := 0.0
@@ -236,6 +254,24 @@ var looting := false                 # 搜索面板打开中（世界不暂停�
 var _loot_target = null              # 当前搜刮点（loot_point.gd，动态属性）
 var _loot_e := false                 # 下车搜刮 E 键边沿检测
 var _loot_head := ""                 # 搜刮面板标题（拿取后保持）
+# ---- 玩法：搜刮读条 / 负重 / 岔路抉择 ----
+const LOOT_HOLD := 3.0               # 按住 E 读条满所需秒数（读条期间持续出声，代价是时间与暴露）
+const LOOT_NOISE_STEP := 0.6         # 读条期间每隔这么久发出一道噪音脉冲（引怪）
+var _loot_hold := 0.0                # 当前读条进度（秒），松手按 2 倍速回退
+var _loot_noise_t := 0.0             # 读条噪音脉冲计时
+var _loot_noise_ff := false          # 上一物理帧的 E 状态（读条取边沿，避免按住即进面板）
+const WEIGHT_PER := {"food": 1.0, "water": 1.0, "materials": 3.0, "parts": 2.0, "ammo": 0.05}
+var move_mult := 1.0                 # 步行/冲刺速度倍率（超重时下降，player.gd 读取）
+var _over_carry := false             # 短片：是否超重（缓存给 HUD 与提示用）
+var risk_mult := 1.0                 # 遇袭风险倍率（抄近路升高、走主路回落），作用于丧尸密度与掠夺者间隔
+var _risk_t := 0.0                   # 风险倍率剩余时间
+var _junction_done: Dictionary = {}  # 已抉择过的岔口 z（避免同一岔口反复弹提示）
+var _junction_cur := 0.0             # 当前待抉择岔口的 z（0 = 无）
+var _j_down := false                 # 数字键边沿检测
+var _junction_dbg := false           # --junctiondbg：打印岔口探测结果（无头验收用）
+var _jdbg_t := 0.0
+var _loot_autohold := false          # --loottest：无人值守自动按住 E，验收读条→面板全链路
+var _junction_pick := 0              # --junctionpick=1|2：无人值守自动做一次岔路抉择（验收补给点/风险倍率）
 var _shift_cd := 0.0
 var _npc_gun_cfg: Dictionary = {}   # guns.json "npc_gunner" 节：射手弹匣/换弹/射界（首次用到时加载）
 var driver_figure: Node3D   # 主角驾驶位模型（坐姿 + 双手 IK 握方向盘）
@@ -305,8 +341,12 @@ var _shot_ads := false      # --ads：截帧验收时强制 ADS 瞄准
 var _shot_fire := false     # --fire：截帧当帧开一枪，验收枪口闪焰
 var _shot_hurt := false     # --hurt：截帧前受一次假伤，验收受击红晕与方向条
 var _shot_city := false     # --shotcity：截帧机位落到城区/聚落街道
-var _shot_skyline := false  # --shotskyline：截帧机位看向远景天际线
+var _shot_skyline := false # --shotskyline：截帧机位看向远景天际线
+var _veg_probe := false    # --vegprobe：把新增/替换的实景素材并排摆在车前逐个验收
+var _camp_probe := false   # --campprobe：直接生成支路尽头营地并近距离验收
 var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮点前保留 E 提示
+var _shot_loot_bar := 0.0   # --lootbar=0.6：截帧时把搜刮读条固定在 60%（验收提示条，不弹面板）
+var _shot_over := false     # --overweight：截帧时把物资堆到超重（验收负重守卫/掉速）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
 var _perf_t := 0.0
@@ -317,7 +357,7 @@ var _shot_cam_fov := 60.0
 var _shot_ft_acc := 0.0
 var _shot_ft_n := 0
 var _skyline_amt := 0.62    # 远景天际线当前不透明度（按景观带淡入淡出）
-var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1280, "res_h": 720}
+var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1600, "res_h": 900}
 var keymap: Dictionary = DEFAULT_KEYS.duplicate()
 var menu_open := false   # 开始菜单打开中：世界暂停，不写档
 
@@ -392,6 +432,20 @@ func _ready() -> void:
 			_shot_loot = a.get_slice("=", 1) if a.contains("=") else "store"
 		elif a.begins_with("--shotzombies="):
 			_shot_zombies = int(a.trim_prefix("--shotzombies="))
+		elif a.begins_with("--lootbar="):
+			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
+		elif a == "--overweight":
+			_shot_over = true
+		elif a == "--junctiondbg":
+			_junction_dbg = true
+		elif a == "--loottest":
+			_loot_autohold = true
+		elif a.begins_with("--junctionpick="):
+			_junction_pick = int(a.trim_prefix("--junctionpick="))
+		elif a == "--vegprobe":
+			_veg_probe = true
+		elif a == "--campprobe":
+			_camp_probe = true
 		elif a == "--perf":
 			_perf = true
 	if _perf:
@@ -827,8 +881,8 @@ func _init_settings() -> void:
 	for k in ["master", "music", "sfx"]:
 		settings[k] = clampf(float(cfg.get_value("audio", k, settings[k])), 0.0, 1.0)
 	settings["fullscreen"] = bool(cfg.get_value("video", "fullscreen", false))
-	settings["res_w"] = int(cfg.get_value("video", "res_w", 1280))
-	settings["res_h"] = int(cfg.get_value("video", "res_h", 720))
+	settings["res_w"] = int(cfg.get_value("video", "res_w", 1600))
+	settings["res_h"] = int(cfg.get_value("video", "res_h", 900))
 	for action in DEFAULT_KEYS:
 		keymap[action] = int(cfg.get_value("keys", action, DEFAULT_KEYS[action]))
 	_apply_volume("master")
@@ -853,8 +907,14 @@ func _apply_video_settings() -> void:
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	var ws := Vector2i(int(settings["res_w"]), int(settings["res_h"]))
-	DisplayServer.window_set_size(ws)
+	# 低于 1600×900 一律抬到 1600×900（并受屏幕可用区限制），保证至少 900p 采样后再放大到窗口
 	var screen := DisplayServer.screen_get_usable_rect()
+	if ws.x < 1600 or ws.y < 900:
+		ws = Vector2i(mini(1600, screen.size.x), mini(900, screen.size.y))
+		settings["res_w"] = ws.x
+		settings["res_h"] = ws.y
+	ws = Vector2i(mini(ws.x, screen.size.x), mini(ws.y, screen.size.y))
+	DisplayServer.window_set_size(ws)
 	DisplayServer.window_set_position(screen.position + (screen.size - ws) / 2)
 
 ## HUD 设置面板即时生效；落盘在面板关闭与退出游戏时
@@ -946,8 +1006,8 @@ func _process(delta: float) -> void:
 					_shot_zombies = 0
 				if _shot_loot != "":
 					_setup_shot_loot(_shot_loot)
-				# 等入场 toast 淡出，避免文字盖住画面
-				_shot_at = 2.6 if _shot_ads else 2.2
+				# 等入场 toast 淡出，避免文字盖住画面；--loottest 要留够 3s 读条时间再截面板
+				_shot_at = 6.0 if _loot_autohold else (2.6 if _shot_ads else 2.2)
 				_shot_t = 0.0
 				return
 			if _shot_sunroof and not combat_active:
@@ -1049,6 +1109,20 @@ func _process(delta: float) -> void:
 				_shot_at = 0.8
 				_shot_t = 0.0
 				return
+			if _veg_probe:
+				# --vegprobe：把新素材并排摆在车前，逐件验收尺寸/朝向/贴图
+				_veg_probe = false
+				_veg_probe_setup()
+				_shot_at = 1.2
+				_shot_t = 0.0
+				return
+			if _camp_probe:
+				# --campprobe：生成支路尽头营地并近距离验收陈设与火光
+				_camp_probe = false
+				_camp_probe_setup()
+				_shot_at = 1.2
+				_shot_t = 0.0
+				return
 			# 剧情可能在截帧准备阶段再次触发，保存前始终收起，避免挡住验收画面
 			if story != null and not _shot_story_shown:
 				story.set_process(false)
@@ -1102,9 +1176,13 @@ func _process(delta: float) -> void:
 	_update_auto_gunners(delta)
 	_update_sit_crew_animations(delta)
 	_update_cabin_fx(delta)
+	_update_carry()
+	_update_junction_choice(delta)
+	if _horde_banner_t > 0.0:
+		_horde_banner_t -= delta
 	if combat_active:
 		trauma = maxf(0.0, trauma - delta * 1.4)
-		_update_loot_interaction()
+		_update_loot_interaction(delta)
 		return
 	# 驻车（F）与设施（E）：车内行走时也必须响应（驻车键=出发），故在行走提前 return 之前读
 	var f := is_key("park")
@@ -1268,6 +1346,43 @@ func _shot_skyline_pose() -> void:
 	_shot_ft_acc = 0.0
 	_shot_ft_n = 0
 
+## --campprobe：在下一个岔口支路尽头生成营地，机位贴近验收陈设/火光/落地
+func _camp_probe_setup() -> void:
+	var n := int(floor(-rv.global_position.z / JUNCTION_EVERY)) + 1
+	var e := _branch_end(n)
+	if not _in_water(e.x, e.z):
+		_spawn_loot_point("wreck", e.x, e.z)
+		_branch_camp(e)
+	_shot_cam_pos = Vector3(e.x + 7.5, ground_height(e.x + 7.5, e.z + 8.0) + 2.3, e.z + 8.0)
+	_shot_cam_look = Vector3(e.x + 1.0, ground_height(e.x, e.z) + 1.0, e.z - 1.0)
+	_shot_cam_fov = 58.0
+	_shot_cam = true
+	_shot_ft_acc = 0.0
+	_shot_ft_n = 0
+
+## --vegprobe：把新素材按真实生成参数并排摆两排，近距离验收尺寸/朝向/贴图/落地
+func _veg_probe_setup() -> void:
+	var cz := rv.global_position.z - 20.0
+	var cx := road_x(cz)
+	var items := [
+		[SHRUB_SCENES[0], 1.0, false], [SHRUB_SCENES[1], 1.0, false], [SHRUB_SCENES[2], 1.0, false],
+		[DEADTRUNK_SCENE, 4.0, true], [ROCK_SCENES[0], 2.4, true], [ROCK_SCENES[1], 2.4, true],
+		[CRATE_SCENE, 0.7, false], [BARREL_SCENE, 0.9, false], [TYRE_SCENE, 0.42, false],
+		[TRASHBAG_SCENE, 0.7, false], [COVERED_CAR_SCENE, 4.6, true], [BARRIER_SCENE, 0.9, false],
+	]
+	for i in items.size():
+		var col := i % 6
+		var row := i / 6
+		var x: float = cx - 6.0 + float(col) * 2.4
+		var z: float = cz - float(row) * 5.0
+		_place_scenery(items[i][0], x, z, items[i][1], items[i][2])
+	_shot_cam_pos = Vector3(cx, ground_height(cx, cz + 9.0) + 1.5, cz + 9.0)
+	_shot_cam_look = Vector3(cx, ground_height(cx, cz) + 0.9, cz - 2.0)
+	_shot_cam_fov = 55.0
+	_shot_cam = true
+	_shot_ft_acc = 0.0
+	_shot_ft_n = 0
+
 ## 截帧：把玩家沿视线方向前移，离开车侧/棚顶的遮挡
 func _push_shot_player_forward(dist: float) -> void:
 	var pb := get_player_body()
@@ -1317,11 +1432,16 @@ func _setup_shot_loot(kind: String) -> void:
 			zombies[i].queue_free()
 			zombies.remove_at(i)
 	# 从店铺正面右前方 3/4 角取景：能看到货架、冰柜和收银台，不被背板/柜台挡死
-	var pos := g + Vector3(-2.8, 0.0, 3.2)
+	# 站位要落在 search.radius（4.5m）内，否则验收帧里 E 提示不出现
+	var pos := g + Vector3(-1.9, 0.0, 2.1)
 	var to_target := (g - pos).normalized()
 	pb.global_position = Vector3(pos.x, ground_height(pos.x, pos.z), pos.z)
 	pb.set("aim_yaw", atan2(-to_target.x, -to_target.z))
 	pb.set("aim_pitch", -0.22)
+	if _shot_over:
+		# 截帧验收负重：建材堆到超限，HUD 出现"负重 xx/xx 超重"，搜刮提示转为不可读条
+		materials = maxf(materials, 60.0)
+		_update_carry()
 
 ## 车内自由视角：PC 按住右键拖动 / 手机单指拖动环顾（不捕获鼠标，左键仍可点设施 UI）
 func _unhandled_input(event: InputEvent) -> void:
@@ -1814,9 +1934,9 @@ func _build_sky() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 0.45
 	environment.fog_enabled = true
-	environment.fog_light_color = _atmo_col("near", Color(0.58, 0.75, 0.9))
-	environment.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00065))
-	environment.fog_sky_affect = 0.12
+	environment.fog_light_color = _atmo_col("near", Color(0.60, 0.70, 0.79))
+	environment.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00034))
+	environment.fog_sky_affect = 0.34
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.62
 	environment.glow_bloom = 0.06
@@ -2115,29 +2235,31 @@ func _update_sun() -> void:
 		"rain":
 			sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.13, 0.16, 0.2), 0.6)
 			sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.3, 0.33, 0.36), 0.6)
-			env.fog_density = 0.006
+			env.fog_density = 0.0028
 			env.fog_light_color = Color(0.4, 0.43, 0.46)
 			sun.light_energy *= 0.55
 		"heavy_rain":
 			sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.1, 0.13, 0.17), 0.75)
 			sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.25, 0.29, 0.33), 0.7)
-			env.fog_density = 0.0095
+			env.fog_density = 0.0042
 			env.fog_light_color = Color(0.32, 0.36, 0.4)
 			sun.light_energy *= 0.38
 		"snow":
 			sky_mat.sky_top_color = sky_mat.sky_top_color.lerp(Color(0.5, 0.57, 0.65), 0.65)
 			sky_mat.sky_horizon_color = sky_mat.sky_horizon_color.lerp(Color(0.76, 0.8, 0.84), 0.7)
-			env.fog_density = 0.009
+			env.fog_density = 0.0040
 			env.fog_light_color = Color(0.67, 0.72, 0.78)
 			sun.light_energy *= 0.6
 		_:
-			env.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00065))
-			env.fog_light_color = _atmo_col("near", Color(0.58, 0.75, 0.9))
+			env.fog_density = float(_atmo_cfg.get("near", {}).get("density", 0.00034))
+			env.fog_light_color = _atmo_col("near", Color(0.60, 0.70, 0.79))
 	# 夜间/低能见度天气自动开灯：聚光远照 + 近场补光，亮度按能见度分级
 	# 以太阳高度判夜，避免 17 点太阳仍高挂却提前切夜景光
 	var dark := elev < -0.06
 	var beams := 1.0 if dark else (0.8 if weather == "fog" else (0.55 if weather in ["heavy_rain", "snow"] else (0.35 if weather == "rain" else 0.0)))
-	headlight.light_energy = 22.0 * beams
+	headlight.light_energy = 30.0 * beams
+	if rv.has_node("HeadlightNear"):
+		(rv.get_node("HeadlightNear") as SpotLight3D).light_energy = 15.0 * beams
 	headlight_fill.light_energy = 6.0 * beams
 	lamp_mat.emission_energy_multiplier = 3.2 if dark else (1.2 if weather != "clear" else 0.0)
 	for l in get_tree().get_nodes_in_group("lamp_light"):
@@ -2146,8 +2268,8 @@ func _update_sun() -> void:
 		# 夜色：雾色压暗，改用月光色环境光保证剪影可辨
 		env.fog_light_color = Color(0.07, 0.09, 0.13)
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.22, 0.27, 0.38)
-		env.ambient_light_energy = 1.6
+		env.ambient_light_color = Color(0.09, 0.12, 0.18)
+		env.ambient_light_energy = 0.65
 	else:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		env.ambient_light_energy = 0.45
@@ -2263,6 +2385,7 @@ var _blade_mesh: ArrayMesh
 var _grass_mat: ShaderMaterial
 var _wind_tex_shader: Shader   # 树风摆：贴图枯枝版（GLB 枯树包）
 var _wind_solid_shader: Shader # 树风摆：纯色版（程序化叶冠/松塔/灌木）
+var _wind_tri_shader: Shader   # 树风摆：世界三平面贴图版（程序化树干/叶冠用 PBR 贴图）
 
 ## 一丛草 = 三片放射交叉的尖叶（根部暗、尖部亮的顶点色），全部草丛共享一份网格
 func _build_grass_asset() -> void:
@@ -2370,6 +2493,72 @@ func _wind_textured_mat(src: StandardMaterial3D, amp: float) -> ShaderMaterial:
 	m.set_shader_parameter("albedo_tex", src.albedo_texture)
 	m.set_shader_parameter("amp", amp)
 	return m
+
+## 世界三平面贴图 + 风摆：程序化树的树皮/叶冠换成 PBR 贴图，按世界坐标铺，不吃球体/圆柱 UV 的极区拉伸
+func _wind_tri_mat(tex_base: String, tint: Color, amp: float, tile: float) -> ShaderMaterial:
+	if _wind_tri_shader == null:
+		_wind_tri_shader = Shader.new()
+		_wind_tri_shader.code = """
+shader_type spatial;
+render_mode cull_disabled, diffuse_toon, specular_toon;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float amp = 0.8;
+uniform float tile = 0.8;
+varying vec3 v_wpos;
+varying vec3 v_wnrm;
+void vertex() {
+	float w = COLOR.r;
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float ph = wpos.x * 0.35 + wpos.z * 0.22;
+	float gust = sin(TIME * 1.4 + ph) * 0.5 + sin(TIME * 0.55 + ph * 1.6) * 0.5;
+	vec3 woff = vec3(gust, 0.0, cos(TIME * 1.1 + ph)) * (amp * w);
+	VERTEX += (inverse(MODEL_MATRIX) * vec4(woff, 0.0)).xyz;
+	v_wpos = wpos;
+	v_wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec3 n = abs(v_wnrm);
+	n = n / max(n.x + n.y + n.z, 0.001);
+	vec3 p = v_wpos * tile;
+	vec3 cx = texture(albedo_tex, p.zy).rgb;
+	vec3 cy = texture(albedo_tex, p.xz).rgb;
+	vec3 cz = texture(albedo_tex, p.xy).rgb;
+	ALBEDO = (cx * n.x + cy * n.y + cz * n.z) * tint.rgb;
+	ROUGHNESS = 0.95;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = _wind_tri_shader
+	m.set_shader_parameter("albedo_tex", _load_tex(tex_base + "_diffuse.jpg"))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("amp", amp)
+	m.set_shader_parameter("tile", tile)
+	return m
+
+## 静态树干部件的贴图材质：世界三平面 + 卡通明暗，跟叶冠的取光方式保持一致
+func _tri_std_mat(tex_base: String, tint: Color, tile: float, rough := 0.95) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _load_tex(tex_base + "_diffuse.jpg")
+	m.albedo_color = tint
+	m.roughness = rough
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * tile
+	m.uv1_triplanar_sharpness = 4.0
+	return m
+
+var _tex_cache: Dictionary = {}
+
+func _load_tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path]
+	var t := load(path) as Texture2D
+	if t != null:
+		_tex_cache[path] = t
+	return t
+
 
 ## 把 PrimitiveMesh 烤成带顶点色的 ArrayMesh：顶点色 r = 风摆权重。
 ## full=true 全部权重 1（叶冠球/松塔整体摇）；false 按高度渐变（下部不动、枝梢满摆）
@@ -2503,24 +2692,103 @@ func _build_rv() -> void:
 	roof_rig.name = "RoofRig"
 	roof_rig.rotation.y = PI   # 抵消 rv_model 的 y=PI，子件仍用 rv 本地坐标（护栏 z 不对称），只继承 x/z 倾斜
 	rv_model.add_child(roof_rig)
+	# 尾门自带的窗面是一块纯黑贴图，白天看就是"车尾开了个洞"：改成装甲双开门 + 窄观察窗，读成封闭车尾
+	var tail_frame_mat := _mat(Color(0.24, 0.23, 0.21))
+	for spec in [
+		[Vector3(1.30, 0.06, 0.05), Vector3(0.0, 0.96, -4.78)],
+		[Vector3(1.30, 0.06, 0.05), Vector3(0.0, -0.02, -4.78)],
+		[Vector3(0.06, 1.04, 0.05), Vector3(-0.62, 0.47, -4.78)],
+		[Vector3(0.06, 1.04, 0.05), Vector3(0.62, 0.47, -4.78)],
+	]:
+		var bar := MeshInstance3D.new()
+		bar.mesh = BoxMesh.new()
+		(bar.mesh as BoxMesh).size = spec[0]
+		bar.material_override = tail_frame_mat
+		bar.position = spec[1]
+		rv_model.add_child(bar)
+	# 两块门板故意错开几厘米：像被撞过、没关严的装甲尾门，而不是一块贴纸
+	var tail_panels := [
+		[Vector3(0.60, 0.96, 0.06), Vector3(0.315, 0.47, -4.79), Color(0.86, 0.62, 0.15)],
+		[Vector3(0.60, 0.96, 0.06), Vector3(-0.318, 0.49, -4.76), Color(0.79, 0.56, 0.13)],
+	]
+	for tp in tail_panels:
+		var pn := MeshInstance3D.new()
+		pn.mesh = BoxMesh.new()
+		(pn.mesh as BoxMesh).size = tp[0]
+		var pmat := _mat(tp[2])
+		pmat.roughness = 0.62
+		pmat.metallic = 0.25
+		pn.material_override = pmat
+		pn.position = tp[1]
+		rv_model.add_child(pn)
+	# 门板横筋 + 中缝压条：给尾门一点结构感，避免大片纯色
+	for rib in [
+		[Vector3(0.58, 0.05, 0.03), Vector3(0.315, 0.72, -4.75)],
+		[Vector3(0.58, 0.05, 0.03), Vector3(0.315, 0.22, -4.75)],
+		[Vector3(0.58, 0.05, 0.03), Vector3(-0.318, 0.74, -4.72)],
+		[Vector3(0.58, 0.05, 0.03), Vector3(-0.318, 0.24, -4.72)],
+		[Vector3(0.05, 0.99, 0.04), Vector3(0.0, 0.47, -4.73)],
+	]:
+		var rb := MeshInstance3D.new()
+		rb.mesh = BoxMesh.new()
+		(rb.mesh as BoxMesh).size = rib[0]
+		rb.material_override = _mat(Color(0.11, 0.11, 0.10))
+		rb.position = rib[1]
+		rv_model.add_child(rb)
+	# 两扇门各一个小观察窗（深色玻璃 + 内侧微亮，读成有玻璃而不是黑洞）
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.07, 0.09, 0.11, 1.0)
+	glass_mat.roughness = 0.12
+	glass_mat.metallic = 0.30
+	glass_mat.metallic_specular = 0.85
+	for gw in [Vector3(0.26, 0.20, 0.02), Vector3(0.24, 0.18, 0.02)]:
+		var tail_glass := MeshInstance3D.new()
+		tail_glass.mesh = BoxMesh.new()
+		(tail_glass.mesh as BoxMesh).size = gw
+		tail_glass.material_override = glass_mat
+		rv_model.add_child(tail_glass)
+		if gw.x > 0.25:
+			tail_glass.position = Vector3(0.315, 0.80, -4.75)
+		else:
+			tail_glass.position = Vector3(-0.318, 0.82, -4.72)
+	# 门铰链：左右各两枚
+	for hx in [-0.60, 0.60]:
+		for hy in [0.32, 0.72]:
+			var hg := MeshInstance3D.new()
+			hg.mesh = BoxMesh.new()
+			(hg.mesh as BoxMesh).size = Vector3(0.07, 0.12, 0.10)
+			hg.material_override = tail_frame_mat
+			hg.position = Vector3(hx, hy, -4.74)
+			rv_model.add_child(hg)
 	rv.position = Vector3(0, GROUND_Y + RV_MODEL_FOOT, 0)
 	headlight = SpotLight3D.new()
 	headlight.light_color = Color(1.0, 0.93, 0.78)
 	headlight.light_energy = 0.0
-	headlight.spot_range = 110.0
-	headlight.spot_angle = 55.0
-	headlight.spot_attenuation = 0.6
+	headlight.spot_range = 105.0
+	headlight.spot_angle = 62.0
+	headlight.spot_attenuation = 0.45
 	headlight.position = Vector3(0, 1.95, -4.5)
-	headlight.rotation_degrees = Vector3(-9, 0, 0)
+	headlight.rotation_degrees = Vector3(-6.5, 0, 0)
 	rv.add_child(headlight)
 	# 近场补光：照亮车头正前方路面，避免聚光灯在近距离只有掠过角而看不清
 	headlight_fill = OmniLight3D.new()
 	headlight_fill.light_color = Color(1.0, 0.9, 0.72)
 	headlight_fill.light_energy = 0.0
-	headlight_fill.omni_range = 16.0
-	headlight_fill.omni_attenuation = 1.4
+	headlight_fill.omni_range = 24.0
+	headlight_fill.omni_attenuation = 1.0
 	headlight_fill.position = Vector3(0, 1.2, -6.5)
 	rv.add_child(headlight_fill)
+	# 近场宽角补光：78° 短射程，把车头前 30m 路面整体提亮，远光聚光负责远处
+	var headlight_near := SpotLight3D.new()
+	headlight_near.name = "HeadlightNear"
+	headlight_near.light_color = Color(1.0, 0.92, 0.78)
+	headlight_near.light_energy = 0.0
+	headlight_near.spot_range = 34.0
+	headlight_near.spot_angle = 78.0
+	headlight_near.spot_attenuation = 0.55
+	headlight_near.position = Vector3(0, 1.9, -4.4)
+	headlight_near.rotation_degrees = Vector3(-17, 0, 0)
+	rv.add_child(headlight_near)
 	_build_interior()
 	_build_underbody_storage()
 	_build_crew()
@@ -2536,6 +2804,11 @@ func _build_interior() -> void:
 	for n in interior.find_children("*", "CollisionObject3D", true, false):
 		n.free()  # 未入树，立即删除避免延迟一帧的推挤
 	rv.add_child(interior)
+	# 地板 / 天花板换成 Poly Haven CC0 的 1k PBR 贴图（GLB 自带的木纹是低分辨率平涂，近看是波浪花纹）
+	# 走世界坐标三平面投影，避免非等比缩放把 UV 拉花
+	_retile_interior(interior, "floor", "res://assets/textures/interior/old_wooden_floor_02", 0.45, 0.78, Color(0.85, 0.82, 0.78))
+	_retile_interior(interior, "ceiling", "res://assets/textures/interior/plywood", 0.42, 0.92, Color(0.76, 0.73, 0.68))
+	# kitchen_top / dash_top 两节点没有可覆盖表面，覆盖会刷 material is null，本轮不动
 	# 仪表与灯具保持清晰可读，但不用高自发光代替实际照明
 	var glow_levels := {"gauge_strip": 0.22, "gauges_face": 0.14, "nav_screen": 0.22, "lamp0": 0.16, "lamp1": 0.16}
 	for glow_name in glow_levels:
@@ -2611,15 +2884,14 @@ func _build_interior() -> void:
 		var seat_mesh: Node3D = interior.find_child(sn, true, false)
 		if seat_mesh != null:
 			seat_mesh.visible = false
-	# steer_col 导入后拆成静态碰撞体与 steer 网格；与方向盘同步移到 drive 动画的腕部高度
-	var steer_col: Node3D = interior.find_child("steer", true, false)
-	if steer_col != null:
-		steer_col.scale.z = 0.25
-		steer_col.position = Vector3(0, -0.115, -2.3375)
+	# 导入方向盘总成：与 drive 动画腕部高度对齐；自带细转向杆与轮盘脱节，隐藏后由程序化转向柱连接
 	var wheel_pivot: Node3D = interior.find_child("wheel_pivot", true, false)
 	if wheel_pivot != null:
 		wheel_pivot.position.y -= 0.115
 		wheel_pivot.position.z += 0.16
+	var steer_col: Node3D = interior.find_child("steer_col", true, false)
+	if steer_col != null:
+		steer_col.visible = false
 	# 生活舱由 _build_life_props 统一布局；隐藏旧床、宽柜台、落地货架、餐桌及依附摆件，避免两套家具叠在一起
 	for part_name in [
 		"bed", "bed_pad", "blanket", "pillow", "roll",
@@ -2766,9 +3038,10 @@ func _build_dust() -> void:
 	var make_mat := func(img: ImageTexture) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(0.72, 0.63, 0.48, 1.0)
+		m.albedo_color = Color(0.72, 0.64, 0.50, 0.10)
 		m.albedo_texture = img
-		m.vertex_color_use_as_albedo = true
+		# 不启用 vertex_color_use_as_albedo：粒子顶点色（color_ramp）在部分驱动下会被当成纯黑直接乘到反照率上，
+		# 结果车尾扬尘不是暖土色而是一团黑洞；改用贴图 alpha 控制淡出，颜色只由 albedo_color 决定
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		return m
@@ -2793,26 +3066,61 @@ func _build_dust() -> void:
 		q.size = Vector2(quad, quad)
 		q.material = mat
 		p.mesh = q
+		# 扬尘用的是透明 billboard，若参与阴影投射会在车尾糊出一块纯黑椭圆（贴地尘团正对车尾门）
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		p.emitting = false
 		return p
 	# 细雾：贴着后轮扬起、快速散开淡出
 	_dust_mat = make_mat.call(soft_tex.call(32))
-	dust = make_emitter.call(90, 1.4, Vector3(1.25, 0.12, 0.18), 1.5, 2.4, 0.6, 1.2, 0.9, _dust_mat)
-	dust.direction = Vector3(0, 0.6, 1)
+	dust = make_emitter.call(40, 1.1, Vector3(1.15, 0.06, 0.20), 1.2, 2.0, 0.28, 0.58, 0.70, _dust_mat)
+	dust.direction = Vector3(0, 0.45, 1)
 	dust.spread = 26.0
-	dust.gravity = Vector3(0, 0.45, 0)
-	dust.position = Vector3(0, 0.22, 4.95)
+	dust.gravity = Vector3(0, 0.6, 0)
+	dust.position = Vector3(0, 0.05, 6.00)
 	rv.add_child(dust)
 	# 粗尘团：更低更慢、更大更淡，补出贴地翻滚的体积感
 	_dust_cloud_mat = make_mat.call(soft_tex.call(48))
-	_dust_cloud = make_emitter.call(26, 2.8, Vector3(1.05, 0.10, 0.30), 0.5, 1.1, 1.4, 2.6, 1.8, _dust_cloud_mat)
+	_dust_cloud = make_emitter.call(16, 2.8, Vector3(1.05, 0.10, 0.30), 0.5, 1.1, 1.4, 2.6, 1.35, _dust_cloud_mat)
 	_dust_cloud.direction = Vector3(0, 0.55, 1)
 	_dust_cloud.spread = 38.0
 	_dust_cloud.gravity = Vector3(0, 0.18, 0)
 	_dust_cloud.damping_min = 0.15
 	_dust_cloud.damping_max = 0.4
-	_dust_cloud.position = Vector3(0, 0.16, 4.85)
+	_dust_cloud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 车尾在 rv 本地 z≈5.38（模型 4.80×RV_SCALE），发射器必须落在车壳外，否则尘片顶在尾门上
+	_dust_cloud.position = Vector3(0, 0.10, 5.90)
 	rv.add_child(_dust_cloud)
+
+func _retile_interior(root: Node3D, node_name: String, tex_base: String, tile: float, rough: float, tint := Color(0.88, 0.86, 0.83)) -> void:
+	var mi := root.find_child(node_name, true, false) as MeshInstance3D
+	if mi == null:
+		return
+	var m := StandardMaterial3D.new()
+	var diff := load(tex_base + "_diff.jpg") as Texture2D
+	if diff == null:
+		return
+	m.albedo_texture = diff
+	m.albedo_color = tint
+	var nor := load(tex_base + "_nor_gl.jpg") as Texture2D
+	if nor != null:
+		m.normal_enabled = true
+		m.normal_texture = nor
+		m.normal_scale = 0.85
+	var r := load(tex_base + "_rough.jpg") as Texture2D
+	if r != null:
+		m.roughness_texture = r
+		m.roughness = rough
+	else:
+		m.roughness = rough
+	# 世界坐标三平面：节点被非等比缩放也不会把贴图拉成条纹
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * tile
+	m.uv1_triplanar_sharpness = 6.0
+	mi.set_surface_override_material(0, m)
+	# 多表面的 GLB 只覆盖 0 号面会让其余面拿到空材质（渲染层会刷 material is null），逐面覆盖
+	if mi.mesh != null and mi.mesh.get_surface_count() > 1:
+		for s in range(1, mi.mesh.get_surface_count()):
+			mi.set_surface_override_material(s, m)
 
 func _add_interior_collision(p_size: Vector3, pos: Vector3) -> void:
 	var body := AnimatableBody3D.new()
@@ -3065,11 +3373,24 @@ func _build_roof_props() -> void:
 		roof_rig.add_child(frame)
 	var lid := MeshInstance3D.new()
 	lid.mesh = BoxMesh.new()
-	lid.mesh.size = Vector3(0.82, 0.04, 0.78)
+	lid.mesh.size = Vector3(0.86, 0.05, 0.82)
 	lid.material_override = pad_mat
-	lid.position = ROOF_ACCESS_POS + Vector3(0.0, 0.37, 0.41)
-	lid.rotation.x = deg_to_rad(72.0)
+	# 天窗盖板闭合压在框内，再由两只铰链与把手把它"装"在车顶，避免悬空斜盖
+	lid.position = ROOF_ACCESS_POS + Vector3(0.0, 0.045, 0.0)
 	roof_rig.add_child(lid)
+	for side in [-1.0, 1.0]:
+		var hinge := MeshInstance3D.new()
+		hinge.mesh = BoxMesh.new()
+		(hinge.mesh as BoxMesh).size = Vector3(0.14, 0.06, 0.07)
+		hinge.material_override = rail_mat
+		hinge.position = ROOF_ACCESS_POS + Vector3(side * 0.28, 0.055, 0.415)
+		roof_rig.add_child(hinge)
+	var handle := MeshInstance3D.new()
+	handle.mesh = BoxMesh.new()
+	(handle.mesh as BoxMesh).size = Vector3(0.26, 0.03, 0.05)
+	handle.material_override = rail_mat
+	handle.position = ROOF_ACCESS_POS + Vector3(0.0, 0.085, -0.30)
+	roof_rig.add_child(handle)
 	# 哨兵踏板：脚下暗圆垫，标识固定哨位
 	for side in [-1.0, 1.0]:
 		var pad := MeshInstance3D.new()
@@ -3155,7 +3476,7 @@ func _build_life_props() -> void:
 	ramp.set_color(0, Color(0.80, 0.80, 0.80))
 	ramp.set_color(1, Color(1.0, 1.0, 1.0))
 	grain_tex.color_ramp = ramp
-	var box := func(size: Vector3, pos: Vector3, color: Color, rough := 0.95) -> void:
+	var box := func(size: Vector3, pos: Vector3, color: Color, rough := 0.95, tex_base := "") -> void:
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = size
@@ -3163,7 +3484,21 @@ func _build_life_props() -> void:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = color
 		m.roughness = rough
-		if rough >= 0.85:
+		# tex_base 非空：走 PBR 贴图（沙发/床垫这类大块软包表面），三平面铺，不吃盒子 UV
+		if tex_base != "":
+			m.albedo_texture = _load_tex(tex_base + "_diffuse.jpg")
+			var nr := _load_tex(tex_base + "_nor_gl.jpg")
+			if nr != null:
+				m.normal_enabled = true
+				m.normal_texture = nr
+				m.normal_scale = 0.8
+			var rg := _load_tex(tex_base + "_rough.jpg")
+			if rg != null:
+				m.roughness_texture = rg
+			m.uv1_world_triplanar = true
+			m.uv1_scale = Vector3.ONE * 0.75
+			m.uv1_triplanar_sharpness = 6.0
+		elif rough >= 0.85:
 			m.albedo_texture = grain_tex
 			m.uv1_triplanar = true
 			m.uv1_scale = Vector3(2.2, 2.2, 2.2)
@@ -3412,11 +3747,11 @@ func _build_life_props() -> void:
 	var lb_z_c := (lb_z_lo + lb_z_hi) * 0.5
 	var lb_len := lb_z_hi - lb_z_lo
 	var lb_seat_x := -0.38
-	box.call(Vector3(0.46, 0.13, lb_len), Vector3(lb_seat_x, 0.02, lb_z_c), bench_skin, 0.68)
-	box.call(Vector3(0.06, 0.44, lb_len), Vector3(-0.57, 0.30, lb_z_c), bench_skin_dk, 0.68)
+	box.call(Vector3(0.46, 0.13, lb_len), Vector3(lb_seat_x, 0.02, lb_z_c), Color(0.80, 0.66, 0.56), 0.68, "res://assets/textures/interior/brown_leather")
+	box.call(Vector3(0.06, 0.44, lb_len), Vector3(-0.57, 0.30, lb_z_c), Color(0.56, 0.47, 0.41), 0.68, "res://assets/textures/interior/brown_leather")
 	box.call(Vector3(0.05, 0.05, lb_len), Vector3(-0.57, 0.54, lb_z_c), bench_wood, 0.8)
 	for i in 3:
-		box.call(Vector3(0.07, 0.34, 0.50), Vector3(-0.55, 0.30, lb_z_c - 0.6 + float(i) * 0.6), bench_skin.lightened(0.04 * float(i)), 0.72)
+		box.call(Vector3(0.07, 0.34, 0.50), Vector3(-0.55, 0.30, lb_z_c - 0.6 + float(i) * 0.6), Color(0.64, 0.54, 0.47).lightened(0.03 * float(i)), 0.72, "res://assets/textures/interior/brown_leather")
 	for leg_z in [lb_z_lo + 0.10, lb_z_c, lb_z_hi - 0.10]:
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(lb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(lb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
@@ -3427,11 +3762,11 @@ func _build_life_props() -> void:
 	var rb_z_c := (rb_z_lo + rb_z_hi) * 0.5
 	var rb_len := rb_z_hi - rb_z_lo
 	var rb_seat_x := 0.92
-	box.call(Vector3(0.46, 0.13, rb_len), Vector3(rb_seat_x, 0.02, rb_z_c), bench_skin, 0.68)
-	box.call(Vector3(0.06, 0.44, rb_len), Vector3(1.26, 0.30, rb_z_c), bench_skin_dk, 0.68)
+	box.call(Vector3(0.46, 0.13, rb_len), Vector3(rb_seat_x, 0.02, rb_z_c), Color(0.80, 0.66, 0.56), 0.68, "res://assets/textures/interior/brown_leather")
+	box.call(Vector3(0.06, 0.44, rb_len), Vector3(1.26, 0.30, rb_z_c), Color(0.56, 0.47, 0.41), 0.68, "res://assets/textures/interior/brown_leather")
 	box.call(Vector3(0.05, 0.05, rb_len), Vector3(1.26, 0.54, rb_z_c), bench_wood, 0.8)
 	for i in 2:
-		box.call(Vector3(0.07, 0.34, 0.56), Vector3(1.23, 0.30, rb_z_c - 0.35 + float(i) * 0.7), bench_skin.lightened(0.04 * float(i)), 0.72)
+		box.call(Vector3(0.07, 0.34, 0.56), Vector3(1.23, 0.30, rb_z_c - 0.35 + float(i) * 0.7), Color(0.64, 0.54, 0.47).lightened(0.03 * float(i)), 0.72, "res://assets/textures/interior/brown_leather")
 	for leg_z in [rb_z_lo + 0.10, rb_z_c, rb_z_hi - 0.10]:
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x - 0.16, -0.19, leg_z), bench_leg_col, 0.5)
 		box.call(Vector3(0.06, 0.42, 0.06), Vector3(rb_seat_x + 0.16, -0.19, leg_z), bench_leg_col, 0.5)
@@ -3597,54 +3932,121 @@ func _build_life_props() -> void:
 	_add_interior_collision(Vector3(0.37, 0.62, 0.06), Vector3(1.07, -0.09, 1.75 - 0.02))
 	_add_interior_collision(Vector3(0.06, 0.02, 0.40), Vector3(0.90, 0.17, (0.90 + 1.30) * 0.5))
 	_add_interior_collision(Vector3(0.06, 0.02, 0.40), Vector3(0.90, 0.17, (1.35 + 1.75) * 0.5))
-	# 驾驶区：真皮方向盘 + 全车真皮座椅（替换导入的细铁环与蓝色方块椅）
-	var leather := Color(0.12, 0.11, 0.11)
-	var chrome := Color(0.30, 0.30, 0.32)
-	var steer_ref := interior.find_child("steer", true, false) as Node3D
-	var wheel_c := Vector3(0.0, -0.115, -2.34)
-	if steer_ref != null:
-		wheel_c = steer_ref.position
-		steer_ref.visible = false
-	var wheel_root := Node3D.new()
-	wheel_root.position = wheel_c
-	wheel_root.rotation.x = PI * 0.5
-	interior.add_child(wheel_root)
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.09, 0.08, 0.08)
-	rim_mat.roughness = 0.58
-	var rim := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.155
-	tm.outer_radius = 0.20
-	tm.rings = 28
-	tm.ring_segments = 12
-	rim.mesh = tm
-	rim.material_override = rim_mat
-	wheel_root.add_child(rim)
-	var hub_mat := StandardMaterial3D.new()
-	hub_mat.albedo_color = chrome
-	hub_mat.metallic = 0.65
-	hub_mat.roughness = 0.30
-	var hub := MeshInstance3D.new()
-	var hm := CylinderMesh.new()
-	hm.top_radius = 0.055
-	hm.bottom_radius = 0.062
-	hm.height = 0.05
-	hub.mesh = hm
-	hub.material_override = hub_mat
-	wheel_root.add_child(hub)
-	for ang in [0.0, PI, PI * 1.5]:
-		var dir := Vector3(cos(ang), sin(ang), 0.0)
-		var spoke := MeshInstance3D.new()
-		var sm := CylinderMesh.new()
-		sm.top_radius = 0.016
-		sm.bottom_radius = 0.016
-		sm.height = 0.145
-		spoke.mesh = sm
-		spoke.material_override = hub_mat
-		spoke.position = dir * 0.095
-		spoke.basis = Basis(Quaternion(Vector3.UP, dir))
-		wheel_root.add_child(spoke)
+	# 驾驶舱细节：仪表台软包/出风口/手套箱、中控台与档把、方向盘皮革轮圈与转向柱
+	var dash_soft := Color(0.20, 0.19, 0.18)
+	var dash_plastic := Color(0.27, 0.255, 0.24)
+	var trim_metal := Color(0.45, 0.43, 0.38)
+	var leather := Color(0.34, 0.25, 0.19)
+	var leather_dark := Color(0.19, 0.14, 0.11)
+	var stitch := Color(0.52, 0.44, 0.34)
+	var chrome := Color(0.42, 0.42, 0.44)
+	# 导入仪表台改暖灰塑料，压掉清漆反天空的蓝
+	for dash_name in ["dash", "dash_top"]:
+		var dmi := interior.find_child(dash_name, true, false) as MeshInstance3D
+		if dmi != null:
+			var dm := StandardMaterial3D.new()
+			dm.albedo_color = dash_plastic if dash_name == "dash" else dash_soft
+			dm.metallic = 0.0
+			dm.roughness = 0.78
+			dmi.material_override = dm
+	# 台面软包 + 前唇圆角
+	box.call(Vector3(2.52, 0.06, 0.62), Vector3(0.0, 0.60, -3.70), dash_soft, 0.55)
+	var lip: MeshInstance3D = cyl.call(0.030, 0.030, 2.52, Vector3(0.0, 0.60, -3.39), dash_soft, 0.55)
+	lip.rotation.z = PI * 0.5
+	# 前脸金属饰条 + 右侧出风口（风口凹槽 + 三道横叶）
+	box.call(Vector3(2.30, 0.018, 0.014), Vector3(0.0, 0.30, -3.356), trim_metal, 0.35)
+	for vx in [0.38, 0.62, 0.86]:
+		box.call(Vector3(0.17, 0.10, 0.02), Vector3(vx, 0.43, -3.355), Color(0.07, 0.07, 0.075), 0.75)
+		for vi in 3:
+			box.call(Vector3(0.15, 0.008, 0.020), Vector3(vx, 0.402 + float(vi) * 0.024, -3.345), trim_metal, 0.4)
+	# 手套箱门板 + 缝线 + 拉手
+	box.call(Vector3(0.60, 0.22, 0.02), Vector3(0.62, 0.12, -3.356), dash_plastic, 0.65)
+	box.call(Vector3(0.55, 0.012, 0.006), Vector3(0.62, 0.22, -3.344), Color(0.09, 0.09, 0.095), 0.8)
+	box.call(Vector3(0.12, 0.026, 0.03), Vector3(0.62, 0.17, -3.342), trim_metal, 0.35)
+	# 仪表罩：黑色内衬 + 上沿遮光檐
+	box.call(Vector3(0.78, 0.24, 0.05), Vector3(-0.55, 0.70, -3.470), Color(0.08, 0.08, 0.085), 0.7)
+	box.call(Vector3(0.82, 0.04, 0.24), Vector3(-0.55, 0.83, -3.52), dash_soft, 0.55)
+	# 中控屏背板 + 底座，避免屏幕浮在台面上
+	box.call(Vector3(0.34, 0.18, 0.04), Vector3(-0.28, 0.73, -3.470), Color(0.07, 0.07, 0.075), 0.55)
+	box.call(Vector3(0.30, 0.06, 0.15), Vector3(-0.28, 0.62, -3.405), dash_plastic, 0.65)
+	# 中央扶手箱：箱体 + 软包盖 + 缝线 + 杯架
+	box.call(Vector3(0.34, 0.32, 1.30), Vector3(0.0, -0.235, -2.52), Color(0.16, 0.15, 0.14), 0.72)
+	box.call(Vector3(0.38, 0.07, 1.34), Vector3(0.0, -0.045, -2.52), leather, 0.52)
+	box.call(Vector3(0.02, 0.006, 0.62), Vector3(0.0, -0.006, -2.55), leather_dark, 0.65)
+	for sx in [-0.17, 0.17]:
+		box.call(Vector3(0.008, 0.004, 1.26), Vector3(sx, -0.006, -2.52), stitch, 0.4)
+	for cz in [-2.18, -1.99]:
+		var cup := MeshInstance3D.new()
+		var cm := TorusMesh.new()
+		cm.inner_radius = 0.040
+		cm.outer_radius = 0.056
+		cup.mesh = cm
+		var cup_mat := StandardMaterial3D.new()
+		cup_mat.albedo_color = Color(0.09, 0.09, 0.10)
+		cup_mat.roughness = 0.5
+		cup.material_override = cup_mat
+		cup.position = Vector3(0.07, -0.028, cz)
+		interior.add_child(cup)
+	# 档把：防尘罩 + 倾斜金属杆 + 真皮球头（中控台前段）
+	var boot: MeshInstance3D = cyl.call(0.045, 0.080, 0.09, Vector3(0.07, -0.015, -2.45), Color(0.08, 0.08, 0.085), 0.6)
+	boot.set_meta("keep", true)
+	var lever: MeshInstance3D = cyl.call(0.016, 0.020, 0.28, Vector3(0.07, 0.105, -2.45), trim_metal, 0.32)
+	lever.rotation.x = -0.20
+	var knob := MeshInstance3D.new()
+	var km := SphereMesh.new()
+	km.radius = 0.060
+	km.height = 0.100
+	knob.mesh = km
+	var knob_mat := StandardMaterial3D.new()
+	knob_mat.albedo_color = leather_dark
+	knob_mat.roughness = 0.48
+	knob.material_override = knob_mat
+	knob.position = Vector3(0.07, 0.255, -2.478)
+	interior.add_child(knob)
+	# 中控台与仪表台碰撞：防止第一人称走进台面内部看到破面
+	_add_interior_collision(Vector3(0.40, 0.50, 1.36), Vector3(0.0, -0.18, -2.52))
+	_add_interior_collision(Vector3(2.60, 1.00, 0.76), Vector3(0.0, 0.10, -3.72))
+	_add_interior_collision(Vector3(0.62, 1.15, 0.72), Vector3(-0.55, 0.0, -2.80))
+	_add_interior_collision(Vector3(0.62, 1.15, 0.72), Vector3(0.55, 0.0, -3.33))
+	# 方向盘：隐藏导入细铁圈，套真皮轮圈；金属轮毂/辐条改材质；补转向柱与护罩
+	var wheel_pivot: Node3D = interior.find_child("wheel_pivot", true, false)
+	if wheel_pivot != null:
+		wheel_pivot.scale = Vector3.ONE * 0.78   # 导入轮盘直径偏大，缩到与 drive 手位匹配
+		var old_rim := wheel_pivot.find_child("wheel", true, false) as MeshInstance3D
+		if old_rim != null:
+			old_rim.visible = false
+		var rim_mat := StandardMaterial3D.new()
+		rim_mat.albedo_color = Color(0.09, 0.08, 0.08)
+		rim_mat.roughness = 0.50
+		var rim := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.190
+		tm.outer_radius = 0.238
+		tm.rings = 32
+		tm.ring_segments = 14
+		rim.mesh = tm
+		rim.material_override = rim_mat
+		rim.rotation.x = PI * 0.5
+		wheel_pivot.add_child(rim)
+		var wheel_metal := StandardMaterial3D.new()
+		wheel_metal.albedo_color = Color(0.40, 0.40, 0.42)
+		wheel_metal.metallic = 0.70
+		wheel_metal.roughness = 0.30
+		for part_name in ["hub", "spoke0", "spoke1", "spoke2"]:
+			var pmi := wheel_pivot.find_child(part_name, true, false) as MeshInstance3D
+			if pmi != null:
+				pmi.material_override = wheel_metal
+		# 转向柱：从仪表台斜向下接到轮毂，轮盘不再悬空
+		var col_a := Vector3(-0.55, 0.50, -3.50)
+		var col_b := Vector3(-0.55, 0.64, -3.10)
+		var col_dir := (col_b - col_a).normalized()
+		var col: MeshInstance3D = cyl.call(0.058, 0.068, col_a.distance_to(col_b), (col_a + col_b) * 0.5, Color(0.10, 0.10, 0.11), 0.55)
+		col.basis = Basis(Quaternion(Vector3.UP, col_dir))
+		box.call(Vector3(0.24, 0.20, 0.22), Vector3(-0.55, 0.50, -3.44), Color(0.12, 0.12, 0.13), 0.65)
+		# 左右拨杆
+		for st_x in [-0.02, 0.02]:
+			var stalk: MeshInstance3D = cyl.call(0.008, 0.011, 0.16, Vector3(-0.55 + st_x, 0.60, -3.06), Color(0.08, 0.08, 0.09), 0.5)
+			stalk.rotation.x = PI * 0.5
 	# 真皮座椅：隐藏导入座椅，按原 x/z 位置生成座垫 + 后仰靠背 + 头枕 + 侧翼
 	# 导入座椅网格名被自动化，按包围盒中心落在驾驶区识别并隐藏，再用程序化真皮座椅替换
 	for mi in interior.find_children("*", "MeshInstance3D", true, false):
@@ -3678,26 +4080,53 @@ func _build_life_props() -> void:
 		mi.position = pos
 		mi.rotation.x = rot_x
 		root.add_child(mi)
-	# 主驾 z=-2.85（drive 动画定版位）、副驾 z=-3.05（sit 髋部在 root 后 0.33）
+	# 主驾 z=-2.85（drive 动画定版位）、副驾 z=-3.38（sit 髋部在 root 后 0.33）
+	var seat_roll := func(root: Node3D, radius: float, length: float, pos: Vector3, color: Color) -> void:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = radius
+		cm.bottom_radius = radius
+		cm.height = length
+		mi.mesh = cm
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.55
+		mi.material_override = m
+		mi.position = pos
+		mi.rotation.z = PI * 0.5
+		root.add_child(mi)
 	for spx in [Vector2(-0.55, -2.85), Vector2(0.55, -3.38)]:
 		var sr := Node3D.new()
 		sr.position = Vector3(spx.x, -0.42, spx.y)
 		interior.add_child(sr)
-		# 金属底座
-		seat_part.call(sr, Vector3(0.40, 0.18, 0.40), Vector3(0, -0.03, 0.02), Color(0.18, 0.18, 0.19), 0.0, 0.5)
-		# 座垫
+		# 金属滑轨 + 底座
+		for rx in [-0.18, 0.18]:
+			seat_part.call(sr, Vector3(0.045, 0.03, 0.50), Vector3(rx, -0.125, -0.02), chrome, 0.0, 0.7)
+		seat_part.call(sr, Vector3(0.40, 0.16, 0.40), Vector3(0, -0.03, 0.02), Color(0.18, 0.18, 0.19), 0.0, 0.5)
+		# 座垫：主体 + 前缘圆枕 + 中间缝线
 		seat_part.call(sr, Vector3(0.54, 0.14, 0.54), Vector3(0, 0.09, 0.02), leather)
-		# 靠背（后仰 12°）
+		seat_roll.call(sr, 0.070, 0.54, Vector3(0, 0.09, 0.275), leather)
+		seat_part.call(sr, Vector3(0.012, 0.004, 0.46), Vector3(0, 0.162, 0.02), stitch)
+		# 靠背（后仰 12°）：主体 + 腰部横缝 + 腰托
 		seat_part.call(sr, Vector3(0.54, 0.62, 0.12), Vector3(0, 0.40, 0.22), leather, -0.21)
-		# 头枕
+		seat_part.call(sr, Vector3(0.42, 0.012, 0.008), Vector3(0, 0.36, 0.285), stitch, -0.21)
+		seat_part.call(sr, Vector3(0.42, 0.012, 0.008), Vector3(0, 0.56, 0.243), stitch, -0.21)
+		seat_part.call(sr, Vector3(0.34, 0.12, 0.07), Vector3(0, 0.31, 0.305), leather.darkened(0.10), -0.21)
+		# 头枕 + 立柱
 		seat_part.call(sr, Vector3(0.28, 0.16, 0.11), Vector3(0, 0.74, 0.27), leather, -0.21)
-		# 座垫侧翼 + 靠背侧翼
-		for sx in [-0.27, 0.27]:
-			seat_part.call(sr, Vector3(0.06, 0.16, 0.52), Vector3(sx, 0.11, 0.02), leather)
-			seat_part.call(sr, Vector3(0.06, 0.58, 0.11), Vector3(sx, 0.40, 0.23), leather, -0.21)
-		# 头枕立柱
 		for sx in [-0.11, 0.11]:
 			seat_part.call(sr, Vector3(0.022, 0.10, 0.022), Vector3(sx, 0.65, 0.25), chrome, 0.0, 0.6)
+		# 座垫/靠背侧翼
+		for sx in [-0.27, 0.27]:
+			seat_part.call(sr, Vector3(0.06, 0.16, 0.52), Vector3(sx, 0.11, 0.02), leather.darkened(0.08))
+			seat_part.call(sr, Vector3(0.06, 0.58, 0.11), Vector3(sx, 0.40, 0.23), leather.darkened(0.08), -0.21)
+		# 靠背后视面：内嵌软包 + 地图袋，避免后排只看到一块黑板
+		seat_part.call(sr, Vector3(0.38, 0.38, 0.018), Vector3(0, 0.38, 0.294), leather.darkened(0.18), -0.21)
+		seat_part.call(sr, Vector3(0.36, 0.24, 0.015), Vector3(0, 0.28, 0.302), leather.darkened(0.24), -0.21)
+		seat_part.call(sr, Vector3(0.32, 0.018, 0.026), Vector3(0, 0.40, 0.304), leather.darkened(0.06), -0.21)
+		# 安全带：肩带 + 锁扣
+		seat_part.call(sr, Vector3(0.07, 0.60, 0.014), Vector3(0.12, 0.42, 0.292), Color(0.07, 0.07, 0.075), -0.21)
+		seat_part.call(sr, Vector3(0.10, 0.055, 0.03), Vector3(0.12, 0.14, 0.30), chrome, 0.0, 0.6)
 
 ## 车内宠物角：尾墙中央软垫 + 按 pet_species 摆放的静态猫狗兔（内饰本地坐标，地板顶 y=-0.4）
 func _refresh_pet_corner() -> void:
@@ -3877,10 +4306,11 @@ func _on_crew_visibility_changed(f: Node3D) -> void:
 	if char == null:
 		return
 	var active := f.is_visible_in_tree()
+	var duty := String(f.get_meta("duty", ""))
 	var anim := char.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if anim != null:
-		# 坐姿生活位由主场景低频推进；射手与主角保持逐帧动画
-		anim.active = active and String(f.get_meta("duty", "")) != "sit"
+		# 坐姿生活位由主场景低频推进；射手与主角保持逐帧动画；驾驶位即使不可见也保持 drive 姿势
+		anim.active = (active or duty == "drive") and duty != "sit"
 	var lively := char.get_node_or_null("CharLively") as CharLively
 	if lively != null:
 		lively.set_process(active)
@@ -3981,6 +4411,7 @@ func _build_driver() -> void:
 	var char: Node3D = CharUtil.instantiate("hero", "drive")["node"]
 	char.name = "Char"
 	fig.add_child(char)
+	fig.set_meta("duty", "drive")   # 驾驶姿态必须保持动画激活，否则停在静息站姿
 	fig.visible = false
 	fig.visibility_changed.connect(_on_crew_visibility_changed.bind(fig))
 	rv.add_child(fig)
@@ -4474,6 +4905,12 @@ void fragment() {
 	// 轻晕影：压住四角，视线聚焦画面中部
 	float vig = smoothstep(0.85, 0.32, length(uv - 0.5));
 	col *= mix(1.0 - vignette, 1.0, vig);
+	// 色彩分级：暗部压青、亮部偏暖、轻微去饱和与 S 曲线，把写实贴图与卡通色块拉到同一色阶
+	float lum2 = dot(col, vec3(0.299, 0.587, 0.114));
+	col += vec3(0.006, 0.016, 0.030) * (1.0 - smoothstep(0.0, 0.55, lum2));
+	col += vec3(0.026, 0.012, -0.004) * smoothstep(0.45, 1.0, lum2);
+	col = mix(vec3(lum2), col, 0.94);
+	col = mix(col, col * col * (3.0 - 2.0 * col), 0.22);
 	COLOR = vec4(col, 1.0);
 }
 """
@@ -5017,7 +5454,7 @@ func _update_zombies(delta: float) -> void:
 	var zm := float((_threat_cfg.get("zone_mult", {}) as Dictionary).get(zone_at(rv.global_position.z), 1.0))
 	var tm := float(_threat_cfg.get("night_mult" if is_night() else "day_mult", 1.0))
 	var pm := float(pace.get("density", 1.0))
-	var density := clampf(zm * tm * pm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2)))
+	var density := clampf(zm * tm * pm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2))) * maxf(0.2, risk_mult)
 	var max_alive := int(pace.get("max_alive", _threat_cfg.get("max_alive", 48)))
 	# 最后 1.5km 进入方舟防区，只停止刷怪，旧丧尸仍须正常回收
 	if dist_km >= GOAL_KM - 1.5:
@@ -5046,10 +5483,18 @@ func _update_zombies(delta: float) -> void:
 	# 成群：一只丧尸开始冲锋会把附近游荡者一起拉进狂暴
 	if hunter_near:
 		var hr := float(pace.get("horde_radius", _threat_cfg.get("horde_radius", 24.0)))
+		var pulled := 0
 		for z in zombies:
 			if is_instance_valid(z) and not z.is_hunting() and not z.dead \
 					and z.global_position.distance_squared_to(hunter_pos) < hr * hr:
 				z.alert_horde()
+				pulled += 1
+		# 成群成型且已经贴到附近才弹横幅：至少 3 只被一起拉进狂暴、猎手在 60m 内、12s 内不重复弹
+		if pulled >= 3 and _horde_banner_t <= 0.0 and hud != null \
+				and hunter_pos.distance_to(rv.global_position) < 60.0:
+			hud.show_horde("尸潮来袭！×%d" % (pulled + 1))
+			_horde_banner_t = 12.0
+			trauma = minf(trauma + 0.35, 1.0)
 
 ## 里程紧张曲线：取当前里程所处的阶段配置（world.json threat.pacing）
 func _pacing() -> Dictionary:
@@ -5171,8 +5616,8 @@ func _update_raiders(delta: float) -> void:
 	# 方舟防区停刷；未到里程或人数达上限只冷却计时
 	var in_ark_zone: bool = dist_km >= GOAL_KM - 1.5
 	if not in_ark_zone and dist_km >= RAIDER_MIN_KM and raider_timer <= 0.0 and raiders.size() < RAIDER_MAX_ALIVE:
-		# 越接近终点遇袭越频繁（45s → 20s）
-		raider_timer = lerpf(45.0, 20.0, clampf((dist_km - RAIDER_MIN_KM) / (GOAL_KM - RAIDER_MIN_KM), 0.0, 1.0))
+		# 越接近终点遇袭越频繁（45s → 20s）；抄支路时按 risk_mult 缩短间隔
+		raider_timer = lerpf(45.0, 20.0, clampf((dist_km - RAIDER_MIN_KM) / (GOAL_KM - RAIDER_MIN_KM), 0.0, 1.0)) / maxf(0.25, risk_mult)
 		_spawn_raider_squad()
 	# 反向遍历回收（与丧尸同一范式）
 	for i in range(raiders.size() - 1, -1, -1):
@@ -5208,7 +5653,7 @@ func raider_hit_rv(dmg: float, _pos: Vector3) -> void:
 	durability = maxf(0.0, durability - dmg)
 	add_trauma(0.15)
 	hud.update_stats(self)
-	sfx.play3d("gunshot", rv.global_position, 0.7, 0.12)
+	# 枪声由开枪的掠夺者本体在 _fire() 中按世界坐标播放；此处不再贴车位补一声
 
 ## 掠夺者被击毙掉落：弹药或食物（路面物资，房车靠近自动拾取）
 func spawn_raider_loot(pos: Vector3) -> void:
@@ -5398,11 +5843,15 @@ func set_crew_driving(v: bool) -> void:
 		if crew_driving:
 			f.position = Vector3(-0.55, -0.42, -2.85) * INTERIOR_SCALE
 			f.rotation.y = PI
+			f.set_meta("duty_prev", f.get_meta("duty", ""))
+			f.set_meta("duty", "drive")
+			driver_anim.active = true
 			driver_anim.play("drive", 0.15)
 			lb.text = "%s · 代驾" % crew_members[0].get("name", "")
 		else:
 			f.position = f.get_meta("home_pos")
 			f.rotation.y = float(f.get_meta("face", 0.0))
+			f.set_meta("duty", f.get_meta("duty_prev", "sit"))
 			driver_anim.play("sit", 0.15)
 			lb.text = "%s · %s" % [crew_members[0].get("name", ""), f.get_meta("duty_label")]
 	if driver_figure != null:
@@ -6207,13 +6656,14 @@ func _nearest_loot_point(pb: Node3D) -> Node:
 			best = p
 	return best
 
-## 下车交互：提示 + E 打开/关闭搜刮面板；走远自动收起
-func _update_loot_interaction() -> void:
+## 下车交互：提示 + 按住 E 读条（3s）→ 搜刮面板；走远自动收起
+func _update_loot_interaction(delta: float) -> void:
 	var pb := get_player_body()
 	if pb == null or int(pb.get("mode")) != 0:
 		if _loot_target != null and not looting:
 			_loot_target = null
 			hud.set_interact_prompt("")
+		_loot_hold = 0.0
 		return
 	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
 	if looting:
@@ -6230,15 +6680,78 @@ func _update_loot_interaction() -> void:
 	var near = _nearest_loot_point(pb)
 	if near != _loot_target:
 		_loot_target = near
-		hud.set_interact_prompt("" if near == null else "%s 搜刮 %s" % [key_name("interact"), String(near.label)])
-	var e := is_key("interact")
-	if e and not _loot_e and _loot_target != null:
-		open_loot(_loot_target)
+		_loot_hold = 0.0
+	var cur := "" if _loot_target == null else _loot_prompt(String(_loot_target.label), 0.0)
+	if near != _loot_target or hud.interact_label.text != cur:
+		hud.set_interact_prompt(cur)
+	var e := is_key("interact") or _loot_autohold
+	if _loot_target == null:
+		_loot_hold = 0.0
+		_loot_e = e
+		return
+	var label := String(_loot_target.label)
+	if _shot_loot_bar > 0.0:
+		# 截帧验收：把读条固定在某档，只出提示条不弹面板
+		hud.set_interact_prompt("" if _over_carry else _loot_prompt(label, _shot_loot_bar))
+		_loot_e = true
+		return
+	if e and _over_carry:
+		# 负重已满：读条不启动，直接给出可执行的解法（回营地卸货）
+		_loot_hold = 0.0
+		hud.set_interact_prompt(_loot_prompt(label, 0.0))
+		_loot_e = e
+		return
+	if e:
+		# 贴脸丧尸会打断读条：站着翻箱子被摸到就该付出代价
+		for z in zombies:
+			if is_instance_valid(z) and not z.dead and (z as Node3D).global_position.distance_to(pb.global_position) < 1.8:
+				if _loot_hold > 0.2:
+					hud.toast("搜刮被打断：丧尸贴到身上了")
+				_loot_hold = 0.0
+				hud.set_interact_prompt(_loot_prompt(label, 0.0))
+				_loot_e = e
+				return
+		_loot_hold += delta
+		# 读条期间每 LOOT_NOISE_STEP 秒出一次声：翻箱倒柜的动静会把附近丧尸引过来
+		_loot_noise_t -= delta
+		if _loot_noise_t <= 0.0:
+			_loot_noise_t = LOOT_NOISE_STEP
+			var npos: Vector3 = (_loot_target as Node3D).global_position
+			var npulse := float(_survival_cfg.get("search", {}).get("noise", 55.0)) * 0.55
+			for z in zombies:
+				if is_instance_valid(z):
+					z.on_engine_noise(npos, npulse)
+		var p := clampf(_loot_hold / LOOT_HOLD, 0.0, 1.0)
+		hud.set_interact_prompt(_loot_prompt(label, p))
+		if _loot_hold >= LOOT_HOLD:
+			_loot_hold = 0.0
+			open_loot(_loot_target)
+	else:
+		# 松手回退：读条不是一键完成，被丧尸逼退就得重新开始
+		_loot_hold = maxf(0.0, _loot_hold - delta * 2.0)
+		hud.set_interact_prompt(_loot_prompt(label, _loot_hold / LOOT_HOLD))
 	_loot_e = e
 
-## 打开搜刮：耗油 + 耗时 + 噪音惊动附近丧尸（下车有代价）
+## 搜刮提示文案：超重时直接说清"为什么按了没用"，否则给这类点位名与读条档位
+func _loot_prompt(label: String, p: float) -> String:
+	var k := key_name("interact")
+	if _over_carry:
+		return "%s 搜刮 %s · 负重已满 %d/%d（回营地卸货）" % [k, label, int(carry_weight()), int(weight_cap())]
+	if p > 0.01:
+		return "%s 搜刮 %s  %s %d%%" % [k, label, _hold_bar(p), int(p * 100.0)]
+	return "%s 搜刮 %s" % [k, label]
+
+## 读条进度条：纯 ASCII，避免缺字形
+func _hold_bar(p: float) -> String:
+	var filled := clampi(roundi(p * 10.0), 0, 10)
+	return "[" + "#".repeat(filled) + "-".repeat(10 - filled) + "]"
+
+## 打开搜刮：耗时 + 耗油 + 噪音惊动附近丧尸（读条已在交互里完成，这里结算代价）
 func open_loot(p) -> void:
 	if looting or not is_instance_valid(p) or p.items.is_empty():
+		return
+	if carry_weight() > weight_cap():
+		hud.toast("负重已满 %d/%d：回营地卸货再搜刮" % [int(carry_weight()), int(weight_cap())])
 		return
 	looting = true
 	_loot_target = p
@@ -6250,6 +6763,14 @@ func open_loot(p) -> void:
 	for z in zombies:
 		if is_instance_valid(z):
 			z.on_engine_noise((p as Node3D).global_position, noise)
+	risk_mult = maxf(risk_mult, 1.25)
+	_risk_t = maxf(_risk_t, 20.0)
+	if _loot_autohold:
+		var hunting := 0
+		for z in zombies:
+			if is_instance_valid(z) and z.is_hunting():
+				hunting += 1
+		print("[LOOTTEST] open ok items=%d zombies=%d hunting=%d fuel=%.1f" % [p.items.size(), zombies.size(), hunting, fuel])
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.set_interact_prompt("")
 	_loot_head = "%s · 搜刮消耗 %.0f 燃料" % [String(p.label), spent]
@@ -6295,6 +6816,90 @@ func close_loot() -> void:
 	hud.set_interact_prompt("")
 	if combat_active:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+## 负重：物资按单位重量折算（建材最沉、弹药最轻），上限随队伍人数小幅提升
+func carry_weight() -> float:
+	return food * float(WEIGHT_PER["food"]) + water * float(WEIGHT_PER["water"]) \
+		+ materials * float(WEIGHT_PER["materials"]) + parts * float(WEIGHT_PER["parts"]) \
+		+ ammo_reserve * float(WEIGHT_PER["ammo"])
+
+func weight_cap() -> float:
+	return 160.0 + float(crew) * 15.0
+
+## 超重惩罚：步行/冲刺线性掉速（最多 -35%），并缓存给 HUD 与搜刮守卫
+func _update_carry() -> void:
+	var w := carry_weight()
+	var cap := maxf(1.0, weight_cap())
+	_over_carry = w > cap
+	var over := w / cap
+	move_mult = 1.0 if over <= 1.0 else clampf(1.0 - (over - 1.0) * 0.5, 0.65, 1.0)
+
+## 岔路口抉择：驶近土路岔口时弹提示 —— 1 绕进支路（在支路尽头标出补给点，风险↑60s）/ 2 直行通过（风险回落 45s）
+## 十字路口（kind=1）不参与：路还在，照常直行；抉择只针对"要不要为补给多绕一段土路"
+func _update_junction_choice(delta: float) -> void:
+	if _risk_t > 0.0:
+		_risk_t -= delta
+		if _risk_t <= 0.0:
+			risk_mult = 1.0
+	if game_over or story_active or parked or rv == null or combat_active:
+		return
+	var rvz := rv.global_position.z
+	var cand := 0.0
+	var cand_n := 0
+	var js: Array = junctions_in(rvz, rvz - 48.0)
+	for j in js:
+		if int(j.get("kind", 1)) != 0:
+			continue
+		var jz := float(j.get("z", 0.0))
+		if _junction_done.has(snappedf(jz, 1.0)):
+			continue
+		if jz <= rvz + 1.0 and jz >= rvz - 48.0 and (cand == 0.0 or jz > cand):
+			cand = jz
+			cand_n = int(round(-jz / JUNCTION_EVERY))
+	_junction_cur = cand
+	if _junction_dbg:
+		_jdbg_t -= delta
+		if _jdbg_t <= 0.0:
+			_jdbg_t = 1.0
+			print("[JUNC] rvz=%.1f cand=%.1f ahead=%.1f risk=%.2f done=%d" % [rvz, cand, rvz - cand, risk_mult, _junction_done.size()])
+	if cand == 0.0:
+		return
+	var k1 := Input.is_physical_key_pressed(KEY_1) or Input.is_key_pressed(KEY_1)
+	var k2 := Input.is_physical_key_pressed(KEY_2) or Input.is_key_pressed(KEY_2)
+	var pick := 0
+	if k1 and not _j_down:
+		pick = 1
+	elif k2 and not _j_down:
+		pick = 2
+	_j_down = k1 or k2
+	if _junction_pick > 0:
+		pick = _junction_pick
+		_junction_pick = 0
+	var ahead := rvz - cand
+	if pick == 1:
+		_junction_done[snappedf(cand, 1.0)] = true
+		# 支路尽头补一个废车搜刮点：绕路才有物资，代价是被尸群盯上
+		var e := _branch_end(cand_n)
+		if e.x < INF:
+			_spawn_loot_point("wreck", e.x, e.z)
+			_branch_camp(e)
+		risk_mult = 1.5
+		_risk_t = 60.0
+		print("[JUNCPICK] short at z=%.1f end=(%.1f,%.1f) risk=%.2f loots=%d" % [cand, e.x, e.z, risk_mult,
+			get_tree().get_nodes_in_group("loot_point").size()])
+		hud.toast("绕进支路：尽头标出补给点，尸群更密（60s）")
+		hud.set_interact_prompt("")
+		return
+	if pick == 2:
+		_junction_done[snappedf(cand, 1.0)] = true
+		risk_mult = 0.85
+		_risk_t = 45.0
+		print("[JUNCPICK] safe at z=%.1f risk=%.2f" % [cand, risk_mult])
+		hud.toast("直行通过：稳（45s）")
+		hud.set_interact_prompt("")
+		return
+	if ahead > 0.0 and ahead < 48.0:
+		hud.set_interact_prompt("岔路口 %dm：1 绕进支路找补给（危险↑）  2 直行通过（稳）" % int(ahead))
 
 ## 通用资源入库（搜刮/拾取共用）
 func _grant(kind: String, amount: float, mult := 1.0) -> void:
@@ -8062,7 +8667,8 @@ func _make_ruin_building(far: bool) -> Node3D:
 	var win: Color
 	if far:
 		# 远处楼靠窗洞对比读出体量：底色不能太白，否则雾一洗就成无窗灰盒
-		base = Color(0.45, 0.56, 0.67)
+		# 远处楼靠窗洞对比读出体量：底色偏冷的灰蓝会读成现代玻璃塔，改灰褐混凝土
+		base = Color(0.50, 0.50, 0.47)
 		win = Color(0.12, 0.18, 0.27)
 	else:
 		base = [Color(0.62, 0.58, 0.52), Color(0.55, 0.44, 0.36), Color(0.48, 0.48, 0.49)][randi() % 3]
@@ -8183,7 +8789,7 @@ func _make_pine() -> Node3D:
 	tm.height = trunk_h
 	trunk.mesh = tm
 	trunk.position.y = trunk_h * 0.5
-	trunk.material_override = _mat(Color(0.17, 0.13, 0.09))
+	trunk.material_override = _tri_std_mat("res://assets/textures/nature/pine_bark", Color(0.92, 0.9, 0.86), 1.1)
 	p.add_child(trunk)
 	var col := Color(0.055, 0.12, 0.035).lerp(Color(0.1, 0.17, 0.05), randf())
 	var tiers := [
@@ -8201,7 +8807,7 @@ func _make_pine() -> Node3D:
 		cm.height = t.y
 		cone.mesh = _wind_weighted(cm)
 		cone.position.y = y + t.y * 0.5 - 0.35
-		cone.material_override = _wind_solid_mat(col, 0.5)
+		cone.material_override = _wind_tri_mat("res://assets/textures/nature/forest_leaves_04", col * 3.4, 0.5, 0.55)
 		p.add_child(cone)
 		y += t.y - 0.55
 	p.scale = Vector3.ONE * randf_range(0.8, 1.25)
@@ -8219,7 +8825,7 @@ func _make_broadleaf() -> Node3D:
 	tm.height = trunk_h
 	trunk.mesh = tm
 	trunk.position.y = trunk_h * 0.5
-	trunk.material_override = _mat(Color(0.26, 0.19, 0.12))
+	trunk.material_override = _tri_std_mat("res://assets/textures/nature/bark_brown_02", Color(0.95, 0.92, 0.88), 1.0)
 	t.add_child(trunk)
 	var leaf_col := Color(0.08, 0.17, 0.045).lerp(Color(0.14, 0.22, 0.065), randf())
 	# 五团错落叶冠：中心大、四周小且压扁，形成蓬松树冠而非"绿球插棍"
@@ -8240,7 +8846,7 @@ func _make_broadleaf() -> Node3D:
 		crown.mesh = _wind_weighted(sm)
 		crown.position = Vector3(off.x, trunk_h + 1.1 + off.y, off.z)
 		var shade := leaf_col.lerp(Color(0.15, 0.23, 0.07), randf() * 0.35).darkened(randf() * 0.12)
-		crown.material_override = _wind_solid_mat(shade, 0.7)
+		crown.material_override = _wind_tri_mat("res://assets/textures/nature/forest_leaves_04", shade * 2.5, 0.7, 0.6)
 		t.add_child(crown)
 	t.scale = Vector3.ONE * randf_range(0.85, 1.3)
 	t.rotation.y = randf() * TAU
@@ -8270,6 +8876,29 @@ func _style_env_model(root: Node3D) -> void:
 			m.rim_enabled = true
 			m.rim = 0.18
 			m.rim_tint = 0.5
+
+## 实景素材自带的色调（砂岩偏橙、灌木偏枯黄）在末日冷调场景里很跳，按类别给一个固定调色
+## 用 surface_override + duplicate，绝不改共享材质，避免同一实例被多次叠乘
+func _scene_tint(scene: PackedScene) -> Color:
+	if scene == ROCK_SCENES[0] or scene == ROCK_SCENES[1]:
+		return Color(0.58, 0.60, 0.58)
+	if scene == SHRUB_SCENES[0] or scene == SHRUB_SCENES[1] or scene == SHRUB_SCENES[2]:
+		return Color(0.60, 0.80, 0.54)
+	if scene == DEADTRUNK_SCENE:
+		return Color(0.58, 0.50, 0.42)
+	return Color.WHITE
+
+func _tint_model(root: Node3D, tint: Color) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		for si in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(si) as StandardMaterial3D
+			if m == null:
+				continue
+			var dm: StandardMaterial3D = m.duplicate()
+			dm.albedo_color = dm.albedo_color * tint
+			mi.set_surface_override_material(si, dm)
+			if mi.material_override != null:
+				mi.material_override = dm
 
 var _facade_cache: Dictionary = {}
 
@@ -8387,6 +9016,49 @@ func _branch_end(n: int) -> Vector3:
 	var dir := Vector3(side * sin(ang), 0.0, -cos(ang)).normalized()
 	var org := Vector3(road_x(zj) + side * (ROAD_HALF - 0.8), 0.0, zj)
 	return org + dir * length
+
+## 支路尽头的「翻车夜营」：散件环 + 火堆，让玩家从主路一眼看出这里有东西
+## 搜刮点自带废车陈设，这里只在外圈 5.5~8.5m 补散件；火堆离中心 3.6m，不与废车/房车重叠
+func _branch_camp(e: Vector3) -> void:
+	var gy := ground_height(e.x, e.z)
+	var ring := [
+		[BARREL_SCENE, 1.15, 1.05],
+		[CRATE_SCENE, 1.95, 0.72],
+		[TYRE_SCENE, 2.85, 0.42],
+		[BARRIER_SCENE, 3.75, 0.95],
+		[TRASHBAG_SCENE, 4.55, 0.68],
+		[CRATE_SCENE, 5.35, 0.62],
+	]
+	for it in ring:
+		var a: float = float(it[1])
+		var r := randf_range(5.6, 8.2)
+		_place_scenery(it[0], e.x + cos(a) * r, e.z + sin(a) * r, float(it[2]))
+	# 火堆：自发光火苗 + 暖色点光 + 呼吸闪烁，夜里这是最醒目的路标
+	var fire := Node3D.new()
+	fire.position = Vector3(e.x + cos(0.35) * 3.6, gy + 0.05, e.z + sin(0.35) * 3.6)
+	var flame := MeshInstance3D.new()
+	var fm := SphereMesh.new()
+	fm.radius = 0.24
+	fm.height = 0.5
+	flame.mesh = fm
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color(1.0, 0.62, 0.24)
+	fmat.emission_enabled = true
+	fmat.emission = Color(1.0, 0.55, 0.18)
+	fmat.emission_energy_multiplier = 3.4
+	flame.material_override = fmat
+	fire.add_child(flame)
+	var lt := OmniLight3D.new()
+	lt.light_color = Color(1.0, 0.66, 0.34)
+	lt.light_energy = 2.4
+	lt.omni_range = 11.0
+	lt.position.y = 0.7
+	fire.add_child(lt)
+	fire.add_to_group("consumable")
+	add_child(fire)
+	var tw := create_tween().set_loops()
+	tw.tween_property(lt, "light_energy", 2.9, 0.55).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(lt, "light_energy", 2.1, 0.75).set_trans(Tween.TRANS_SINE)
 
 ## 到探索支路中心线的平面距离：直出段与回接贝塞尔和 terrain.gd 使用同一组参数
 func loop_road_distance(x: float, z: float) -> float:
@@ -8775,11 +9447,18 @@ func _spawn_scenery(z: float) -> void:
 			tree_n = 3
 			if randf() < 0.55:
 				_spawn_shrub(rx + _side() * randf_range(10.0, 19.0), z + randf_range(-5.0, 5.0))
+			if randf() < 0.22:
+				_spawn_dead_trunk(rx + _side() * randf_range(12.0, 26.0), z + randf_range(-6.0, 6.0))
 		"mountain":
 			tree_p = 0.45
 			green_p = 0.95
 			if randf() < 0.48:
-				_spawn_rock(rx + _side() * randf_range(23.0, 45.0), z + randf_range(-6.0, 6.0), randf_range(1.4, 2.4))
+				if randf() < 0.6:
+					_spawn_rock_real(rx + _side() * randf_range(23.0, 45.0), z + randf_range(-6.0, 6.0), randf_range(2.2, 5.0))
+				else:
+					_spawn_rock(rx + _side() * randf_range(23.0, 45.0), z + randf_range(-6.0, 6.0), randf_range(1.4, 2.4))
+			if randf() < 0.14:
+				_spawn_dead_trunk(rx + _side() * randf_range(11.0, 24.0), z + randf_range(-6.0, 6.0))
 		"hills", "lake", "coast":
 			tree_p = 0.45
 			if zone != "coast" and randf() < 0.25:
@@ -8806,24 +9485,42 @@ func _spawn_scenery(z: float) -> void:
 		tree.add_to_group("consumable")
 		add_child(tree)
 
-## 无碰撞的低矮灌木，可放在路肩近处补足前景层次
+## 灌木：废弃了原来的深绿球体拼贴，改用工程内已有的 CC0 实景灌木模型（带风摆变体缓存）
+## 首次使用时把 _apply_glb_tree_wind 的结果打包成 PackedScene 缓存，避免每株都重算顶点
+var _veg_cache: Dictionary = {}
+
+func _veg_variant(scene: PackedScene) -> PackedScene:
+	if _veg_cache.has(scene):
+		return _veg_cache[scene]
+	var out := scene
+	var src: Node3D = scene.instantiate()
+	if src != null:
+		_apply_glb_tree_wind(src)
+		var ps := PackedScene.new()
+		if ps.pack(src) == OK:
+			out = ps
+		src.free()
+	_veg_cache[scene] = out
+	return out
+
 func _spawn_shrub(x: float, z: float) -> void:
-	var shrub := Node3D.new()
-	var col := Color(0.075, 0.15, 0.05).lerp(Color(0.13, 0.21, 0.06), randf())
-	for i in randi_range(2, 3):
-		var tu := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = randf_range(0.45, 0.85)
-		sm.height = sm.radius * 1.4
-		sm.radial_segments = 7
-		sm.rings = 4
-		tu.mesh = _wind_weighted(sm)
-		tu.position = Vector3(randf_range(-0.65, 0.65), sm.radius * 0.45, randf_range(-0.65, 0.65))
-		tu.material_override = _wind_solid_mat(col.lightened(randf_range(0.0, 0.12)), 0.18)
-		shrub.add_child(tu)
-	shrub.position = Vector3(x, ground_height(x, z), z)
-	shrub.add_to_group("consumable")
-	add_child(shrub)
+	# 主力用 shrub_03（≈3k 三角面），大叶丛只偶尔出现，控住总面数
+	var i := 0
+	var r := randf()
+	if r < 0.16:
+		i = 1
+	elif r < 0.30:
+		i = 2
+	_place_scenery(_veg_variant(SHRUB_SCENES[i]), x, z, randf_range(0.55, 1.35))
+
+## 倒木：扁平物体按长度归一，横躺在路肩外侧 3~7m
+func _spawn_dead_trunk(x: float, z: float) -> void:
+	_place_scenery(DEADTRUNK_SCENE, x, z, randf_range(3.2, 6.0), true)
+
+## 实景岩石：rock_07 是扁平石板、boulder_01 是立石，都按水平尺寸归一
+func _spawn_rock_real(x: float, z: float, target_w := 3.2) -> void:
+	var scene: PackedScene = ROCK_SCENES[1] if randf() < 0.35 else ROCK_SCENES[0]
+	_place_scenery(scene, x, z, target_w, true)
 
 # ---------- 程序化路边设施与车残骸（全部代码生成，无外部资产） ----------
 var _poster_cache: Dictionary = {}
@@ -9609,7 +10306,8 @@ func _build_wreck(root: Node3D) -> void:
 var _scene_aabbs: Dictionary = {}
 
 ## 实例化景物：按 AABB 缩放到目标高度、脚底落地（源资产包围盒只计算一次）
-func _place_scenery(scene: PackedScene, x: float, z: float, target_h: float) -> void:
+## by_width=true 时按「最大水平尺寸」归一：倒木/横躺的车残骸这类扁平物体按高度缩放会炸成大块
+func _place_scenery(scene: PackedScene, x: float, z: float, target_h: float, by_width := false) -> void:
 	# 废墟楼不得落入湖/海（剧情小镇支路伸进水面时整楼舍弃，避免楼泡在水里）
 	if scene == BUILDING_SCENE and _in_water(x, z):
 		return
@@ -9623,8 +10321,12 @@ func _place_scenery(scene: PackedScene, x: float, z: float, target_h: float) -> 
 		_scene_aabbs[scene] = aabb
 	var node: Node3D = scene.instantiate()
 	_style_env_model(node)
-	if aabb.size.y > 0.01:
-		var s := target_h / aabb.size.y
+	var tint := _scene_tint(scene)
+	if tint != Color.WHITE:
+		_tint_model(node, tint)
+	var basis_len: float = maxf(aabb.size.x, aabb.size.z) if by_width else aabb.size.y
+	if basis_len > 0.01:
+		var s := target_h / basis_len
 		if scene == BUILDING_SCENE or scene == JUNK_SCENE:
 			# 随机旋转后最大水平半径 = 底面半对角线：封顶，保证主路/支路走廊永远可通行
 			var hd := Vector2(aabb.size.x, aabb.size.z).length() * 0.5 * s
@@ -9636,6 +10338,7 @@ func _place_scenery(scene: PackedScene, x: float, z: float, target_h: float) -> 
 	var radius := 0.0
 	if scene == BUILDING_SCENE or scene == JUNK_SCENE:
 		radius = Vector2(aabb.size.x * node.scale.x, aabb.size.z * node.scale.z).length() * 0.5
+	# 旧判定只留半径+3m：主路景物由专门的车道占位逻辑负责，这里保持原强度，避免误删支路旁的手工点位
 	if loop_road_distance(x, z) < radius + 3.0:
 		node.free()
 		return
