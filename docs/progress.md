@@ -1740,8 +1740,10 @@ assets/
 
 **验收开关**：`--pets=dog,cat,rabbit[,...]`（`_shot_pets` 数组，`_refresh_pet_corner()` 开头覆盖存档）+ `--shotpet`（过道机位正对尾舱长椅，软垫/宠物/食盆/墙面项圈同框）。
 
+**HUD**：队伍卡副行按需追加"· 宠物 N 只"（无宠物时不占宽），`a_pets9.png` 右上角可读到"士气 70% · 车厢 100% · 宠物 3 只"。
+
 **验收**：`--shotpet --pets=dog,cat,rabbit` 截 `a_pets8.png`（宠物坐在软垫上、三只食盆带内容、墙面项圈+牵引绳，0 ERROR）；`--drive --jump=105 --nostory --pets=...` 截 `a_drive_pets.png` 2989 draw / 0 ERROR；无头 `--quit-after 120` EXIT=0；`--check-only` main.gd / pet_prop.gd 均 EXIT=0。
 
 **踩坑**：①Edit 时 `old_string` 以 `func xxx() -> void:` 结尾、`new_string` 漏掉结尾换行，会把签名和下一行并成一行 → `Parse Error: Unexpected "Indent"`（本轮又踩两次，判断依据是 `--check-only` EXIT≠0）。②含中文文件禁止 `Get-Content | Set-Content`（按 GBK 解码写回会乱码），进度文档一律用 Edit 或 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))`。③车内坐标必须乘 `INTERIOR_SCALE(1.18,1,1.55)` 才能和 `rv` 空间对齐，`--shotpet` 机位按这个换算。
 
-**下一刀**：车顶堡垒随等级长出来（现有 5 块太阳能板 + 护栏 + 鸡笼已挂满，方向是新增一条车顶升级轴而不是拆现有件）；HUD 暂无宠物读数，可考虑在队伍卡副行加"宠物 N 只"。
+**下一刀**：车顶堡垒随等级长出来（现有 5 块太阳能板 + 护栏 + 鸡笼已挂满，方向是新增一条车顶升级轴而不是拆现有件）。
