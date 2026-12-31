@@ -1916,3 +1916,20 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 **验收**：`--check-only` main/rv/survivor 全 EXIT=0；`--recruittest --nostory` 打出 `RECRUITCARD open=true name=艾琳` → `RECRUITOK crew=1 last=艾琳` → `RECRUITPASSIVE dur 88->91 morale 70->72`，0 ERROR；截帧 `flagA.png`（车尾旗面 + 骷髅清晰）、`flagB.png`（3/4 俯视看货架/旗/太阳能板同框）、`flagC.png`（追车视角），全部 0 ERROR。
 
 **下一刀**：车内管理左侧四圆钮（第 3 格）→ 车顶堡垒 Lv.N→N+1 升级大卡（第 5 格）→ 车壳灰白装甲涂装（重绘贴图，单独一刀）。
+
+## 2026-12-31（三）· 车内管理页左侧四圆钮 + 物资明细
+
+**参考图第 3 格补齐**：
+- `_build` 里新增 `facility_dots_root`（左侧竖排，锚在设施面板左边缘外侧 398~306），四个 72px 圆钮（`StyleBoxFlat` 圆角 36 + 金边 + 阴影）+ 下方 13px 标签
+- 图形全部用新内嵌类 `FacGlyph` 的 `_draw` 画：锤子（建造）/ 上箭头（升级）/ 箱子（仓库）/ 清单（任务），不依赖字体符号
+- 建造钮 → 找第一张 `lv == 0` 的设施卡并滚过去闪一下（`_jump_to_facility_card`，等两帧拿布局再设 `scroll_vertical`）；全建过则 toast
+- 升级钮 → 找第一张**买得起**的可升级卡；都买不起就跳到第一张可升级卡并提示"建材不够"
+- 仓库钮 → 开右侧 `_storage_panel`「物资明细」：食物/饮水/建材/零件/备弹 + 负重 `carry_weight()/weight_cap()`（超重变红并给惩罚说明）+ `camp_upkeep_text()` 每日消耗
+- 任务钮 → 复用已有 `set_quest_log_visible(true)`
+- 圆钮与设施面板同生共死：`set_facilities_visible()` 同步显隐，面板收起时物资明细一起收起
+- `_refresh_facilities()` 里记录 `_facility_cards`（node/id/lv/maxlv/cost），并把升级按钮的 `cost` 提到外面算（原来只在按钮分支里临时算，圆钮拿不到）
+- 新增 `--shotstorage`（配 `--shotfac` 一起用）截帧验收标志
+
+**验收**：`--check-only` hud/main 均 EXIT=0；截帧 `fac1.png`（四圆钮 + 设施面板）、`fac2.png`（再开物资明细：负重 52/160、超重提示），0 ERROR。
+
+**下一刀**：车顶堡垒 Lv.N→N+1 升级大卡（第 5 格）→ 车壳灰白装甲涂装（重绘贴图，单独一刀）。

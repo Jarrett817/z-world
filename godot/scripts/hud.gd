@@ -17,6 +17,33 @@ const KEY_BINDINGS: Array = [
 	["sprint", "冲刺"], ["grenade", "手雷"], ["first_person", "第一人称"],
 ]
 
+## 车内管理页左侧竖排圆钮的图形（纯 _draw 画锤子/箭头/箱子/清单，不赌字体符号）
+class FacGlyph:
+	extends Control
+	var kind := 0
+	const GOLD := Color(0.94, 0.75, 0.28, 0.95)
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var col := GOLD
+		match kind:
+			0:  # 建造：锤子
+				draw_line(c + Vector2(-9, 10), c + Vector2(2, -1), col, 3.0)
+				draw_rect(Rect2(c + Vector2(0, -11), Vector2(13, 8)), col)
+			1:  # 升级：向上箭头
+				draw_line(c + Vector2(0, 10), c + Vector2(0, -9), col, 3.0)
+				draw_line(c + Vector2(0, -9), c + Vector2(-8, -1), col, 3.0)
+				draw_line(c + Vector2(0, -9), c + Vector2(8, -1), col, 3.0)
+			2:  # 仓库：箱子
+				draw_rect(Rect2(c + Vector2(-10, -8), Vector2(20, 17)), col, false, 2.5)
+				draw_line(c + Vector2(-10, -1), c + Vector2(10, -1), col, 2.0)
+				draw_line(c + Vector2(0, -8), c + Vector2(0, 9), col, 2.0)
+			3:  # 任务：清单
+				draw_rect(Rect2(c + Vector2(-9, -10), Vector2(18, 20)), col, false, 2.5)
+				draw_line(c + Vector2(-4, -4), c + Vector2(5, -4), col, 2.0)
+				draw_line(c + Vector2(-4, 2), c + Vector2(5, 2), col, 2.0)
+				draw_line(c + Vector2(-4, 8), c + Vector2(3, 8), col, 2.0)
+
 ## 动态虚拟摇杆：手指在 touch_zone 内任意位置按下，底盘就在落点出现；多指按 index 区分
 ## 输出 -1..1 向量（推满自动奔跑由 player 判定）
 class Joystick:
@@ -90,6 +117,11 @@ var crew_visible := false
 var facilities_root: Panel
 var facilities_rows: VBoxContainer
 var facilities_title: Label
+var facility_dots_root: VBoxContainer   # 第 3 格：管理页左侧竖排四圆钮
+var _facility_cards: Array = []         # 每张设施卡的 {node,id,lv,maxlv,cost}，圆钮跳转用
+var _fac_scroll: ScrollContainer
+var _storage_panel: Panel               # 仓库圆钮打开：物资明细（负重口径同 main.carry_weight）
+var _storage_rows: VBoxContainer
 var tutorial_panel: PanelContainer   # 开局引导条（驾驶/驻车/搜刮/营地）
 var tutorial_label: Label
 var interact_label: Label            # 步行靠近搜刮点时的 E 提示
@@ -580,6 +612,84 @@ func build(rv_node: Node) -> void:
 	facilities_rows.add_theme_constant_override("separation", 6)
 	facilities_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fac_scroll.add_child(facilities_rows)
+	_fac_scroll = fac_scroll
+
+	# 参考图第 3 格：管理页左侧竖排四圆钮（建造 / 升级 / 仓库 / 任务）
+	facility_dots_root = VBoxContainer.new()
+	facility_dots_root.anchor_left = 0.5
+	facility_dots_root.anchor_right = 0.5
+	facility_dots_root.anchor_top = 1.0
+	facility_dots_root.anchor_bottom = 1.0
+	facility_dots_root.offset_left = -398.0
+	facility_dots_root.offset_right = -306.0
+	facility_dots_root.offset_top = -512.0
+	facility_dots_root.offset_bottom = -28.0
+	facility_dots_root.alignment = BoxContainer.ALIGNMENT_CENTER
+	facility_dots_root.add_theme_constant_override("separation", 12)
+	facility_dots_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	facility_dots_root.visible = false
+	root.add_child(facility_dots_root)
+	for d in [["建造", 0], ["升级", 1], ["仓库", 2], ["任务", 3]]:
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 3)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(72, 72)
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = Color(0.11, 0.095, 0.08, 0.94)
+		dsb.set_border_width_all(2)
+		dsb.border_color = Color(0.94, 0.75, 0.28, 0.60)
+		dsb.set_corner_radius_all(36)
+		dsb.shadow_color = Color(0, 0, 0, 0.35)
+		dsb.shadow_size = 6
+		btn.add_theme_stylebox_override("normal", dsb)
+		var dsb_h := dsb.duplicate() as StyleBoxFlat
+		dsb_h.bg_color = Color(0.18, 0.15, 0.12, 0.96)
+		dsb_h.border_color = Color(0.94, 0.75, 0.28, 0.95)
+		btn.add_theme_stylebox_override("hover", dsb_h)
+		btn.add_theme_stylebox_override("pressed", dsb_h)
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		cell.add_child(btn)
+		var g := FacGlyph.new()
+		g.kind = int(d[1])
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(g)
+		g.set_anchors_preset(Control.PRESET_FULL_RECT)
+		btn.pressed.connect(_on_facility_dot.bind(int(d[1])))
+		var lab := _label(String(d[0]), 13, TEXT_DIM)
+		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cell.add_child(lab)
+		facility_dots_root.add_child(cell)
+
+	# 仓库圆钮打开的物资明细（右侧一列，与设施面板同高）
+	_storage_panel = Panel.new()
+	_storage_panel.anchor_left = 0.5
+	_storage_panel.anchor_right = 0.5
+	_storage_panel.anchor_top = 1.0
+	_storage_panel.anchor_bottom = 1.0
+	_storage_panel.offset_left = 306.0
+	_storage_panel.offset_right = 606.0
+	_storage_panel.offset_top = -512.0
+	_storage_panel.offset_bottom = -28.0
+	var ssb := StyleBoxFlat.new()
+	ssb.bg_color = Color(0.105, 0.085, 0.07, 0.96)
+	ssb.set_border_width_all(2)
+	ssb.border_color = Color(0.91, 0.53, 0.18, 0.75)
+	ssb.set_corner_radius_all(12)
+	_storage_panel.add_theme_stylebox_override("panel", ssb)
+	_storage_panel.visible = false
+	root.add_child(_storage_panel)
+	var st_margin := MarginContainer.new()
+	st_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	st_margin.add_theme_constant_override("margin_left", 16)
+	st_margin.add_theme_constant_override("margin_right", 16)
+	st_margin.add_theme_constant_override("margin_top", 12)
+	st_margin.add_theme_constant_override("margin_bottom", 12)
+	_storage_panel.add_child(st_margin)
+	_storage_rows = VBoxContainer.new()
+	_storage_rows.add_theme_constant_override("separation", 8)
+	st_margin.add_child(_storage_rows)
 
 	# 交互提示：步行靠近搜刮点时出现（不挡底部操作条）
 	interact_label = _label("", 18, ACCENT)
@@ -2068,6 +2178,10 @@ func _credit_line(text: String) -> void:
 # ---------- 房车设施面板 ----------
 func set_facilities_visible(v: bool) -> void:
 	facilities_root.visible = v
+	if facility_dots_root != null:
+		facility_dots_root.visible = v
+	if not v and _storage_panel != null:
+		_storage_panel.visible = false
 	if v:
 		_refresh_facilities()
 
@@ -2142,6 +2256,7 @@ func refresh_facilities() -> void:
 func _refresh_facilities() -> void:
 	for c in facilities_rows.get_children():
 		c.queue_free()
+	_facility_cards.clear()
 	var main: Node = rv.main_node
 	facilities_title.text = "房车设施 · 建材 %d" % int(main.materials)
 	var upkeep := _label(main.camp_upkeep_text(), 13, TEXT_DIM)
@@ -2187,10 +2302,11 @@ func _refresh_facilities() -> void:
 			b.custom_minimum_size = Vector2(104, 0)
 			b.pressed.connect(main.facility_action.bind(id))
 			top.add_child(b)
+		var up_cost := 0
 		if lv < max_lv - 1:
 			var costs: Array = f.get("upgrade", {}).get("materials", [])
-			var cost := int(costs[lv])
-			var ub := _facility_button("%s ·%d建材" % [String(f.get("upgrade", {}).get("label", "升级")), cost], main.materials >= cost)
+			up_cost = int(costs[lv])
+			var ub := _facility_button("%s ·%d建材" % [String(f.get("upgrade", {}).get("label", "升级")), up_cost], main.materials >= up_cost)
 			ub.custom_minimum_size = Vector2(118, 0)
 			ub.pressed.connect(main.facility_upgrade.bind(id))
 			top.add_child(ub)
@@ -2212,6 +2328,102 @@ func _refresh_facilities() -> void:
 			var txt: String = String(det[mini(lv, det.size() - 1)])
 			col.add_child(_label(txt, 13, TEXT_MAIN))
 		facilities_rows.add_child(card)
+		_facility_cards.append({"node": card, "id": id, "lv": lv, "maxlv": max_lv, "cost": up_cost})
+	if _storage_panel != null and _storage_panel.visible:
+		_refresh_storage()
+
+## 左侧四圆钮：建造/升级跳到对应设施卡，仓库看物资明细，任务开任务簿
+func _on_facility_dot(kind: int) -> void:
+	if kind == 2:
+		_storage_panel.visible = not _storage_panel.visible
+		if _storage_panel.visible:
+			_refresh_storage()
+		return
+	if kind == 3:
+		set_quest_log_visible(true)
+		return
+	var main: Node = rv.main_node
+	var target := -1
+	var first_up := -1
+	for i in _facility_cards.size():
+		var c: Dictionary = _facility_cards[i]
+		var lv := int(c["lv"])
+		var maxlv := int(c["maxlv"])
+		if lv >= maxlv - 1:
+			continue
+		if first_up < 0:
+			first_up = i
+		if kind == 0:
+			if lv == 0:
+				target = i
+				break
+		elif int(main.materials) >= int(c["cost"]):
+			target = i
+			break
+	if kind == 0 and target < 0:
+		toast("所有设施都已建造，下一步是升级")
+		return
+	if kind == 1 and target < 0:
+		if first_up < 0:
+			toast("全部设施已满级")
+			return
+		target = first_up
+		toast("建材不够，先把能升的升了")
+	_jump_to_facility_card(target)
+
+## 滚到指定的设施卡并闪一下，避免玩家在一长串卡里翻
+func _jump_to_facility_card(idx: int) -> void:
+	if idx < 0 or idx >= _facility_cards.size():
+		return
+	var card: Control = _facility_cards[idx]["node"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(card):
+		return
+	if _fac_scroll != null:
+		_fac_scroll.scroll_vertical = int(card.position.y)
+	card.modulate = Color(1.35, 1.22, 0.95)
+	var tw := create_tween()
+	tw.tween_property(card, "modulate", Color(1, 1, 1), 0.9)
+
+## 物资明细：查的是 main 的真实口径（负重按 WEIGHT_PER 折算，上限随队伍涨）
+func _refresh_storage() -> void:
+	for c in _storage_rows.get_children():
+		c.queue_free()
+	var main: Node = rv.main_node
+	_storage_rows.add_child(_label("物资明细", 18, ACCENT))
+	_storage_rows.add_child(_label(main.camp_upkeep_text(), 13, TEXT_DIM))
+	var rows := [
+		["食物", int(main.food)],
+		["饮水", int(main.water)],
+		["建材", int(main.materials)],
+		["零件", int(main.parts)],
+		["备弹", int(main.ammo_reserve)],
+	]
+	for r in rows:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		var k := _label(String(r[0]), 15, TEXT_MAIN)
+		k.custom_minimum_size.x = 84
+		line.add_child(k)
+		var v := _label(str(int(r[1])), 15, ACCENT)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.add_child(v)
+		_storage_rows.add_child(line)
+	var w := float(main.carry_weight())
+	var cap := float(main.weight_cap())
+	var over := w > cap
+	var wl := _label("负重  %d/%d" % [int(w), int(cap)], 15, Color(0.86, 0.32, 0.26) if over else TEXT_MAIN)
+	_storage_rows.add_child(wl)
+	var hint := "超重：步行/冲刺掉速，且不许读条搜刮" if over else "未超重 · 队伍每多 1 人上限 +15"
+	_storage_rows.add_child(_label(hint, 13, TEXT_DIM))
+
+## 直接开/关物资明细（左侧"仓库"圆钮、截帧验收都走这里）
+func show_storage_panel(v: bool) -> void:
+	_storage_panel.visible = v
+	if v:
+		_refresh_storage()
 
 ## 拼接动作当前收益描述
 func _action_detail(_main: Node, act: Dictionary, lv: int) -> String:

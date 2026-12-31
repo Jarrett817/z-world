@@ -365,6 +365,7 @@ var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验�
 var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（验收工事逐段长出来）
 var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
 var _shot_flag_cam := false # --shotflag：截帧专用车尾侧拍（看黑旗与车顶货箱）
+var _shot_storage := false  # --shotstorage：截帧时开物资明细（配 --shotfac）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
@@ -431,6 +432,8 @@ func _ready() -> void:
 			_shot_roof_cam = true
 		elif a == "--shotflag":
 			_shot_flag_cam = true
+		elif a == "--shotstorage":
+			_shot_storage = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -1124,6 +1127,8 @@ func _process(delta: float) -> void:
 				_shot_fac = false
 				parked = true
 				hud.set_facilities_visible(true)
+				if _shot_storage:
+					hud.show_storage_panel(true)
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
