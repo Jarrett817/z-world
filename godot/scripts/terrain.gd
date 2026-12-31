@@ -18,7 +18,7 @@ var _noise_rough: NoiseTexture2D    # 粗糙度噪声：同一噪声源的不同
 var _noise_normal: NoiseTexture2D   # 程序化法线：柏油/碎石/混凝土近景颗粒感
 var _noise_macro: NoiseTexture2D    # 低频脏污遮罩：大块明暗变化，消除花纹重复
 var _noise_detail: FastNoiseLite
-const ROAD_DRY := Color(0.12, 0.145, 0.17)
+const ROAD_DRY := Color(0.185, 0.20, 0.21)   # 参考图沥青：被夕阳打亮的中灰，不再是近黑
 var _wet := 0.0
 ## 三层空气透视：中景山体/地面淡出色与地平线霾色，由 main 从 world.json atmosphere 注入
 var _atmo_mid := Color(0.60, 0.72, 0.83)
@@ -255,10 +255,10 @@ void fragment() {
 	var puddle_mat := ShaderMaterial.new()
 	puddle_mat.shader = puddle_sh
 	_mats = [
-		_grass_tex_mat(Color(0.095, 0.19, 0.075), "res://assets/textures/terrain/forest_ground_04", 0.45),
-		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
-		_detail_mat(Color(0.17, 0.23, 0.1), 1.0, 0.55),
-		_detail_mat(Color(0.12, 0.145, 0.17), 0.95, 0.45),
+		_grass_tex_mat(Color(0.118, 0.132, 0.072), "res://assets/textures/terrain/forest_ground_04", 0.45),
+		_detail_mat(Color(0.163, 0.168, 0.098), 1.0, 0.55),
+		_detail_mat(Color(0.163, 0.168, 0.098), 1.0, 0.55),
+		_detail_mat(Color(0.175, 0.19, 0.20), 0.95, 0.45),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
 		_mat(Color(0.75, 0.78, 0.72), 0.9),
 		_mat(Color(0.95, 0.72, 0.25), 0.9),
@@ -284,7 +284,7 @@ void fragment() {
 	dirt_mat.albedo_color = Color(0.20, 0.165, 0.12)
 	_mats[17] = dirt_mat
 	# 主路沥青：换成真实沥青贴图，色调用中性灰保亮度，不再是一块纯色板
-	_mats[18] = _texture_mat(Color(0.62, 0.62, 0.64), 0.92, "res://assets/textures/terrain/asphalt_05", 0.30)
+	_mats[18] = _texture_mat(Color(0.86, 0.86, 0.88), 0.92, "res://assets/textures/terrain/asphalt_05", 0.30)
 
 ## 三层空气透视注入：中景山体 / 地平线山脊 / 地面淡出分三档独立调
 func set_atmosphere(cfg: Dictionary) -> void:

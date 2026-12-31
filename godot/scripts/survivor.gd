@@ -19,6 +19,7 @@ var _state: int = St.FLEE
 var _curb_x := 0.0
 var _kite_z := 0.0
 var _fire_cd := 0.0
+var _ask_cd := 0.0      # 招募卡被"稍后再说"关掉后的重问冷却
 var _agent: NavigationAgent3D
 
 ## main.gd 在 add_child 前调用：指定本幸存者对应的队友 id
@@ -102,6 +103,7 @@ func _physics_process(delta: float) -> void:
 	if _main.game_over:
 		return
 	_fire_cd -= delta
+	_ask_cd -= delta
 	velocity.x = 0.0
 	velocity.z = 0.0
 	match _state:
@@ -116,6 +118,10 @@ func _physics_process(delta: float) -> void:
 				_state = St.STAND
 				_play("aim")
 		St.STAND:
+			# 车停在她旁边、卡又被关掉：隔几秒再问一次，不用绕圈重进触发区
+			if _ask_cd <= 0.0 and _main.rv != null and global_position.distance_to(_main.rv.global_position) < 7.0:
+				_ask_cd = 4.0
+				_main.request_recruit(self)
 			var z := _nearest_zombie(FIRE_RANGE)
 			if z != null:
 				_face(z.global_position, delta)
@@ -205,4 +211,6 @@ func _play(anim_name: String) -> void:
 
 func _on_body(body: Node3D) -> void:
 	if body == _main.rv:
-		_main.try_recruit(self)
+		# 不再直接上车：先弹招募卡（参考图第 4 格），玩家确认后才结算
+		_ask_cd = 2.5
+		_main.request_recruit(self)

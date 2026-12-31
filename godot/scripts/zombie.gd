@@ -188,22 +188,22 @@ func setup(main: Node3D) -> void:
 
 ## 复制材质并随机染色，让尸群出现不同腐烂程度/尸变阶段的色差
 func _vary_materials(node: Node) -> void:
-	# 四档色调：新鲜尸变（泛青）/ 普通腐绿 / 严重溃烂（泛黄）/ 干瘪发黑
+	# 四档色调：参考图尸群是低饱和的灰褐皮肉，这里只留极轻的青/黄偏差，避免绿紫糖豆感
 	var tints: Array[Color] = [
-		Color(0.72, 0.78, 0.82),
-		Color(0.82, 0.86, 0.72),
-		Color(0.86, 0.78, 0.62),
-		Color(0.68, 0.66, 0.62),
+		Color(0.80, 0.78, 0.76),
+		Color(0.84, 0.80, 0.72),
+		Color(0.86, 0.79, 0.68),
+		Color(0.70, 0.67, 0.63),
 	]
 	var tint: Color
 	if kind == Kind.RUNNER:
-		tint = Color(0.92, 0.74, 0.68)   # 疾行者：新鲜尸变，泛血红
+		tint = Color(0.90, 0.75, 0.70)   # 疾行者：新鲜尸变，泛血红
 	elif kind == Kind.BRUTE:
-		tint = Color(0.66, 0.70, 0.62)   # 巨尸：干瘪灰绿
+		tint = Color(0.72, 0.73, 0.68)   # 巨尸：干瘪灰绿
 	elif kind == Kind.SCREAMER:
-		tint = Color(0.86, 0.84, 0.58)   # 尖叫者：尸斑蜡黄，远看最扎眼
+		tint = Color(0.86, 0.82, 0.66)   # 尖叫者：尸斑蜡黄，远看最扎眼
 	elif kind == Kind.BLOATER:
-		tint = Color(0.78, 0.82, 0.42)   # 臃肿爆尸：病态黄绿，腹部泛亮
+		tint = Color(0.80, 0.78, 0.56)   # 臃肿爆尸：病态黄绿，腹部泛亮
 	elif kind == Kind.CHIEF:
 		tint = Color(0.74, 0.26, 0.22)   # 尸潮首领：静脉血红，尸群里第一眼认出来
 	else:

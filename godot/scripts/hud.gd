@@ -197,6 +197,23 @@ var _crew_txt: Label
 var _crew_sub: Label
 var horde_label: Label
 var _horde_tween: Tween
+var _horde_panel: Panel
+var _horde_icon: Control
+var _ammo_disc: Control
+# 招募卡（参考图第 4 格）
+var recruit_open := false
+var _recruit_dim: ColorRect
+var _recruit_card: Panel
+var _recruit_pic: TextureRect
+var _recruit_name: Label
+var _recruit_bond: Label
+var _recruit_skill: Label
+var _recruit_passive: Label
+var _recruit_quote: Label
+var _recruit_cost: Label
+var _recruit_ok: Button
+var _recruit_accept_cb: Callable
+var _recruit_decline_cb: Callable
 
 func build(rv_node: Node) -> void:
 	rv = rv_node
@@ -352,18 +369,38 @@ func build(rv_node: Node) -> void:
 	fpan.add_child(_batt_txt)
 	_batt_bar = _bar_pair(fpan, Vector2(10, 56), 194, Color(0.32, 0.74, 0.86))
 
-	# 尸潮横幅：红底 + 白字，一次性闪入闪出
-	horde_label = _label("尸潮来袭！", 26, Color(1.0, 0.94, 0.9))
-	horde_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	horde_label.offset_left = -240
-	horde_label.offset_right = 240
-	horde_label.offset_top = 118
-	horde_label.offset_bottom = 162
-	horde_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	horde_label.add_theme_constant_override("outline_size", 5)
-	horde_label.add_theme_color_override("font_outline_color", Color(0.45, 0.05, 0.04, 0.95))
-	horde_label.modulate.a = 0.0
-	root.add_child(horde_label)
+	# 尸潮横幅：参考图顶栏那根暗红条 + 金色描边 + 骷髅图标（宽度随文案自适应）
+	_horde_panel = Panel.new()
+	_horde_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_horde_panel.offset_left = -150
+	_horde_panel.offset_right = 150
+	_horde_panel.offset_top = 112
+	_horde_panel.offset_bottom = 158
+	_horde_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_horde_panel.modulate.a = 0.0
+	var hsb := StyleBoxFlat.new()
+	hsb.bg_color = Color(0.52, 0.055, 0.045, 0.90)
+	hsb.set_border_width_all(2)
+	hsb.border_color = Color(1.0, 0.71, 0.28, 0.82)
+	hsb.corner_radius_top_left = 5
+	hsb.corner_radius_top_right = 5
+	hsb.corner_radius_bottom_left = 5
+	hsb.corner_radius_bottom_right = 5
+	hsb.shadow_color = Color(0.50, 0.04, 0.03, 0.40)
+	hsb.shadow_size = 9
+	_horde_panel.add_theme_stylebox_override("panel", hsb)
+	root.add_child(_horde_panel)
+	_horde_icon = SkullIcon.new()
+	_horde_icon.position = Vector2(12, 9)
+	_horde_icon.size = Vector2(28, 28)
+	_horde_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_horde_panel.add_child(_horde_icon)
+	horde_label = _label("尸潮来袭！", 22, Color(1.0, 0.96, 0.92), Vector2(48, 6))
+	horde_label.size = Vector2(240, 30)
+	horde_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	horde_label.add_theme_constant_override("outline_size", 4)
+	horde_label.add_theme_color_override("font_outline_color", Color(0.26, 0.015, 0.015, 0.92))
+	_horde_panel.add_child(horde_label)
 
 	# 底部单行操作提示（不再与右上按钮抢顶栏）
 	drive_hint = _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
@@ -858,6 +895,7 @@ func build(rv_node: Node) -> void:
 	_build_combat(root)
 	_build_story(root)
 	_build_quests(root)
+	_build_recruit_card(root)
 
 # ---------- 开始菜单 / 按键设置 / 确认框 ----------
 func _menu_button(text: String, fs := 24) -> Button:
@@ -1160,22 +1198,32 @@ void fragment() {
 	combat_hint.add_theme_constant_override("outline_size", 3)
 	combat_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.72))
 	combat_root.add_child(combat_hint)
-	# 右下：弹匣 + 枪名（左侧按钮列上方，避免与跳跃/下蹲按钮重叠）
+	# 右下：参考图式圆形弹药盘（金弧 = 余弹比例）+ 弹匣数字在盘右
+	_ammo_disc = AmmoDisc.new()
+	_ammo_disc.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_ammo_disc.offset_left = -476
+	_ammo_disc.offset_right = -388
+	_ammo_disc.offset_top = -302
+	_ammo_disc.offset_bottom = -214
+	_ammo_disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combat_root.add_child(_ammo_disc)
 	ammo_label = _label("12/12", 30, ACCENT)
 	ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	ammo_label.offset_left = -364
-	ammo_label.offset_right = -190
-	ammo_label.offset_top = -262
-	ammo_label.offset_bottom = -214
-	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ammo_label.offset_left = -380
+	ammo_label.offset_right = -176
+	ammo_label.offset_top = -292
+	ammo_label.offset_bottom = -238
+	ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ammo_label.add_theme_constant_override("outline_size", 4)
+	ammo_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.78))
 	combat_root.add_child(ammo_label)
 	gun_label = _label("", 16, TEXT_DIM)
 	gun_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	gun_label.offset_left = -364
-	gun_label.offset_right = -190
-	gun_label.offset_top = -292
-	gun_label.offset_bottom = -266
-	gun_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gun_label.offset_left = -380
+	gun_label.offset_right = -176
+	gun_label.offset_top = -318
+	gun_label.offset_bottom = -292
+	gun_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	combat_root.add_child(gun_label)
 	# 触屏战斗按钮组：开火（大）/ 跳跃 / 换弹 / 换枪 / 下蹲 / 上车撤离
 	var fire_btn := _touch_button(combat_root, "开火", Control.PRESET_BOTTOM_RIGHT, Rect2(-170, -140, 146, 116), "fire")
@@ -1280,6 +1328,7 @@ func set_rv_walk_active(v: bool) -> void:
 		b.visible = _touch_ui and not v
 	ammo_label.visible = not v
 	gun_label.visible = not v
+	_ammo_disc.visible = not v
 	combat_hint.visible = not v
 	rvwalk_roof_btn.visible = v
 
@@ -1288,6 +1337,7 @@ func set_rv_walk_fire_enabled(v: bool) -> void:
 		b.visible = v
 	ammo_label.visible = v
 	gun_label.visible = v
+	_ammo_disc.visible = v
 	combat_hint.text = "射击点 · 左键 开火 · R 换弹"
 	combat_hint.visible = v
 
@@ -1302,6 +1352,10 @@ func set_combat_ammo(ammo: int, reloading: int, reserve := -1) -> void:
 		ammo_label.text = "%d/%d · 备弹 %d" % [ammo, _cur_mag, reserve]
 	else:
 		ammo_label.text = "%d/%d" % [ammo, _cur_mag]
+	if _ammo_disc != null:
+		var d := _ammo_disc as AmmoDisc
+		d.ratio = 0.0 if reloading != 0 else clampf(float(ammo) / maxf(1.0, float(_cur_mag)), 0.0, 1.0)
+		d.queue_redraw()
 
 ## 切枪：刷新枪名与弹匣上限
 func set_combat_gun(gun_name: String, ammo: int, mag: int) -> void:
@@ -1600,6 +1654,152 @@ func hide_story() -> void:
 	story_root.visible = false
 	story_root.modulate.a = 1.0
 	hud_root.visible = true
+
+# ---------- 招募卡（参考图第 4 格：立绘 + 好感度 + 擅长/特长 + 加入队伍） ----------
+func _build_recruit_card(root: Control) -> void:
+	_recruit_dim = ColorRect.new()
+	_recruit_dim.color = Color(0.02, 0.02, 0.025, 0.45)
+	_recruit_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_recruit_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_recruit_dim.visible = false
+	root.add_child(_recruit_dim)
+
+	_recruit_card = Panel.new()
+	_recruit_card.set_anchors_preset(Control.PRESET_CENTER)
+	_recruit_card.offset_left = -404
+	_recruit_card.offset_right = 404
+	_recruit_card.offset_top = -222
+	_recruit_card.offset_bottom = 222
+	_recruit_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.078, 0.072, 0.066, 0.96)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.86, 0.68, 0.32, 0.55)
+	sb.set_corner_radius_all(10)
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = 20
+	_recruit_card.add_theme_stylebox_override("panel", sb)
+	_recruit_card.visible = false
+	root.add_child(_recruit_card)
+
+	# 右侧立绘（参考图里她就是画面主体，先摆、文字不会压到她）
+	_recruit_pic = TextureRect.new()
+	_recruit_pic.position = Vector2(522, 14)
+	_recruit_pic.size = Vector2(268, 394)
+	_recruit_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_recruit_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_recruit_pic.clip_contents = true
+	_recruit_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recruit_card.add_child(_recruit_pic)
+
+	var tag := _label("招募", 17, Color(0.84, 0.82, 0.76), Vector2(26, 18))
+	_recruit_card.add_child(tag)
+	var line := ColorRect.new()
+	line.color = Color(0.86, 0.68, 0.32, 0.34)
+	line.position = Vector2(26, 48)
+	line.size = Vector2(68, 2)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recruit_card.add_child(line)
+	_recruit_name = _label("", 40, Color(1.0, 0.98, 0.94), Vector2(26, 58))
+	_recruit_card.add_child(_recruit_name)
+	var heart := HeartIcon.new()
+	heart.position = Vector2(28, 126)
+	heart.size = Vector2(18, 18)
+	heart.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recruit_card.add_child(heart)
+	_recruit_bond = _label("", 18, Color(1.0, 0.63, 0.58), Vector2(54, 118))
+	_recruit_card.add_child(_recruit_bond)
+	_recruit_skill = _label("", 16, Color(0.90, 0.88, 0.82), Vector2(26, 158))
+	_recruit_card.add_child(_recruit_skill)
+	_recruit_passive = _label("", 16, Color(0.90, 0.88, 0.82), Vector2(26, 184))
+	_recruit_card.add_child(_recruit_passive)
+	_recruit_quote = _label("", 16, Color(0.70, 0.68, 0.64), Vector2(26, 222))
+	_recruit_quote.size = Vector2(466, 64)
+	_recruit_quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recruit_card.add_child(_recruit_quote)
+	_recruit_cost = _label("", 14, Color(0.70, 0.68, 0.64), Vector2(26, 296))
+	_recruit_card.add_child(_recruit_cost)
+
+	_recruit_ok = Button.new()
+	_recruit_ok.text = "加入队伍"
+	_recruit_ok.position = Vector2(26, 344)
+	_recruit_ok.size = Vector2(182, 52)
+	_recruit_ok.add_theme_font_size_override("font_size", 20)
+	var osb := StyleBoxFlat.new()
+	osb.bg_color = Color(0.94, 0.75, 0.28)
+	osb.set_corner_radius_all(6)
+	_recruit_ok.add_theme_stylebox_override("normal", osb)
+	var ohb := StyleBoxFlat.new()
+	ohb.bg_color = Color(1.0, 0.84, 0.42)
+	ohb.set_corner_radius_all(6)
+	_recruit_ok.add_theme_stylebox_override("hover", ohb)
+	_recruit_ok.add_theme_stylebox_override("pressed", osb)
+	_recruit_ok.add_theme_color_override("font_color", Color(0.13, 0.09, 0.05))
+	_recruit_ok.add_theme_color_override("font_disabled_color", Color(0.42, 0.36, 0.28))
+	_recruit_ok.pressed.connect(recruit_accept)
+	_recruit_card.add_child(_recruit_ok)
+
+	var no := Button.new()
+	no.text = "稍后再说"
+	no.position = Vector2(222, 344)
+	no.size = Vector2(150, 52)
+	no.add_theme_font_size_override("font_size", 18)
+	var nsb := StyleBoxFlat.new()
+	nsb.bg_color = Color(0.14, 0.13, 0.12, 0.9)
+	nsb.set_border_width_all(1)
+	nsb.border_color = Color(0.62, 0.52, 0.38, 0.55)
+	nsb.set_corner_radius_all(6)
+	no.add_theme_stylebox_override("normal", nsb)
+	no.add_theme_stylebox_override("hover", nsb)
+	no.add_theme_color_override("font_color", Color(0.80, 0.78, 0.72))
+	no.pressed.connect(recruit_decline)
+	_recruit_card.add_child(no)
+
+func show_recruit_card(m: Dictionary, bond: int, cost: int, can_afford: bool, portrait: String,
+		on_accept: Callable, on_decline: Callable) -> void:
+	_recruit_accept_cb = on_accept
+	_recruit_decline_cb = on_decline
+	_recruit_name.text = String(m.get("name", "幸存者"))
+	_recruit_bond.text = "好感度：%d%%" % bond
+	_recruit_skill.text = "擅长：%s" % String(m.get("skill", "杂活"))
+	_recruit_passive.text = "特长：%s" % String(m.get("passive", "—"))
+	_recruit_quote.text = "「%s」" % String(m.get("desc", ""))
+	if can_afford:
+		_recruit_cost.text = "分食 %d 份食物 · E 入队 / Q 稍后" % cost
+	else:
+		_recruit_cost.text = "食物不足（需 %d 份）· 先去搜刮" % cost
+	_recruit_ok.disabled = not can_afford
+	if portrait != "" and ResourceLoader.exists(portrait):
+		_recruit_pic.texture = load(portrait)
+		_recruit_pic.visible = true
+	else:
+		_recruit_pic.texture = null
+		_recruit_pic.visible = false
+	_recruit_dim.visible = true
+	_recruit_card.visible = true
+	recruit_open = true
+
+func recruit_accept() -> void:
+	if not recruit_open or _recruit_ok.disabled:
+		return
+	recruit_open = false
+	_recruit_card.visible = false
+	_recruit_dim.visible = false
+	var cb := _recruit_accept_cb
+	_recruit_accept_cb = Callable()
+	if cb.is_valid():
+		cb.call()
+
+func recruit_decline() -> void:
+	if not recruit_open:
+		return
+	recruit_open = false
+	_recruit_card.visible = false
+	_recruit_dim.visible = false
+	var cb := _recruit_decline_cb
+	_recruit_decline_cb = Callable()
+	if cb.is_valid():
+		cb.call()
 
 # ---------- 任务追踪 + 日志 ----------
 func _build_quests(root: Control) -> void:
@@ -2390,6 +2590,55 @@ func _on_btn_up(action: String) -> void:
 # ---------- 参考图 HUD 自绘控件 ----------
 
 ## 圆形小地图：北向上、房车三角、红点敌人、琥珀菱形目标（目标出圈钉在边缘指方向）
+## 好感度行首的小爱心：纯 _draw，两个圆 + 一个倒三角
+class HeartIcon extends Control:
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var col := Color(0.96, 0.36, 0.34, 0.98)
+		draw_circle(Vector2(w * 0.30, h * 0.34), w * 0.22, col)
+		draw_circle(Vector2(w * 0.70, h * 0.34), w * 0.22, col)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(w * 0.09, h * 0.40),
+			Vector2(w * 0.91, h * 0.40),
+			Vector2(w * 0.50, h * 0.94)]), col)
+
+## 参考图尸潮横幅左端的骷髅图标：纯 _draw 画，不依赖字体里有没有 ☠ 字形
+class SkullIcon extends Control:
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var white := Color(1.0, 0.965, 0.93, 0.97)
+		var dark := Color(0.34, 0.05, 0.04, 0.97)
+		draw_circle(Vector2(w * 0.5, h * 0.43), w * 0.30, white)
+		draw_rect(Rect2(w * 0.31, h * 0.50, w * 0.38, h * 0.26), white)
+		draw_circle(Vector2(w * 0.39, h * 0.41), w * 0.095, dark)
+		draw_circle(Vector2(w * 0.61, h * 0.41), w * 0.095, dark)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(w * 0.50, h * 0.52),
+			Vector2(w * 0.45, h * 0.61),
+			Vector2(w * 0.55, h * 0.61)]), dark)
+		for i in 3:
+			draw_rect(Rect2(w * (0.35 + float(i) * 0.11), h * 0.63, w * 0.035, h * 0.13), dark)
+
+## 参考图右下角的圆形弹药按钮：深色圆盘 + 金边 + 弹头 + 按余弹走的金弧
+class AmmoDisc extends Control:
+	var ratio := 1.0
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 3.0
+		draw_circle(c, r, Color(0.055, 0.06, 0.07, 0.62))
+		draw_arc(c, r, 0.0, TAU, 64, Color(0.90, 0.69, 0.26, 0.82), 2.2, true)
+		var brass := Color(0.87, 0.73, 0.37, 0.96)
+		draw_rect(Rect2(c.x - r * 0.16, c.y - r * 0.04, r * 0.32, r * 0.44), brass)
+		draw_rect(Rect2(c.x - r * 0.21, c.y + r * 0.38, r * 0.42, r * 0.09), Color(0.66, 0.53, 0.26, 0.96))
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(c.x - r * 0.16, c.y - r * 0.04),
+			Vector2(c.x + r * 0.16, c.y - r * 0.04),
+			Vector2(c.x, c.y - r * 0.50)]), brass)
+		if ratio < 0.999:
+			draw_arc(c, r - 5.5, -PI * 0.5, -PI * 0.5 + TAU * clampf(ratio, 0.0, 1.0), 48, Color(0.95, 0.53, 0.20, 0.92), 3.0, true)
+
 class Minimap extends Control:
 	var rv_pos := Vector3.ZERO
 	var heading := 0.0
@@ -2453,14 +2702,34 @@ class Speedo extends Control:
 		draw_circle(c, 5.0, Color(0.95, 0.55, 0.2))
 
 ## 尸潮横幅：红字闪入 → 停留 → 淡出
-func show_horde(text: String = "尸潮来袭！") -> void:
+## 截帧验收用：不做淡入淡出，直接把横幅摆到满不透明度
+func force_horde_banner(text: String = "尸潮来袭！") -> void:
 	horde_label.text = text
+	var need: float = horde_label.get_minimum_size().x
+	var w: float = maxf(184.0, need + 76.0)
+	_horde_panel.offset_left = -w * 0.5
+	_horde_panel.offset_right = w * 0.5
+	horde_label.size = Vector2(need + 2.0, 30.0)
 	if _horde_tween != null:
 		_horde_tween.kill()
-	horde_label.modulate.a = 0.0
-	horde_label.scale = Vector2(1.18, 1.18)
+	_horde_panel.pivot_offset = Vector2(w * 0.5, 23.0)
+	_horde_panel.scale = Vector2.ONE
+	_horde_panel.modulate.a = 1.0
+
+func show_horde(text: String = "尸潮来袭！") -> void:
+	horde_label.text = text
+	var need: float = horde_label.get_minimum_size().x
+	var w: float = maxf(184.0, need + 76.0)
+	_horde_panel.offset_left = -w * 0.5
+	_horde_panel.offset_right = w * 0.5
+	horde_label.size = Vector2(need + 2.0, 30.0)
+	if _horde_tween != null:
+		_horde_tween.kill()
+	_horde_panel.modulate.a = 0.0
+	_horde_panel.pivot_offset = Vector2(w * 0.5, 23.0)
+	_horde_panel.scale = Vector2(1.18, 1.18)
 	_horde_tween = create_tween()
-	_horde_tween.tween_property(horde_label, "modulate:a", 1.0, 0.18)
-	_horde_tween.parallel().tween_property(horde_label, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK)
+	_horde_tween.tween_property(_horde_panel, "modulate:a", 1.0, 0.18)
+	_horde_tween.parallel().tween_property(_horde_panel, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK)
 	_horde_tween.tween_interval(2.2)
-	_horde_tween.tween_property(horde_label, "modulate:a", 0.0, 0.6)
+	_horde_tween.tween_property(_horde_panel, "modulate:a", 0.0, 0.6)

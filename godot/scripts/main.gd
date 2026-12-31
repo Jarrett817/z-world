@@ -76,7 +76,7 @@ const INTERIOR_SCALE := Vector3(1.18, 1.0, 1.55)  # 10 米车壳内约 8.4 米�
 const INTERIOR_COLLISION_LAYER := 8  # 仅供车内玩家碰撞，避免与房车外壳互相推挤
 const ROOF_ACCESS_POS := Vector3(-0.53, RV_ROOF_Y, 3.95)  # 尾舱左侧实体舱口，位于太阳能棚尾端之后
 const ROOF_RETURN_POS := Vector3(-0.45, -0.4, 2.22) * INTERIOR_SCALE
-const CREW_ORDER := ["lin_wan", "shen_man", "ye_lan", "tang_tang", "ivory"]
+const CREW_ORDER := ["lin_wan", "erin", "shen_man", "ye_lan", "tang_tang", "ivory"]
 const CREW_MAX := 30
 const ARMED_STATIONS := 10   # 前 10 槽为战斗编制：1 个副驾瞭望 + 9 个固定射手，其余为舱内生活位
 const RV_PORT_POINTS := [
@@ -305,6 +305,8 @@ var _shot_path := ""
 var _shot_t := 0.0
 var _shot_walk := false  # --shotrvwalk：截帧前先进车内行走
 var _shot_combat := false  # --shotcombat：截帧前先进下车战斗
+var _shot_banner := false  # --banner：截帧瞬间强制显示尸潮横幅（验收红条+骷髅图标）
+var _shot_recruit := false # --shotrecruit：截帧瞬间弹出艾琳招募卡（验收参考图第 4 格）
 var _shot_sunroof := false # --shotsunroof：截帧前进车顶卧姿射击
 var _gunner_test := false  # --gunnertest：驻车在射手射界内持续补怪，自动验证打空→换弹→复火
 var _gt_t := 0.0
@@ -367,6 +369,8 @@ var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
 var _shot_dur := -1.0            # --dur=NN：强制车况，验收车身战损档位
 var _chief_ai_test := false      # --chieftest：驻车让首领跑一遍撞车 + 吼叫
+var _recruit_test_t := -1.0      # --recruittest：倒计时到点弹招募卡并确认
+var _recruit_test_sv: Node3D
 var _chief_dbg: Node3D = null
 var _chief_dbg_t := 0.0
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
@@ -392,6 +396,10 @@ func _ready() -> void:
 			_shot_walk = true
 		elif a == "--shotcombat":
 			_shot_combat = true
+		elif a == "--banner":
+			_shot_banner = true
+		elif a == "--shotrecruit":
+			_shot_recruit = true
 		elif a == "--shotsunroof":
 			_shot_sunroof = true
 		elif a == "--gunnertest":
@@ -492,6 +500,9 @@ func _ready() -> void:
 			# 无人值守验收：驻车，把首领摆在车前 9m，跑一遍"蓄力→撞车→半血吼叫召小怪"
 			horde_chief_dead = false
 			_chief_ai_test = true
+		elif a == "--recruittest":
+			# 无人值守验收：车边放一名幸存者 → 弹招募卡 → 确认入队 → 打印艾琳的每日被动
+			_recruit_test_t = 0.8
 		elif a.begins_with("--dur="):
 			# 截帧验收：强制车况，检查车身战损（补丁/挂铁皮/冒烟）分档
 			_shot_dur = float(a.trim_prefix("--dur="))
@@ -1215,6 +1226,13 @@ func _process(delta: float) -> void:
 				hud.hide_story()
 			if _shot_fire and get_player_body() != null:
 				get_player_body()._try_fire()
+			if _shot_banner and hud != null:
+				_shot_banner = false
+				hud.force_horde_banner("尸潮来袭！")
+			if _shot_recruit and hud != null:
+				_shot_recruit = false
+				hud.show_recruit_card(survivors_data.get("erin", {}), 78, 3, true,
+					"res://assets/portraits/erin.png", func() -> void: pass, func() -> void: pass)
 			if _shot_hurt and get_player_body() != null:
 				var pb := get_player_body()
 				pb.take_damage(12.0, pb.global_position + Vector3(3.0, 0.0, 4.0))
@@ -1265,6 +1283,30 @@ func _process(delta: float) -> void:
 	_update_junction_choice(delta)
 	if _horde_banner_t > 0.0:
 		_horde_banner_t -= delta
+	if _recruit_test_t > 0.0:
+		if _recruit_test_sv == null:
+			# 车边摆一名幸存者（艾琳），端到端跑"靠近→弹卡→确认入队→每日被动"
+			var s := CharacterBody3D.new()
+			s.set_script(SURVIVOR_SCRIPT)
+			add_child(s)
+			s.setup("erin")
+			s.position = rv.global_position + Vector3(2.4, 0.0, 3.0)
+			_recruit_test_sv = s
+		_recruit_test_t -= delta
+		if _recruit_test_t <= 0.0:
+			var sv := _recruit_test_sv
+			if is_instance_valid(sv):
+				request_recruit(sv)
+				print("RECRUITCARD open=%s name=%s" % [str(hud.recruit_open), String(survivors_data.get("erin", {}).get("name", ""))])
+				hud.recruit_accept()
+				print("RECRUITOK crew=%d last=%s" % [crew, String(crew_members[crew_members.size() - 1].get("name", ""))])
+				var d0 := durability
+				var m0 := morale
+				durability = 88.0
+				d0 = 88.0
+				_on_day_passed()
+				print("RECRUITPASSIVE dur %.0f->%.0f morale %.0f->%.0f" % [d0, durability, m0, morale])
+			get_tree().quit()
 	# --chieftest：驻车 + 车前 9m 摆一只首领，让它自己跑完蓄力/撞车/半血吼叫
 	if _chief_ai_test and rv != null:
 		_chief_ai_test = false
@@ -1570,6 +1612,16 @@ func _setup_shot_loot(kind: String) -> void:
 
 ## 车内自由视角：PC 按住右键拖动 / 手机单指拖动环顾（不捕获鼠标，左键仍可点设施 UI）
 func _unhandled_input(event: InputEvent) -> void:
+	# 招募卡（参考图第 4 格）打开时吃掉输入：E/回车 入队，Esc/Q 先放着
+	if hud != null and hud.recruit_open:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_E or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+				hud.recruit_accept()
+				get_viewport().set_input_as_handled()
+			elif event.keycode == KEY_ESCAPE or event.keycode == KEY_Q:
+				hud.recruit_decline()
+				get_viewport().set_input_as_handled()
+		return
 	# Q 走离散事件，短按在同一帧按下/释放也不会漏检
 	if event is InputEventKey and key_match(event, "rvwalk"):
 		if event.pressed and not event.echo and not game_over and not story_active and not combat_active:
@@ -1674,6 +1726,10 @@ func _on_day_passed() -> void:
 		var med := role_daily_morale()
 		if med > 0.0:
 			morale = minf(100.0, morale + med)
+		# 艾琳（医疗/治疗与支援）：每天把车壳的伤口重新包一遍，车况 +3、士气 +2
+		if _has_passive("erin"):
+			durability = minf(100.0, durability + 3.0)
+			morale = minf(100.0, morale + 2.0)
 		hud.toast("第 %d 天 · 营地消耗 食物 %d · 水 %d%s" % [
 			day, int(food_cost), int(water_cost),
 			(" · 燃料 %d" % int(fuel_cost)) if fuel_cost > 0.0 else ""])
@@ -2791,7 +2847,7 @@ func _spawn_grass_patch(front: float) -> void:
 		var zone: String = zone_at(lz)
 		var density: float = {"forest": 1.0, "plain": 0.85, "hills": 0.82, "mountain": 0.6, "lake": 0.75, "coast": 0.3, "city": 0.22}.get(zone, 0.65)
 		# 注意：Color 数值按线性空间解释，直接写视觉色会严重泛白，这里取约 0.4 倍的线性值
-		var base_col: Color = {"forest": Color(0.085, 0.155, 0.06), "plain": Color(0.105, 0.175, 0.07), "hills": Color(0.095, 0.165, 0.075), "mountain": Color(0.105, 0.155, 0.085), "lake": Color(0.095, 0.165, 0.08), "coast": Color(0.135, 0.16, 0.075), "city": Color(0.1, 0.135, 0.07)}.get(zone, Color(0.1, 0.17, 0.07))
+		var base_col: Color = {"forest": Color(0.060, 0.070, 0.036), "plain": Color(0.074, 0.076, 0.036), "hills": Color(0.068, 0.072, 0.038), "mountain": Color(0.060, 0.066, 0.044), "lake": Color(0.068, 0.072, 0.038), "coast": Color(0.090, 0.080, 0.042), "city": Color(0.066, 0.062, 0.036)}.get(zone, Color(0.070, 0.074, 0.036))
 		# 低频密度带：成片茂密与裸露地面交替，避免沿路均匀铺满
 		var band := 0.5 + 0.5 * sin(lz * 0.041 + 1.3) * 0.6 + 0.5 * sin(lz * 0.017 - 0.7) * 0.4
 		var patch_p := density * (0.28 + band * 0.95)
@@ -8659,6 +8715,39 @@ func on_pickup(kind: String, boost := 1.0) -> void:
 	sfx.play("pickup")
 	hud.update_stats(self)
 
+## 靠近幸存者：先弹出参考图式的招募卡（立绘 + 好感度 + 擅长/特长 + 加入队伍），确认后才结算
+## 路边这名幸存者到底是谁：优先用她自己的 crew_id（卡上的人就是上车的人），已上车才退回"下一位"
+func _member_for(survivor: Node3D) -> Dictionary:
+	var sid := String(survivor.get("crew_id"))
+	if sid != "" and survivors_data.has(sid) and not _has_passive(sid):
+		return survivors_data[sid]
+	return _next_crew_member()
+
+func request_recruit(survivor: Node3D) -> void:
+	if game_over or not is_instance_valid(survivor):
+		return
+	if hud == null or hud.recruit_open:
+		return
+	if crew >= CREW_MAX:
+		hud.toast("车厢满员（%d/%d），无法再收人" % [crew, CREW_MAX])
+		return
+	var member := _member_for(survivor)
+	if member.is_empty():
+		return
+	# 苏薇·谈判：招募食物消耗 3 → 2
+	var cost := int(2.0 if _has_passive("ivory") else 3.0)
+	var sid := String(member.get("id", ""))
+	var portrait := ""
+	if sid == "erin":
+		portrait = "res://assets/portraits/erin.png"
+	elif sid == "lin_wan":
+		portrait = "res://assets/portraits/lin_wan.png"
+	# 好感度 = 她此刻对这个车队的信任：士气越高越愿意上车
+	var bond := int(clampf(52.0 + morale * 0.26, 8.0, 92.0))
+	hud.show_recruit_card(member, bond, cost, food >= cost, portrait,
+		func() -> void: try_recruit(survivor),
+		func() -> void: pass)
+
 func try_recruit(survivor: Node3D) -> void:
 	if game_over or not is_instance_valid(survivor):
 		return
@@ -8670,7 +8759,7 @@ func try_recruit(survivor: Node3D) -> void:
 	if food < cost:
 		hud.toast("食物不足，无法招募幸存者")
 		return
-	var member := _next_crew_member()
+	var member := _member_for(survivor)
 	if member.is_empty():
 		return
 	food -= cost

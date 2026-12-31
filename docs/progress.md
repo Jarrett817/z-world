@@ -1864,3 +1864,34 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 
 **下一刀**：战损只有"静态贴片"，撞击瞬间还缺"崩掉一块漆/冒火星"的一次性反馈；修复（机械师/检修）也还没有对应的"钢板被拆下重焊"的动画。
 
+
+## 2026-12-31 · 核心开发思路图入库：调色对图、HUD 两根条、艾琳招募卡
+
+用户上传 1254×1254 五格商业级 key art，要求"作为核心开发思路图放进项目 + 尽可能 1:1 还原 + 人物能复刻吗"。这一刀把"对图"变成可验收的东西，而不是嘴上对齐。
+
+**入库与拆解**：原图存 `docs/art/core-ref-2026-12-31.png`；按五格裁成 `panel1_rv_horde / panel2_drive_top / panel3_cabin / panel4_recruit / panel5_roof`；另从第 4 格裁出艾琳立绘 250×404（`assets/portraits/erin.png` + `assets/ui/recruit/erin_portrait.png`）与方形头像 `erin_face.png`。色值、五格规定的项目能力、差距清单写进 `docs/art-direction.md`；`AGENTS.md` 的"视觉规范"从旧的"明媚末日/草木葱郁"改成了**黄昏 + 暖灰烟尘 + 植被枯黄**，并把这张图标成唯一风格基准——旧描述和新图是冲突的，必须让文档只留一个说法。
+
+**调色对图（`terrain.gd` + `main.gd` 草地实例色）**：
+- 沥青 `ROAD_DRY` `0.12,0.145,0.17` → `0.185,0.20,0.21`，主路沥青贴图 tint `0.62` → `0.86`：黄昏时路面是被夕阳打亮的中灰，原来是近黑，读起来像夜里
+- 地表草皮贴图 tint `(0.095,0.19,0.075)` → `(0.118,0.132,0.072)`，路肩 detail `(0.17,0.23,0.1)` → `(0.163,0.168,0.098)`
+- 草丛实例色四档全线下压并转土黄（forest `0.098,0.112,0.055` → `0.060,0.070,0.036`），**第一版压得不够，截帧里草丛亮成一地玉米棒**，再压 40% 才读成枯草
+- 丧尸四档 tint 从泛青/腐绿/蜡黄改成低饱和灰褐 `(0.80,0.78,0.76) ~ (0.70,0.67,0.63)`，疾行/巨尸/尖叫/爆尸同步压饱和；首领静脉血红保留不动（它必须第一眼认出来）
+
+**HUD 两根条（`hud.gd`）**：
+- 尸潮横幅从"一行白字 + 描边"改成参考图那根**暗红条 + 金色描边 + 骷髅图标**：`Panel` + `StyleBoxFlat`（`bg 0.52,0.055,0.045`、`border 1.0,0.71,0.28`、圆角 5、shadow 9）；骷髅是 `SkullIcon` 纯 `_draw`（颅骨圆 + 下颌方块 + 两个眼窝 + 鼻腔三角 + 三颗牙缝），**不依赖字体里有没有 ☠ 字形**；宽度按文案实测 `get_minimum_size().x + 76` 自适应，否则"尸潮 ×N · 首领在队里…"那串长文案会溢出
+- 右下弹药从一行文字改成**圆形弹药盘** `AmmoDisc`：深色圆盘 + 金环 + 弹头（矩形弹壳 + 三角弹头 + 底缘）+ 按余弹比例走的金弧；数字挪到盘右侧，`set_combat_ammo` 里同步 `ratio` 并 `queue_redraw`
+- 新增 `--banner`、`--shotrecruit` 两个截帧开关（`force_horde_banner()` 直接给满不透明度，不等 tween），否则淡入 0.18s + 停留 2.2s 的时机根本压不住
+
+**艾琳招募卡（参考图第 4 格，已 1:1）**：
+- `survivors.json` 新增 `erin`（医疗 / 每天车况 +3 · 士气 +2），`CREW_ORDER` 插到 `lin_wan` 之后
+- `_on_day_passed` 里落她的被动：`durability +3`、`morale +2`——**不写真实回路就是摆设**
+- 招募不再是"车一碰就自动上车"：`survivor._on_body` → `main.request_recruit()` → `hud.show_recruit_card()`（招募 / 名字 40px / ♥好感度 / 擅长 / 特长 / 「引言」/ 金底"加入队伍" + 暗底"稍后再说"，右侧 268×394 立绘）；确认才走 `try_recruit`
+- 好感度不是写死的 78：`52 + morale × 0.26` clamp 到 8~92，士气越好越愿意上车
+- 卡被"稍后再说"关掉后，她在 `St.STAND` 里每 4s 重问一次（车停旁边不用绕圈重进触发区）
+- **配对 bug**：`try_recruit` 原来自己再算一次 `_next_crew_member()`，和卡上显示的人可能不是同一个人（`--recruittest` 首跑就打出"卡上是艾琳、上车是林晚"）。加 `_member_for(survivor)`：优先用这名幸存者自己的 `crew_id`，已上车才退回"下一位"
+
+**验收**：`--check-only` main/hud/survivor 全 EXIT=0；`--recruittest` 打印 `RECRUITCARD open=true name=艾琳` → `RECRUITOK crew=1 last=艾琳` → `RECRUITPASSIVE dur 88->91 morale 70->72`（被动真的生效）；截帧 `ref_hud1.png`（红条+骷髅+圆形弹药盘+黄昏暖光）、`ref_recruit2.png`（招募卡）、`ref_grass1.png`/`ref_dusk1.png`（枯草与中灰沥青），全部 0 ERROR。
+
+**踩坑**：新 PNG 不跑一次 `--editor --quit` 就没有 `.import`，`ResourceLoader.exists()` 为 false，招募卡右侧直接空一块（第一版 `ref_recruit1.png` 就是这样）。已写进 `docs/art-direction.md` 验收段。
+
+**下一刀（按看得见排序）**：车顶双射手剪影（第 1、5 格）→ 车内管理左侧四个圆钮（第 3 格）→ 车顶堡垒 Lv.N→N+1 升级大卡（第 5 格）→ 车壳灰白装甲涂装（要重绘贴图，单独一刀）。

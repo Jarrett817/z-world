@@ -17,6 +17,24 @@
       "谁的体温计？用完还回来。"
 	]
   },
+  "erin": {
+	"id": "erin",
+	"name": "艾琳",
+	"title": "野战医疗兵",
+	"desc": "只要还有希望，我就不会放弃。",
+	"skill": "医疗",
+	"passive": "每天车况 +3 · 士气 +2",
+	"atk": 3,
+	"med": 6,
+	"driver": false,
+	"avatar": "erin.png",
+	"expression": {"Fcl_ALL_Joy": 0.10, "Fcl_MTH_Up": 0.12},
+	"banter": [
+	  "把袖子卷起来。伤口不处理，明天就抬不动枪。",
+	  "车壳我焊不赢，但人能站着，车就还能开。",
+	  "别谢我。下一次换你替我挡。"
+	]
+  },
   "shen_man": {
 	"id": "shen_man",
 	"name": "沈蔓",
