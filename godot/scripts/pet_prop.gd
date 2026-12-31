@@ -158,26 +158,37 @@ func _build_mammal(species: String) -> void:
 	var belly_mat := _mat(spec["belly"])
 	var dark := _mat(Color(0.12, 0.1, 0.09))
 	var s := 0.72 if species == "rabbit" else 1.0   # 兔子略小一圈
-	var body := _box(Vector3(0.3 * s, 0.34 * s, 0.4 * s), fur)
-	body.position = Vector3(0, 0.26 * s, 0.02 * s)
+	# 躯干：比宽略高略深的坐姿胸廓，窄一点才不像方抱枕
+	var body := _box(Vector3(0.26 * s, 0.36 * s, 0.34 * s), fur)
+	body.position = Vector3(0, 0.30 * s, 0.0)
 	_model.add_child(body)
 	# 圆臀
-	var rump := _sphere(0.2 * s, fur)
-	rump.position = Vector3(0, 0.24 * s, -0.16 * s)
+	var rump := _sphere(0.18 * s, fur)
+	rump.position = Vector3(0, 0.26 * s, -0.15 * s)
 	_model.add_child(rump)
-	# 胸前浅色块
-	var belly := _box(Vector3(0.2 * s, 0.2 * s, 0.03), belly_mat)
-	belly.position = Vector3(0, 0.24 * s, 0.23 * s)
+	# 后腿蹲坐的股部，两侧各一团，把"坐"的轮廓撑出来
+	for sx in [-1.0, 1.0]:
+		var haunch := _sphere(0.115 * s, fur)
+		haunch.position = Vector3(sx * 0.115 * s, 0.135 * s, -0.10 * s)
+		_model.add_child(haunch)
+	# 胸前浅色绒毛：压扁的球贴在胸口，比方形色块更像毛
+	var belly := _sphere(0.115 * s, belly_mat)
+	belly.scale = Vector3(0.78, 1.0, 0.30)
+	belly.position = Vector3(0, 0.30 * s, 0.155 * s)
 	_model.add_child(belly)
 	# 两只前腿垂直撑地
 	for sx in [-1.0, 1.0]:
-		var leg := _box(Vector3(0.07 * s, 0.2 * s, 0.08 * s), fur)
-		leg.position = Vector3(sx * 0.08 * s, 0.1 * s, 0.18 * s)
+		var leg := _box(Vector3(0.062 * s, 0.19 * s, 0.07 * s), fur)
+		leg.position = Vector3(sx * 0.075 * s, 0.095 * s, 0.135 * s)
 		_model.add_child(leg)
+		# 前爪
+		var paw := _box(Vector3(0.07 * s, 0.03 * s, 0.09 * s), belly_mat)
+		paw.position = Vector3(sx * 0.075 * s, 0.015 * s, 0.15 * s)
+		_model.add_child(paw)
 	# 头部 pivot 架在颈根：头/吻/眼鼻/耳全挂其下，转头时整体一起转
-	var head_r := 0.15 * s
+	var head_r := 0.145 * s
 	_head = Node3D.new()
-	_head.position = Vector3(0, 0.5 * s, 0.17 * s)
+	_head.position = Vector3(0, 0.52 * s, 0.15 * s)
 	_model.add_child(_head)
 	var head := _sphere(head_r, fur)
 	_head.add_child(head)
@@ -220,7 +231,7 @@ func _build_mammal(species: String) -> void:
 		_ears.append(ear_pivot)
 	# 尾巴：根部 pivot 驱动摆动；猫竖尾、兔短绒球、狗后伸上翘
 	_tail = Node3D.new()
-	_tail.position = Vector3(0, 0.34 * s, -0.24 * s)
+	_tail.position = Vector3(0, 0.36 * s, -0.26 * s)
 	_model.add_child(_tail)
 	if species == "rabbit":
 		var tail := _sphere(0.07 * s, belly_mat)

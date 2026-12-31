@@ -316,6 +316,7 @@ var _shot_seat := false     # --shotseat：截帧前切车内视角看副驾队�
 var _shot_cabin := false    # --shotcabin：截帧前切车内视角整舱俯拍（验收岗位布局）
 var _shot_seat_cam := false # --shotseat：截帧专用近距离侧拍副驾相机
 var _shot_bunk_cam := false # --shotbunk：截帧专用后舱床铺隔间相机
+var _shot_pet_cam := false  # --shotpet：截帧专用宠物角相机（验收软垫/食盆/项圈）
 var _shot_story_id := ""    # --shotstory=ID：截帧前打开指定剧情事件
 var _shot_story_shown := false
 var _shot_quest := false    # --shotquest：截帧前打开任务日志
@@ -349,6 +350,7 @@ var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮�
 var _shot_loot_bar := 0.0   # --lootbar=0.6：截帧时把搜刮读条固定在 60%（验收提示条，不弹面板）
 var _shot_over := false     # --overweight：截帧时把物资堆到超重（验收负重守卫/掉速）
 var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验收车尾装甲逐段可见）
+var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
 var _perf_t := 0.0
@@ -395,6 +397,8 @@ func _ready() -> void:
 			_shot_cabin = true
 		elif a == "--shotbunk":
 			_shot_bunk_cam = true
+		elif a == "--shotpet":
+			_shot_pet_cam = true
 			_shot_cabin = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
@@ -440,6 +444,10 @@ func _ready() -> void:
 			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
 		elif a.begins_with("--armor="):
 			_shot_armor = clampi(int(a.trim_prefix("--armor=")), 0, 3)
+		elif a.begins_with("--pets="):
+			_shot_pets.clear()
+			for sp in a.trim_prefix("--pets=").split(",", false):
+				_shot_pets.append(sp.strip_edges())
 		elif a == "--overweight":
 			_shot_over = true
 		elif a == "--junctiondbg":
@@ -1272,6 +1280,11 @@ func _process(delta: float) -> void:
 			cam.global_position = rv.to_global(Vector3(-0.20, 1.90, 0.90) * INTERIOR_SCALE)
 			cam.look_at(rv.to_global(Vector3(-1.05, 0.30, 2.20) * INTERIOR_SCALE), Vector3.UP)
 			cam.fov = 72.0
+		if _shot_pet_cam:
+			# --shotpet：从过道低机位正对尾舱长椅宠物窝，软垫/宠物/食盆/墙面项圈同框
+			cam.global_position = rv.to_global(Vector3(0.28, 0.98, 1.05) * INTERIOR_SCALE)
+			cam.look_at(rv.to_global(Vector3(0.02, 0.62, 2.55) * INTERIOR_SCALE), Vector3.UP)
+			cam.fov = 60.0
 	elif _shot_cam:
 		cam.global_position = _shot_cam_pos
 		cam.look_at(_shot_cam_look, Vector3.UP)
@@ -1563,6 +1576,10 @@ func _on_day_passed() -> void:
 		# 同车安顿的一天：每个人羁绊 +2（吃饱睡稳才会聊两句），补给不足的当天不加
 		for m in crew_members:
 			add_bond(String(m.get("id", "")), 2.0)
+		# 兔子是纯慰藉型宠物：每天固定回一点士气
+		var rabbit_n := pet_kind_count("rabbit")
+		if rabbit_n > 0:
+			morale = minf(100.0, morale + float(rabbit_n))
 		hud.toast("第 %d 天 · 营地消耗 食物 %d · 水 %d%s" % [
 			day, int(food_cost), int(water_cost),
 			(" · 燃料 %d" % int(fuel_cost)) if fuel_cost > 0.0 else ""])
@@ -4265,38 +4282,111 @@ func _build_life_props() -> void:
 
 ## 车内宠物角：尾墙中央软垫 + 按 pet_species 摆放的静态猫狗兔（内饰本地坐标，地板顶 y=-0.4）
 func _refresh_pet_corner() -> void:
+	if not _shot_pets.is_empty():
+		# 验收开关：按 --pets= 直接铺宠物，优先级高于存档
+		pet_species.clear()
+		for sp in _shot_pets:
+			pet_species.append(String(sp))
+		pets_rescued = pet_species.size()
 	var holder := interior.get_node_or_null("PetCorner")
 	if holder != null:
 		holder.queue_free()
 	holder = Node3D.new()
 	holder.name = "PetCorner"
 	interior.add_child(holder)
-	# 软垫（暗红棕同地毯色系），不设碰撞：贴尾墙放，不占过道
+	# 尾舱长椅（bed_pad 顶面 y=0.36、z 2.25~2.75）右半边铺一块宠物软垫：
+	# 车上养的小家伙就趴在长椅上，人坐在左半边——不加家具、不挡过道
 	var pad := MeshInstance3D.new()
 	var pm := BoxMesh.new()
-	pm.size = Vector3(0.86, 0.06, 0.5)
+	pm.size = Vector3(1.10, 0.06, 0.46)
 	pad.mesh = pm
 	var pad_mat := StandardMaterial3D.new()
 	pad_mat.albedo_color = Color(0.42, 0.24, 0.2)
 	pad_mat.roughness = 1.0
 	pad.material_override = pad_mat
-	pad.position = Vector3(0.0, -0.37, 2.5)
+	pad.position = Vector3(-0.14, 0.39, 2.53)
 	holder.add_child(pad)
-	# 软垫围栏边
-	for rz in [-0.25, 0.25]:
+	# 软垫前挡边 + 左右挡边（贴长椅面，做出一圈"窝"的边界）
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.30, 0.17, 0.14)
+	rim_mat.roughness = 1.0
+	for rim_cfg in [[Vector3(1.10, 0.07, 0.045), Vector3(-0.14, 0.415, 2.315)],
+			[Vector3(0.045, 0.07, 0.46), Vector3(-0.68, 0.415, 2.53)],
+			[Vector3(0.045, 0.07, 0.46), Vector3(0.40, 0.415, 2.53)]]:
 		var rim := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		rm.size = Vector3(0.86, 0.1, 0.05)
-		rim.mesh = rm
-		rim.material_override = pad_mat
-		rim.position = Vector3(0.0, -0.32, 2.5 + rz)
+		var rmm := BoxMesh.new()
+		rmm.size = rim_cfg[0]
+		rim.mesh = rmm
+		rim.material_override = rim_mat
+		rim.position = rim_cfg[1]
 		holder.add_child(rim)
-	# 宠物两列三行排在垫上，最多展示 6 只，超出的仍计入慰藉收益
-	for i in mini(pet_species.size(), 6):
-		var col := i % 2
-		var row := i / 2
-		var pos := Vector3(-0.22 + col * 0.44, -0.34, 2.34 + row * 0.16)
-		PET_PROP_SCRIPT.build(holder, String(pet_species[i]), pos, PI)
+	# 宠物一字排开趴在软垫上（软垫顶 y=0.42），整体缩到 0.8 倍坐姿高度才不像大玩偶；
+	# 面朝过道（车头为 -Z，故 yaw=PI 时朝向车尾）
+	var pet_xs := [-0.62, -0.24, 0.14]
+	for i in mini(pet_species.size(), pet_xs.size()):
+		var sp := String(pet_species[i])
+		var pet_node := PET_PROP_SCRIPT.build(holder, sp, Vector3(pet_xs[i], 0.42, 2.56), PI)
+		pet_node.scale = Vector3.ONE * 0.8
+	# 食盆摆在同一块长椅上、宠物脚前：狗=镀锌铁灰、猫=陶土、兔=浅木
+	for i in mini(pet_species.size(), pet_xs.size()):
+		var sp := String(pet_species[i])
+		var bowl := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.085
+		bm.bottom_radius = 0.062
+		bm.height = 0.045
+		bm.radial_segments = 14
+		bowl.mesh = bm
+		var bmat := StandardMaterial3D.new()
+		bmat.albedo_color = Color(0.32, 0.33, 0.35) if sp == "dog" else (Color(0.55, 0.33, 0.2) if sp == "cat" else Color(0.62, 0.5, 0.32))
+		bmat.metallic = 0.35 if sp == "dog" else 0.05
+		bmat.roughness = 0.55 if sp == "dog" else 0.9
+		bowl.material_override = bmat
+		bowl.position = Vector3(pet_xs[i] + 0.02, 0.442, 2.35)
+		holder.add_child(bowl)
+		# 盆里真有东西：狗盆倒清水（一片浅蓝水面），猫兔盆堆干粮（浅褐小面）
+		var fill := MeshInstance3D.new()
+		var fmesh := CylinderMesh.new()
+		fmesh.top_radius = 0.072
+		fmesh.bottom_radius = 0.072
+		fmesh.height = 0.012
+		fmesh.radial_segments = 14
+		fill.mesh = fmesh
+		var fmat := StandardMaterial3D.new()
+		if sp == "dog":
+			fmat.albedo_color = Color(0.42, 0.56, 0.60)
+			fmat.roughness = 0.12
+			fmat.metallic = 0.15
+		else:
+			fmat.albedo_color = Color(0.52, 0.40, 0.26)
+			fmat.roughness = 1.0
+		fill.material_override = fmat
+		fill.position = Vector3(pet_xs[i] + 0.02, 0.457, 2.35)
+		holder.add_child(fill)
+	# 有狗才挂项圈与牵引绳：尾墙挂钩上的皮质项圈，一眼能看出"这车养着狗"
+	if pet_kind_count("dog") > 0:
+		for k in mini(pet_kind_count("dog"), 2):
+			var collar := MeshInstance3D.new()
+			var cm := TorusMesh.new()
+			cm.inner_radius = 0.038
+			cm.outer_radius = 0.058
+			collar.mesh = cm
+			var cmat := StandardMaterial3D.new()
+			cmat.albedo_color = Color(0.34, 0.16, 0.1)
+			cmat.roughness = 0.7
+			collar.material_override = cmat
+			collar.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+			collar.position = Vector3(0.62 + k * 0.20, 1.06, 2.755)
+			holder.add_child(collar)
+			# 牵引绳：项圈下垂一段皮带，读成"出门会牵它"
+			var leash := MeshInstance3D.new()
+			var lm := BoxMesh.new()
+			lm.size = Vector3(0.026, 0.26, 0.012)
+			leash.mesh = lm
+			leash.material_override = cmat
+			leash.position = Vector3(0.62 + k * 0.20 + 0.05, 0.92, 2.762)
+			leash.rotation = Vector3(0.0, 0.0, -0.16)
+			holder.add_child(leash)
 
 ## 车顶鸡笼：铁丝栅栏笼 + 三只小鸡摆件（roof_rig 本地坐标 = rv 本地坐标）
 func _build_roof_coop() -> void:
@@ -6839,7 +6929,7 @@ func _update_loot_interaction(delta: float) -> void:
 	if e:
 		# 贴脸丧尸会打断读条：站着翻箱子被摸到就该付出代价
 		for z in zombies:
-			if is_instance_valid(z) and not z.dead and (z as Node3D).global_position.distance_to(pb.global_position) < 1.8:
+			if is_instance_valid(z) and not z.dead and (z as Node3D).global_position.distance_to(pb.global_position) < loot_break_dist():
 				if _loot_hold > 0.2:
 					hud.toast("搜刮被打断：丧尸贴到身上了")
 				_loot_hold = 0.0
@@ -6921,7 +7011,7 @@ func take_loot(idx: int) -> void:
 	if idx < 0 or idx >= items.size():
 		return
 	var it: Dictionary = items[idx]
-	_grant(String(it["kind"]), float(it["amount"]), 1.5 if _has_passive("ye_lan") else 1.0)
+	_grant(String(it["kind"]), float(it["amount"]), (1.5 if _has_passive("ye_lan") else 1.0) * pet_loot_mult())
 	_tutorial_looted = true
 	items.remove_at(idx)
 	if items.is_empty():
@@ -6934,7 +7024,7 @@ func take_loot(idx: int) -> void:
 func take_loot_all() -> void:
 	if not looting or not is_instance_valid(_loot_target):
 		return
-	var mult := 1.5 if _has_passive("ye_lan") else 1.0
+	var mult := (1.5 if _has_passive("ye_lan") else 1.0) * pet_loot_mult()
 	for it in _loot_target.items:
 		_grant(String(it["kind"]), float(it["amount"]), mult)
 	_tutorial_looted = true
@@ -8021,9 +8111,26 @@ func rescue_animal(species: String) -> void:
 	_refresh_pet_corner()
 	morale = minf(100.0, morale + ANIMAL_RESCUE_MORALE)
 	var names := {"dog": "小狗", "cat": "小猫", "rabbit": "兔子"}
-	hud.toast("救起一只%s · 士气 +%d · 车上的宠物 %d 只" % [names.get(species, "小动物"), int(ANIMAL_RESCUE_MORALE), pets_rescued])
+	hud.toast("救起一只%s · 士气 +%d · 车上的宠物 %d 只%s" % [names.get(species, "小动物"), int(ANIMAL_RESCUE_MORALE), pets_rescued,
+		{"dog": " · 警戒：翻箱时能多撑半步", "cat": " · 找物资：搜刮数量 +8%", "rabbit": " · 慰藉：每天回 1 点士气"}.get(species, "")])
 	sfx.play("pickup")
 	hud.update_stats(self)
+
+## 车上某物种的宠物数量（狗=警戒、猫=找物资、兔=慰藉）
+func pet_kind_count(kind: String) -> int:
+	var n := 0
+	for sp in pet_species:
+		if String(sp) == kind:
+			n += 1
+	return n
+
+## 猫找物资：搜刮拿取的每份物资数量 +8%/只（最多 3 只，+24%）
+func pet_loot_mult() -> float:
+	return 1.0 + 0.08 * float(mini(pet_kind_count("cat"), 3))
+
+## 狗警戒：翻箱子时狗先发现贴过来的丧尸，打断距离从 1.8m 收窄到 1.45m（多撑半步）
+func loot_break_dist() -> float:
+	return maxf(1.45, 1.8 - 0.12 * float(mini(pet_kind_count("dog"), 3)))
 
 ## 队友专长是否已在车上
 func _has_passive(id: String) -> bool:

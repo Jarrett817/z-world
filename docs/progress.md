@@ -1722,3 +1722,26 @@ assets/
 `--shotcrew` 原来在空车上什么都不显示（crew 0），改成先塞 4 名命名队友再注入 3/2/1/0 心阶梯，`a_bond2.png` 里可直接读到"队伍 4/12 · 默契 +6%"与四张队友卡的三星/二星/一星/空星。
 
 **踩坑**：`main` 在 hud 里是 `Node`，`main.crew_avg_hearts()` 返回 Variant，`var rapport := ...` 直接 Parse Error（"Cannot infer the type"），必须 `var rapport: float = float(...)`。
+## 2026-12-31 · 宠物系统功能化（救回来的动物开始干活，而且看得见）
+
+《末日方舟》红线是"救下的每一个生命都要留下痕迹"。这一刀把宠物从"计数 + 摆件"变成有机制、有空间位置、有生活痕迹的系统。
+
+**机制（各物种各司其职）**：
+- `pet_kind_count(kind)` 统计车上某物种数量；`pet_loot_mult()` = 1 + 0.08×猫数（封顶 3 只，+24%），乘进 `take_loot()` / `take_loot_all()` 的 `_grant()` 数量——猫负责把物资翻出来。
+- `loot_break_dist()` = 1.8 − 0.12×狗数（下限 1.45m），替掉 `_update_loot_interaction()` 里写死的 1.8——狗提前预警，丧尸要更近才打断读条。
+- 兔子是纯慰藉型：`_on_day_passed()` 补给够的那天按 `pet_kind_count("rabbit")` 加士气；`rescue_animal()` 的 toast 现在直接写明物种效果（"警戒：翻箱时能多撑半步 / 找物资：搜刮数量 +8% / 慰藉：每天回 1 点士气"）。
+
+**空间与痕迹（位置靠实测，不靠猜）**：先用临时脚本把 `rv_interior.glb` 全网格 AABB 打出来，量到 `rear_wall` 前脸 z=2.77、尾舱长椅 `bed_pad` 顶面 y=0.36 / x ±1.10 / z 2.25~2.75、地板 y=-0.5。
+- 第一版把宠物垫摆在 z=2.46 的地板上 → 那是**长椅和尾墙之间的走道**，截帧里宠物站在过道中间、还钻进长椅里，等于自己造穿模。
+- 最终改"贴在已有面上"：尾舱长椅左半段铺一块 1.10×0.06×0.46 软垫（顶面 y=0.42）+ 前/左/右三面挡边围成窝，宠物一字排开坐在软垫上（x −0.62 / −0.24 / 0.14，整体缩到 0.8 倍坐姿），左移是为了躲开尾梯。
+- 食盆跟着物种配色（狗镀锌铁灰 metallic 0.35 / 猫陶土 / 兔浅木），盆里还倒了东西：狗盆浅蓝水面、猫兔盆浅褐干粮；有狗时尾墙 x 0.62/0.82 挂皮质项圈 + 下垂牵引绳（TorusMesh + 皮带）。
+
+**造型**：`pet_prop.gd::_build_mammal()` 原来躯干 0.3×0.34×0.4 一根方块 + 大方胸口色块，读成"背双肩包的抱枕"。改为窄胸廓 0.26×0.36×0.34、两侧加蹲坐股部球、前腿加爪、胸口浅色改成压扁球（0.78/1.0/0.30 缩放），头位抬到 0.52、尾根 0.36，坐姿轮廓才出来。
+
+**验收开关**：`--pets=dog,cat,rabbit[,...]`（`_shot_pets` 数组，`_refresh_pet_corner()` 开头覆盖存档）+ `--shotpet`（过道机位正对尾舱长椅，软垫/宠物/食盆/墙面项圈同框）。
+
+**验收**：`--shotpet --pets=dog,cat,rabbit` 截 `a_pets8.png`（宠物坐在软垫上、三只食盆带内容、墙面项圈+牵引绳，0 ERROR）；`--drive --jump=105 --nostory --pets=...` 截 `a_drive_pets.png` 2989 draw / 0 ERROR；无头 `--quit-after 120` EXIT=0；`--check-only` main.gd / pet_prop.gd 均 EXIT=0。
+
+**踩坑**：①Edit 时 `old_string` 以 `func xxx() -> void:` 结尾、`new_string` 漏掉结尾换行，会把签名和下一行并成一行 → `Parse Error: Unexpected "Indent"`（本轮又踩两次，判断依据是 `--check-only` EXIT≠0）。②含中文文件禁止 `Get-Content | Set-Content`（按 GBK 解码写回会乱码），进度文档一律用 Edit 或 `[System.IO.File]::WriteAllText(..., UTF8Encoding($false))`。③车内坐标必须乘 `INTERIOR_SCALE(1.18,1,1.55)` 才能和 `rv` 空间对齐，`--shotpet` 机位按这个换算。
+
+**下一刀**：车顶堡垒随等级长出来（现有 5 块太阳能板 + 护栏 + 鸡笼已挂满，方向是新增一条车顶升级轴而不是拆现有件）；HUD 暂无宠物读数，可考虑在队伍卡副行加"宠物 N 只"。
