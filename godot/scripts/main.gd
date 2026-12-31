@@ -383,6 +383,10 @@ var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入�
 var _debug_touch_ui := false  # --touchui：桌面按手机版排布跑（触屏键 + 安全区 + 人海上限）
 var _debug_notch := 0.0       # --notch=NN：假装顶部有 NN 逻辑像素挖孔（配合 --touchui 验收）
 var _shot_menu := false       # --shotmenu：截帧时走一次"HUD 菜单键 → 暂停菜单"
+var _shot_keyart := false     # --shotkeyart：对齐参考图第 1 格（低机位 3/4 车前 + 车顶开火 + 人海压到镜头前）
+var _shot_keyart_cam := false
+var _shot_keyart_pose := false
+var _keyart_hold := false     # 摆场之后让车顶射手持续开火，保证静帧里有枪口焰
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
@@ -465,6 +469,11 @@ func _ready() -> void:
 		elif a == "--shothorde":
 			_shot_horde_cam = true
 			_shot_horde_pose = true
+		elif a == "--shotkeyart":
+			# 对齐 key art 第 1 格：驻车迎战 + 人海 + 低位 3/4 车前机位 + 车顶持续开火
+			_shot_keyart = true
+			_shot_keyart_cam = true
+			_shot_keyart_pose = true
 		elif a == "--hordesurge":
 			_horde_surge_forced = true
 			_shot_at = 8.0
@@ -1198,6 +1207,40 @@ func _process(delta: float) -> void:
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
+			if _shot_keyart_pose:
+				# --shotkeyart：驻车迎战拉满人海，再往镜头前压三只"前景尸"，把参考图的前后层次补回来
+				_shot_keyart_pose = false
+				parked = true
+				rv.parked = true
+				rv.speed_kmh = 0.0
+				set_facilities_ui(false)
+				_horde_surge_forced = true
+				horde_active = true
+				_horde_t = 9999.0
+				while zombies.size() < horde_surge_cap():
+					_spawn_surge_cluster()
+					if zombies.size() > 400:
+						break
+				_keyart_hold = true
+				var cam_l := Vector3(6.2, 0.0, -10.5)
+				var look_l := Vector3(0.2, 2.2, 1.0)
+				var dir_l: Vector3 = (look_l - cam_l).normalized()
+				var right_l: Vector3 = dir_l.cross(Vector3.UP).normalized()
+				for i in 3:
+					var p_l: Vector3 = cam_l + dir_l * (2.1 + float(i) * 0.9) + right_l * (1.2 - float(i) * 1.1)
+					var pos: Vector3 = rv.to_global(p_l)
+					pos.y = ground_height(pos.x, pos.z) + 0.03
+					var fg := _make_zombie_body()
+					fg.position = pos
+					add_child(fg)
+					fg.setup(self)
+					fg.set_physics_process(false)
+					fg.set("speed", 0.0)
+					fg.set("wander_speed", 0.0)
+					zombies.append(fg)
+				_shot_at = 3.5
+				_shot_t = 0.0
+				return
 			if _shot_horde_pose:
 				# --shothorde：驻车迎战，把尸潮人海拉满，稳定 3s 后从车后上方俯拍
 				_shot_horde_pose = false
@@ -1505,6 +1548,11 @@ func _process(delta: float) -> void:
 			cam.global_position = rv.to_global(Vector3(0.28, 0.98, 1.05) * INTERIOR_SCALE)
 			cam.look_at(rv.to_global(Vector3(0.02, 0.62, 2.55) * INTERIOR_SCALE), Vector3.UP)
 			cam.fov = 60.0
+	elif _shot_keyart_cam:
+		# --shotkeyart：参考图第 1 格的低位 3/4 车前机位（机高 1.6m，仰角带出车顶射手与旗）
+		cam.global_position = rv.to_global(Vector3(6.2, 1.6, -10.5))
+		cam.look_at(rv.to_global(Vector3(0.2, 2.2, 1.0)), Vector3.UP)
+		cam.fov = 46.0
 	elif _shot_cam:
 		cam.global_position = _shot_cam_pos
 		cam.look_at(_shot_cam_look, Vector3.UP)
@@ -2828,18 +2876,19 @@ func _update_sun() -> void:
 		# 黄昏定版：低角度暖阳 + 冷色天空补光，暖色体积雾拉开前后景
 		env.ambient_light_energy = 0.45
 		env.fog_light_color = Color(0.80, 0.55, 0.39)
-		env.fog_density = 0.00095
-		env.glow_intensity = 0.68
+		env.fog_density = 0.00085
+		env.glow_intensity = 0.64
 		env.glow_bloom = 0.05
-		env.volumetric_fog_density = 0.0032
-		env.volumetric_fog_albedo = Color(1.0, 0.82, 0.66)
-		env.volumetric_fog_anisotropy = 0.5
-		env.volumetric_fog_ambient_inject = 0.10
-		sky_mat.sky_top_color = Color(0.12, 0.27, 0.57)
-		sky_mat.sky_horizon_color = Color(0.96, 0.53, 0.29)
-		sky_mat.ground_horizon_color = Color(0.48, 0.32, 0.23)
+		env.volumetric_fog_density = 0.0022
+		env.volumetric_fog_albedo = Color(1.0, 0.78, 0.60)
+		env.volumetric_fog_anisotropy = 0.42
+		env.volumetric_fog_ambient_inject = 0.14
+		# 参考图顶格的天空：靠近地平线是橙金，往上是灰蓝；过渡要快，中间不能拉出一条紫粉带
+		sky_mat.sky_top_color = Color(0.36, 0.42, 0.52)
+		sky_mat.sky_horizon_color = Color(0.95, 0.58, 0.30)
+		sky_mat.ground_horizon_color = Color(0.42, 0.31, 0.24)
 		sky_mat.ground_bottom_color = Color(0.09, 0.10, 0.08)
-		sky_mat.sky_curve = 0.35
+		sky_mat.sky_curve = 0.85
 		sky_mat.sun_angle_max = 3.0
 		sky_mat.sun_curve = 0.18
 	else:
@@ -5848,6 +5897,9 @@ func _update_auto_gunners(delta: float) -> void:
 			continue
 		if f.get_meta("banter_until", 0.0) > now or bool(f.get_meta("wandering", false)):
 			continue
+		if _keyart_hold:
+			# --shotkeyart 摆场期：车顶射手每帧压到满射速，静帧里必定带枪口焰
+			f.set_meta("fire_cd", 0.0)
 		var cd: float = f.get_meta("fire_cd", 0.0) - delta
 		# 换弹中：播 reload 动作停火，到点从共享备弹补弹匣
 		var reload_until: float = f.get_meta("reload_until", 0.0)

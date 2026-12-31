@@ -2085,3 +2085,21 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 3. `Get-Content` 在 PS 5.1 下默认按 ANSI 读 UTF-8 文档，终端里 progress.md 的中文全是乱码；核对内容用 `Read`，不要被终端乱码误导以为文件坏了。
 
 **推 git**：`git push sshpub master` 两次都走 SSH 443（HTTPS 仍是 DNS 污染）——上一节的安卓车道 `fd240d8..265f6f3`（LFS 78 objects / 36MB），这一节的贴图预算 `265f6f3..e9424c0`（330 个文件，几乎全是 `.import`）。
+
+## 2026-12-31（十）· 把参考图第 1 格拍成一张能验收的照片（并顺手修掉它照出来的两个美术病）
+
+五格对齐清单已经全划掉了，但"已落地"和"拍出来像参考图"是两件事。这一刀加了一个只服务于验收的机位 `--shotkeyart`，然后**用它当照妖镜**：照片一出来就暴露了两个真问题，顺手一起修了。
+
+**机位与摆场**（`main.gd`）：`_shot_keyart / _shot_keyart_cam / _shot_keyart_pose` 三态，和 `--shothorde` 同一套范式。摆场里驻车、`_horde_surge_forced + horde_active + _horde_t = 9999` 把 `horde_surge_cap()` 刷满，再在镜头与车之间按 rv 本地坐标压三只**冻结**的前景尸（`set_physics_process(false)` + `speed = 0`），补参考图那种"人先怼到镜头前"的纵深。相机 `rv.to_global(Vector3(6.2, 1.6, -10.5))` 看 `(0.2, 2.2, 1.0)`、fov 46。
+
+**枪口焰**：车顶射手是 1.3s 一发，静帧大概率拍到枪口冷着。加 `_keyart_hold`，摆场期在 `_update_auto_gunners` 的循环里把 `fire_cd` 每帧清零 → 每帧都开火，静帧必定带焰。
+
+**病一：尸群是橄榄绿的**。`zombie.gd` 的染色是 `albedo_color * tint`，tint 虽然已经是灰褐（0.80/0.78/0.76 那一档），但 Quaternius 模型自带**鲜绿尸皮贴图**，绿乘灰褐只会变橄榄绿，肉眼就是一片绿糖豆。改成 `SKIN_SHADER`（内联 spatial shader）：`mix(tex, vec3(luma), 0.9) * tint` —— 饱和度压掉、亮度保留、再乘染色。首领的静脉血红仍然按 tint 走，认人规则不变。改完 `keyart3.png` 里尸群直接变成参考图那种灰褐皮肉。
+
+**病二：黄昏天空是一条紫粉带**。旧的黄昏分支（`elev ∈ (-0.02, 0.18)`）写 `sky_top (0.12,0.27,0.57)` + `sky_curve 0.35` + `volumetric_fog_density 0.0032` + `albedo (1.0,0.82,0.66)`：深蓝天顶到橙色地平线中间拉出一大段过渡，正好落成洋红，再被体积雾糊满整片天。改成 `sky_top (0.36,0.42,0.52)`（灰蓝）、`sky_curve 0.85`（过渡收到地平线附近）、`fog_density 0.00085`、`volumetric_fog_density 0.0022` + `albedo (1.0,0.78,0.60)`，才是参考图那种"地平线橙金、往上灰蓝"。
+
+**回归**：17:04 的常规追车帧（`--shotbus`，`elev > 0.18` 不走黄昏分支）出 `dusk_regress.png`，天空与上一轮 `cap_desktop.png` 完全一致 —— 证明这刀只动了黄昏，没污染别的时间段。`--check-only` main/zombie 均 EXIT=0，四次截帧 0 ERROR。
+
+**还剩的三处不像**（写进 art-direction 第四节第 7 条）：车顶那套钢结构（`_build_roof_works`）比参考图高瘦、箱子像浮在架子上；缺直升机与右侧高架桥；前景尸不够大不够近。
+
+**推 git**：`git push sshpub master` → 本节 `--shotkeyart` + 尸群换皮 + 黄昏天空一起提交。

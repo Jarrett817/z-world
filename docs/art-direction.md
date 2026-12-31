@@ -74,6 +74,13 @@
    - `菜单` 键补上手机没有 Esc 的洞：`main.open_pause_menu()` → 开始菜单当暂停页用；`--shotmenu` 可验收
    - 贴图预算（2026-12-31 已过一轮）：全工程 328 个 `*.import` 的 `process/size_limit` 从 0（不限）统一压到 **2048**（源图小于 2048 的不受影响，只砍 2K/4K），`--editor --quit` 重导后 APK **501MB → 454MB**；桌面回归 `--shotbus` 出 `cap_desktop.png`，灰白装甲、金腰线、沥青路面与 `bus2.png` 观感一致
    - 现状与待办：签好的 APK 454MB，剩余大头是 arm64 模板 68MB + 三个角色 glb 导入后 62MB（`scripts/char_util.gd` 真在实例化 `hero/role1/role2`，不能当死资产排除）+ 若干 2K 法线/ARM 贴图；再往下压只能动角色模型（换低模或砍到 2 个）。真机（`OS.has_feature("mobile")` 分支、人海 44 上限、safe area 实测）尚未验证
+7. ~~顶格同构机位（把参考图第 1 格拍成一张能验收的照片）~~：已落地 `--shotkeyart`
+   - 机位：`rv.to_global(Vector3(6.2, 1.6, -10.5))` 看 `(0.2, 2.2, 1.0)`，fov 46 —— 低位 3/4 车头，仰角把车顶射手与货架带进画面上半；摆场同时驻车 + 拉满人海（`horde_surge_cap()`）+ 在镜头与车之间压三只冻结的"前景尸"补前后层次
+   - `_keyart_hold`：摆场期把车顶射手的 `fire_cd` 每帧清零，静帧里必定带枪口焰（不然 1.3s 一发的占空比，静帧多半拍到枪口冷着）
+   - 尸群换皮（同一刀，因为这张照片直接暴露了旧问题）：Quaternius 模型自带鲜绿尸皮，`albedo_color * tint` 只会把绿压成橄榄绿。改成 `zombie.gd` 的 `SKIN_SHADER`（贴图饱和度压到 0.9、亮度保留、再乘灰褐 tint），落地第二节"低饱和灰褐皮肉"；首领的静脉血红仍按 tint 走
+   - 黄昏天空（同一刀）：旧的黄昏分支 `sky_top (0.12,0.27,0.57) + sky_curve 0.35` 会在天上拉出一条紫粉带，`volumetric_fog_density 0.0032` 进一步把整片天糊成洋红。改成 `sky_top (0.36,0.42,0.52)`、`sky_curve 0.85`（过渡收到地平线附近）、`volumetric_fog_density 0.0022` + `albedo (1.0,0.78,0.60)`，得到参考图那种"地平线橙金、往上是灰蓝"的天
+   - 验收：`--shotkeyart --crew=5 --hour=17` 出 `keyart4.png`；17:04 的常规追车帧（`--shotbus`）没走黄昏分支，天空与改动前一致（`dusk_regress.png`）
+   - 还剩的三处不像（留给下一刀）：车顶那套钢结构（`_build_roof_works`）比参考图的高瘦、箱子像浮在架子上；缺直升机与右侧高架；前景尸不够大不够近
 
 ### 涂装这一刀的具体做法（可复用）
 

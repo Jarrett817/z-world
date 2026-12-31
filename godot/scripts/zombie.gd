@@ -35,6 +35,29 @@ const CHIEF_RAM_HIT := 2.7        # 距车壳该距离内算撞上
 const CHIEF_RAM_CD := 9.0         # 撞完到下一次蓄力的冷却
 const CHIEF_ROAR_HP := 0.5        # 血量掉到该比例时吼一次召小怪
 
+# 尸群换皮：Quaternius 模型自带的是鲜绿尸皮，直接乘灰褐色调只会变成橄榄绿。
+# 这一版把贴图饱和度压掉、亮度保留，再乘骑染色，落地美术基准里的"低饱和灰褐皮肉"。
+const SKIN_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform float desat : hint_range(0.0, 1.0) = 0.9;
+uniform float skin_rough : hint_range(0.0, 1.0) = 0.92;
+
+void fragment() {
+	vec4 c = texture(albedo_tex, UV);
+	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+	vec3 col = mix(c.rgb, vec3(lum), desat) * tint.rgb;
+	ALBEDO = col;
+	ROUGHNESS = skin_rough;
+	SPECULAR = 0.18;
+}
+"""
+static var _skin_shader: Shader = null
+static var _white_tex: ImageTexture = null
+
 enum St { WANDER, IDLE, CHASE }
 enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
 
@@ -220,12 +243,25 @@ func _vary_materials(node: Node) -> void:
 func _tint_mesh(mi: MeshInstance3D, tint: Color) -> void:
 	if mi.mesh == null:
 		return
+	if _skin_shader == null:
+		_skin_shader = Shader.new()
+		_skin_shader.code = SKIN_SHADER
+	if _white_tex == null:
+		var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+		img.fill(Color(1, 1, 1, 1))
+		_white_tex = ImageTexture.create_from_image(img)
 	for si in mi.mesh.get_surface_count():
 		var src: Material = mi.mesh.surface_get_material(si)
-		if src == null or not (src is StandardMaterial3D):
-			continue
-		var m: StandardMaterial3D = src.duplicate() as StandardMaterial3D
-		m.albedo_color = m.albedo_color * tint
+		var tex: Texture2D = _white_tex
+		if src is StandardMaterial3D:
+			var st_src := src as StandardMaterial3D
+			if st_src.albedo_texture != null:
+				tex = st_src.albedo_texture
+		var m := ShaderMaterial.new()
+		m.shader = _skin_shader
+		m.set_shader_parameter("albedo_tex", tex)
+		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("desat", 0.9)
 		mi.set_surface_override_material(si, m)
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
