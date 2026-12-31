@@ -365,6 +365,7 @@ var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入�
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
+var _shot_dur := -1.0            # --dur=NN：强制车况，验收车身战损档位
 var _chief_ai_test := false      # --chieftest：驻车让首领跑一遍撞车 + 吼叫
 var _chief_dbg: Node3D = null
 var _chief_dbg_t := 0.0
@@ -491,6 +492,9 @@ func _ready() -> void:
 			# 无人值守验收：驻车，把首领摆在车前 9m，跑一遍"蓄力→撞车→半血吼叫召小怪"
 			horde_chief_dead = false
 			_chief_ai_test = true
+		elif a.begins_with("--dur="):
+			# 截帧验收：强制车况，检查车身战损（补丁/挂铁皮/冒烟）分档
+			_shot_dur = float(a.trim_prefix("--dur="))
 		elif a.begins_with("--junctionpick="):
 			_junction_pick = int(a.trim_prefix("--junctionpick="))
 		elif a == "--vegprobe":
@@ -1256,6 +1260,7 @@ func _process(delta: float) -> void:
 	_update_auto_gunners(delta)
 	_update_sit_crew_animations(delta)
 	_update_cabin_fx(delta)
+	_update_hull_damage()
 	_update_carry()
 	_update_junction_choice(delta)
 	if _horde_banner_t > 0.0:
@@ -3452,6 +3457,160 @@ func _build_duty_props() -> void:
 	_build_roof_coop()      # 车顶鸡笼（固定装饰，不随存档变化）
 	_build_roof_works()     # 车顶堡垒：三段工事按 roof 等级逐段长出来
 	_build_hull_armor()     # 车尾装甲：按 armor 等级逐段可见
+	_build_hull_damage()    # 车身战损：补丁/挂铁皮/冒烟/余火，按车况分档可见
+
+var hull_damage_rig: Node3D
+var _hull_dmg_bucket := -1     # 当前战损档位（0 完好 / 1 补丁 / 2 挂铁皮+冒烟 / 3 濒临报废）
+var _hull_smoke: GPUParticles3D
+var _hull_glow: OmniLight3D
+var _hull_glow_base := 0.0
+var _hull_warned := false
+
+## 车身战损可视化：车况越低，车身越多"看得见的伤"——焊补钢板 → 尾门补丁 → 冒烟 + 尾部余火
+## 坐标用 rv_model 本地系（GLB 系）：−Z 车尾、+Z 车头；实测侧身平面 x ±1.38、尾门平面 z −4.75
+func _build_hull_damage() -> void:
+	if hull_damage_rig != null:
+		return
+	if _shot_dur >= 0.0:
+		durability = _shot_dur   # 验收：车况真设为该值，HUD/结算与画面一致
+	hull_damage_rig = Node3D.new()
+	hull_damage_rig.name = "HullDamage"
+	rv_model.add_child(hull_damage_rig)
+	var patch_mat := _mat(Color(0.24, 0.23, 0.21))
+	patch_mat.metallic = 0.35
+	patch_mat.roughness = 0.78
+	var rust_mat := _mat(Color(0.40, 0.24, 0.12))
+	rust_mat.metallic = 0.2
+	rust_mat.roughness = 0.85
+	var char_mat := _mat(Color(0.09, 0.08, 0.07))
+	char_mat.metallic = 0.1
+	char_mat.roughness = 0.95
+	# 左右都摆一份：rv_model 带 y=PI，模型系 x 与世界左右相反，双份保证朝向镜头那侧一定有
+	var stages := [
+		[[Vector3(0.03, 0.34, 0.52), Vector3(1.395, 0.58, 0.70), 0],
+		 [Vector3(0.03, 0.34, 0.52), Vector3(-1.395, 0.58, 0.70), 0],
+		 [Vector3(0.03, 0.28, 0.40), Vector3(1.395, 0.20, -2.60), 0],
+		 [Vector3(0.03, 0.28, 0.40), Vector3(-1.395, 0.20, -2.60), 0]],
+		[[Vector3(0.03, 0.42, 0.62), Vector3(1.398, 0.46, -1.30), 1],
+		 [Vector3(0.03, 0.42, 0.62), Vector3(-1.398, 0.46, -1.30), 1],
+		 [Vector3(0.54, 0.30, 0.04), Vector3(-0.56, 0.10, -4.79), 1]],
+		[[Vector3(0.86, 0.28, 0.05), Vector3(0.16, 0.80, -4.79), 2],
+		 [Vector3(0.60, 0.20, 0.05), Vector3(-0.50, -0.62, -4.78), 2],
+		 [Vector3(0.03, 0.34, 0.24), Vector3(1.40, 1.05, 1.50), 2],
+		 [Vector3(0.03, 0.34, 0.24), Vector3(-1.40, 1.05, 1.50), 2]],
+	]
+	var mats := [patch_mat, rust_mat, char_mat]
+	for si in stages.size():
+		var seg := Node3D.new()
+		seg.name = "DamageSeg%d" % si
+		seg.visible = false
+		for b in stages[si]:
+			var plate := MeshInstance3D.new()
+			plate.mesh = BoxMesh.new()
+			(plate.mesh as BoxMesh).size = b[0]
+			plate.material_override = mats[int(b[2])]
+			plate.position = b[1]
+			seg.add_child(plate)
+			# 每块补丁四角铆钉：沿补丁"薄的那一轴"往外顶一点，贴在漆面上
+			var sz: Vector3 = b[0]
+			var along_x := sz.x < sz.z
+			for dx in [-0.35, 0.35]:
+				for dy in [-0.32, 0.32]:
+					var bolt := MeshInstance3D.new()
+					bolt.mesh = SphereMesh.new()
+					(bolt.mesh as SphereMesh).radius = 0.018
+					(bolt.mesh as SphereMesh).height = 0.036
+					bolt.material_override = rust_mat
+					var p: Vector3 = b[1]
+					if along_x:
+						p += Vector3(signf(sz.x) * sz.x * 0.55, dy * sz.y, dx * sz.z)
+					else:
+						p += Vector3(dx * sz.x, dy * sz.y, -signf(sz.z) * sz.z * 0.55)
+					bolt.position = p
+					seg.add_child(bolt)
+		hull_damage_rig.add_child(seg)
+	# 尾部冒烟：车况跌破 45% 才开，越烂越浓
+	var smoke := GPUParticles3D.new()
+	smoke.name = "HullSmoke"
+	smoke.amount = 18
+	smoke.lifetime = 2.4
+	smoke.position = Vector3(0.52, 2.12, -4.05)
+	smoke.emitting = false
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 16.0
+	pm.initial_velocity_min = 0.5
+	pm.initial_velocity_max = 1.0
+	pm.gravity = Vector3(0.30, 0.28, 0)
+	pm.scale_min = 0.40
+	pm.scale_max = 0.90
+	pm.color = Color(0.16, 0.15, 0.14, 0.62)
+	smoke.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.45, 0.45)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(1.0, 1.0, 1.0, 0.40)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.vertex_color_use_as_albedo = true   # 用粒子色（深灰烟）着色，否则渲成纯白方块
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	q.material = sm
+	smoke.draw_pass_1 = q
+	hull_damage_rig.add_child(smoke)
+	_hull_smoke = smoke
+	# 尾部暗红余火：把车尾黄漆染红，隔着 20m 也看得出"这车快不行了"
+	var glow := OmniLight3D.new()
+	glow.name = "HullGlow"
+	glow.light_color = Color(1.0, 0.45, 0.18)
+	glow.omni_range = 2.4
+	glow.light_energy = 0.0
+	glow.position = Vector3(0.52, 0.34, -4.72)
+	glow.shadow_enabled = false
+	hull_damage_rig.add_child(glow)
+	_hull_glow = glow
+	_refresh_hull_damage()
+
+## 车况 → 战损档位（0 完好 / 1 ≤70 / 2 ≤45 / 3 ≤25）；每帧只管余火抖动 + 档位变化
+func _update_hull_damage() -> void:
+	if _hull_glow != null and _hull_glow_base > 0.0:
+		var t := Time.get_ticks_msec() * 0.001
+		_hull_glow.light_energy = _hull_glow_base * (0.72 + 0.24 * sin(t * 7.3) + 0.10 * sin(t * 17.1))
+	if _hull_bucket_now() == _hull_dmg_bucket:
+		return
+	_refresh_hull_damage()
+	if _hull_dmg_bucket >= 2 and not _hull_warned:
+		_hull_warned = true
+		if hud != null:
+			hud.toast("车身开始冒烟 · 找机械师检修")
+
+func _hull_bucket_now() -> int:
+	var d := durability
+	if _shot_dur >= 0.0:
+		d = _shot_dur
+	if d <= 25.0:
+		return 3
+	if d <= 45.0:
+		return 2
+	if d <= 70.0:
+		return 1
+	return 0
+
+func _refresh_hull_damage() -> void:
+	_hull_dmg_bucket = _hull_bucket_now()
+	if hull_damage_rig == null:
+		return
+	var i := 0
+	for seg in hull_damage_rig.get_children():
+		if seg is GPUParticles3D or seg is OmniLight3D:
+			continue
+		(seg as Node3D).visible = i < _hull_dmg_bucket
+		i += 1
+	if _hull_smoke != null:
+		_hull_smoke.emitting = _hull_dmg_bucket >= 2
+		_hull_smoke.amount_ratio = 0.6 if _hull_dmg_bucket == 2 else 1.0
+	if _hull_glow != null:
+		_hull_glow_base = 0.0 if _hull_dmg_bucket < 2 else (0.9 if _hull_dmg_bucket == 2 else 1.8)
+		_hull_glow.light_energy = _hull_glow_base
 
 var roof_works_rig: Node3D
 
