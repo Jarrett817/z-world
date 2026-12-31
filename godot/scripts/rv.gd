@@ -203,7 +203,7 @@ func _physics_process(delta: float) -> void:
 					rotation.y = lerp_angle(rotation.y, target_yaw, minf(delta * (3.0 if reversing else 2.4), 1.0))
 				if absf(angle_difference(rotation.y, target_yaw)) > 0.45:
 					desired_speed = minf(desired_speed, 25.0)
-				if main_node._park_brake:
+				if main_node._park_brake or main_node._talk_brake:
 					speed_kmh = maxf(speed_kmh - BRAKE * braking * delta, 0.0)
 				elif engine_dead:
 					speed_kmh = maxf(speed_kmh - lerpf(DRAG, WATER_DRAG, _water_f) * delta, 0.0)
@@ -239,7 +239,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var throttle := clampf(touch_throttle + _key_throttle(), -1.0, 1.0)
 	var steer_in := clampf(touch_steer + _key_steer(), -1.0, 1.0)
-	if main_node._park_brake:
+	if main_node._park_brake or main_node._talk_brake:
 		speed_kmh = maxf(speed_kmh - BRAKE * braking * delta, 0.0)
 		if speed_kmh <= 0.05:
 			reversing = false

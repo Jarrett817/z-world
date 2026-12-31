@@ -20,6 +20,7 @@ var _curb_x := 0.0
 var _kite_z := 0.0
 var _fire_cd := 0.0
 var _ask_cd := 0.0      # 招募卡被"稍后再说"关掉后的重问冷却
+var declined := false   # 玩家按过"稍后再说"：不再自动弹卡，改由按 R 手动招募
 var _agent: NavigationAgent3D
 
 ## main.gd 在 add_child 前调用：指定本幸存者对应的队友 id
@@ -118,8 +119,8 @@ func _physics_process(delta: float) -> void:
 				_state = St.STAND
 				_play("aim")
 		St.STAND:
-			# 车停在她旁边、卡又被关掉：隔几秒再问一次，不用绕圈重进触发区
-			if _ask_cd <= 0.0 and _main.rv != null and global_position.distance_to(_main.rv.global_position) < 7.0:
+			# 车开近她（14m，留出刹车距离）就弹卡；被"稍后再说"过的不再自动骚扰，改按 R 手动招募
+			if _ask_cd <= 0.0 and not declined and _main.rv != null and global_position.distance_to(_main.rv.global_position) < 14.0:
 				_ask_cd = 4.0
 				_main.request_recruit(self)
 			var z := _nearest_zombie(FIRE_RANGE)

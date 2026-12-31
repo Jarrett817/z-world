@@ -238,6 +238,7 @@ var _g_down := false
 var _t_down := false
 var parked := false
 var _park_brake := false  # 驻车自动刹车中：F 超速时按下即重刹，停稳自动完成驻车
+var _talk_brake := false  # 招募卡打开时轻刹：不能在 72km/h 上一边弹卡一边冲过她
 var _f_down := false
 var _e_down := false
 var facilities_visible := false
@@ -363,6 +364,7 @@ var _shot_over := false     # --overweight：截帧时把物资堆到超重（�
 var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验收车尾装甲逐段可见）
 var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（验收工事逐段长出来）
 var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
+var _shot_flag_cam := false # --shotflag：截帧专用车尾侧拍（看黑旗与车顶货箱）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
@@ -427,6 +429,8 @@ func _ready() -> void:
 			_shot_cabin = true
 		elif a == "--shotroof":
 			_shot_roof_cam = true
+		elif a == "--shotflag":
+			_shot_flag_cam = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -694,6 +698,7 @@ func _physics_process(delta: float) -> void:
 	_update_bullets(delta)
 	_update_grenades(delta)
 	# 驻车自动刹车：停稳即完成驻车（复用正常驻车路径）
+	_talk_brake = hud != null and hud.recruit_open and not parked
 	if _park_brake and rv.speed_kmh <= 0.5:
 		_park_brake = false
 		_toggle_park()
@@ -1419,6 +1424,11 @@ func _process(delta: float) -> void:
 		cam.global_position = rv.to_global(Vector3(5.6, 6.4, 7.8))
 		cam.look_at(rv.to_global(Vector3(0.0, 2.1, 0.2)), Vector3.UP)
 		cam.fov = 44.0
+	elif _shot_flag_cam:
+		# --shotflag：车尾正后上方平拍黑旗（验收参考图第 1 格的旗面与车头货箱）
+		cam.global_position = rv.to_global(Vector3(0.8, 3.6, 10.4))
+		cam.look_at(rv.to_global(Vector3(-0.8, 2.45, 3.6)), Vector3.UP)
+		cam.fov = 42.0
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -1622,6 +1632,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.recruit_decline()
 				get_viewport().set_input_as_handled()
 		return
+	# Z：主动招募身边的路边幸存者（徒步也能招；被"稍后再说"过的也靠这个再问）
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z:
+		if not game_over and not story_active and not combat_active:
+			var sv := _nearest_survivor(4.5)
+			if sv != null:
+				request_recruit(sv)
+				get_viewport().set_input_as_handled()
 	# Q 走离散事件，短按在同一帧按下/释放也不会漏检
 	if event is InputEventKey and key_match(event, "rvwalk"):
 		if event.pressed and not event.echo and not game_over and not story_active and not combat_active:
@@ -4077,6 +4094,149 @@ func _build_roof_props() -> void:
 		pad.material_override = pad_mat
 		pad.position = Vector3(side * 0.82, RV_RAISED_ROOF_Y, 0.55)
 		roof_rig.add_child(pad)
+
+	# —— 参考图第 1 格：车头车顶货架（三只箱子）+ 车尾黑旗。全部挂 roof_rig，随车壳一起俯仰侧倾
+	var crate_mat := StandardMaterial3D.new()
+	crate_mat.albedo_color = Color(0.40, 0.375, 0.33)
+	crate_mat.roughness = 0.88
+	var crate_dark := StandardMaterial3D.new()
+	crate_dark.albedo_color = Color(0.17, 0.175, 0.17)
+	crate_dark.roughness = 0.95
+	var deck_mat := StandardMaterial3D.new()
+	deck_mat.albedo_color = Color(0.46, 0.455, 0.43)
+	deck_mat.metallic = 0.45
+	deck_mat.roughness = 0.6
+	# 货架四根立柱从 y=1.24 插进车壳（与护栏立柱同法），顶端托一块钢板当甲板
+	for side in [-1.0, 1.0]:
+		for zz in [-3.58, -4.24]:
+			var cpost := MeshInstance3D.new()
+			cpost.mesh = BoxMesh.new()
+			(cpost.mesh as BoxMesh).size = Vector3(0.10, 1.24, 0.10)
+			cpost.material_override = rail_mat
+			cpost.position = Vector3(side * 0.78, 1.84, zz)
+			roof_rig.add_child(cpost)
+	var cargo_deck := MeshInstance3D.new()
+	cargo_deck.mesh = BoxMesh.new()
+	(cargo_deck.mesh as BoxMesh).size = Vector3(1.70, 0.05, 0.86)
+	cargo_deck.material_override = deck_mat
+	cargo_deck.position = Vector3(0.0, 2.42, -3.91)
+	roof_rig.add_child(cargo_deck)
+	# 甲板两侧一道矮栏：把箱子"圈"在架子里，不靠厚度硬撑
+	for side in [-1.0, 1.0]:
+		var lowrail := MeshInstance3D.new()
+		lowrail.mesh = BoxMesh.new()
+		(lowrail.mesh as BoxMesh).size = Vector3(0.04, 0.07, 0.86)
+		lowrail.material_override = rail_mat
+		lowrail.position = Vector3(side * 0.83, 2.48, -3.91)
+		roof_rig.add_child(lowrail)
+	# 三只箱子都压在甲板面（2.45）上，最小的叠在上层
+	for spec in [
+		[Vector3(0.62, 0.44, 0.52), Vector3(-0.40, 2.67, -3.86), crate_mat],
+		[Vector3(0.50, 0.34, 0.44), Vector3(0.42, 2.62, -3.84), crate_dark],
+		[Vector3(0.42, 0.26, 0.40), Vector3(0.40, 2.92, -3.86), crate_mat],
+	]:
+		var crate := MeshInstance3D.new()
+		crate.mesh = BoxMesh.new()
+		(crate.mesh as BoxMesh).size = spec[0]
+		crate.material_override = spec[2]
+		crate.position = spec[1]
+		roof_rig.add_child(crate)
+	# 黑旗立在车尾右后角（追车镜头正对旗面），杆底插进车壳
+	var pole := MeshInstance3D.new()
+	pole.mesh = CylinderMesh.new()
+	(pole.mesh as CylinderMesh).top_radius = 0.028
+	(pole.mesh as CylinderMesh).bottom_radius = 0.048
+	(pole.mesh as CylinderMesh).height = 1.62
+	pole.material_override = rail_mat
+	var pole_pos := Vector3(-0.95, 2.09, 3.95)
+	pole.position = pole_pos
+	roof_rig.add_child(pole)
+	var flag_mesh := QuadMesh.new()
+	flag_mesh.size = Vector2(1.02, 0.62)
+	flag_mesh.subdivide_width = 14
+	flag_mesh.subdivide_depth = 5
+	var flag := MeshInstance3D.new()
+	flag.name = "RoofFlag"
+	flag.mesh = flag_mesh
+	flag.material_override = _make_flag_material()
+	# 旗面朝车左横向铺开、略向后偏 30°：正后方追车镜头看得到旗面，又不像一块广告牌横在车身外
+	var flag_yaw := PI + 0.55
+	var flag_dir := Vector3(cos(flag_yaw), 0.0, -sin(flag_yaw))
+	flag.rotation.y = flag_yaw
+	flag.position = pole_pos + flag_dir * 0.51 + Vector3(0.0, 0.37, 0.0)
+	roof_rig.add_child(flag)
+	if OS.get_cmdline_user_args().has("--flagdbg"):
+		print("FLAGDBG pole_local=%s flag_local=%s flag_aabb=%s" % [
+			str(pole_pos), str(flag.position), str(flag.get_aabb())])
+
+## 车顶黑旗材质：程序化骷髅旗面 + 顶点位移让它真的在飘（不依赖字体/外部贴图）
+func _make_flag_material() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled, ambient_light_disabled;
+
+uniform sampler2D flag_tex : source_color, filter_nearest;
+uniform float wave_speed = 2.6;
+
+void vertex() {
+	float w = clamp(UV.x, 0.0, 1.0);
+	float a = w * w;
+	VERTEX.z += sin(UV.x * 7.0 - TIME * wave_speed) * 0.075 * a;
+	VERTEX.y += sin(UV.x * 5.0 - TIME * wave_speed * 1.4) * 0.02 * a;
+}
+
+void fragment() {
+	vec3 c = texture(flag_tex, UV).rgb;
+	ALBEDO = c;
+	ROUGHNESS = 0.86;
+	METALLIC = 0.0;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("flag_tex", _make_flag_texture())
+	return mat
+
+## 旗面贴图：纯 Image 画骷髅（颅骨 + 眼窝 + 鼻腔 + 牙缝），不赌引擎字体渲中文
+func _make_flag_texture() -> ImageTexture:
+	var w := 128
+	var h := 80
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var cloth := Color(0.075, 0.078, 0.082)
+	var bone := Color(0.80, 0.79, 0.74)
+	var hole := Color(0.04, 0.042, 0.045)
+	for y in h:
+		for x in w:
+			img.set_pixel(x, y, cloth)
+	var cx := 64.0
+	var cy := 28.0
+	for y in h:
+		for x in w:
+			var dx := float(x) - cx
+			var dy := float(y) - cy
+			var inside: bool = (dx * dx) / 361.0 + (dy * dy) / 289.0 <= 1.0
+			if absf(dx) <= 9.0 and float(y) >= cy + 11.0 and float(y) <= cy + 26.0:
+				inside = true
+			if inside:
+				img.set_pixel(x, y, bone)
+	for e in [Vector2(56, 27), Vector2(72, 27)]:
+		for y in h:
+			for x in w:
+				var ec := e as Vector2
+				var ex: float = float(x) - ec.x
+				var ey: float = float(y) - ec.y
+				if (ex * ex) / 26.0 + (ey * ey) / 22.0 <= 1.0:
+					img.set_pixel(x, y, hole)
+	for y in range(32, 42):
+		var half := int(lerpf(1.0, 4.0, float(y - 32) / 10.0))
+		for x in range(64 - half, 64 + half):
+			if x >= 0 and x < w:
+				img.set_pixel(x, y, hole)
+	for tx in [-6, -3, 0, 3, 6]:
+		for y in range(44, 53):
+			img.set_pixel(64 + tx, y, hole)
+	return ImageTexture.create_from_image(img)
 
 ## 床架去蓝：导入 BunkBed1 是整块深蓝贴图材质，直接按 surface 强制覆盖木色/金属色（材质带贴图，颜色判定不可靠）
 func _retint_bunk(root: Node3D) -> void:
@@ -8715,6 +8875,20 @@ func on_pickup(kind: String, boost := 1.0) -> void:
 	sfx.play("pickup")
 	hud.update_stats(self)
 
+## 身边最近的幸存者（走位距离，忽略身高差）：给 Z 键主动招募用
+func _nearest_survivor(max_dist: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := max_dist
+	var from := player_body.global_position if player_body != null else rv.global_position
+	for sv in get_tree().get_nodes_in_group("survivor"):
+		if not is_instance_valid(sv):
+			continue
+		var d := Vector2(sv.global_position.x - from.x, sv.global_position.z - from.z).length()
+		if d < best_d:
+			best_d = d
+			best = sv
+	return best
+
 ## 靠近幸存者：先弹出参考图式的招募卡（立绘 + 好感度 + 擅长/特长 + 加入队伍），确认后才结算
 ## 路边这名幸存者到底是谁：优先用她自己的 crew_id（卡上的人就是上车的人），已上车才退回"下一位"
 func _member_for(survivor: Node3D) -> Dictionary:
@@ -8746,7 +8920,13 @@ func request_recruit(survivor: Node3D) -> void:
 	var bond := int(clampf(52.0 + morale * 0.26, 8.0, 92.0))
 	hud.show_recruit_card(member, bond, cost, food >= cost, portrait,
 		func() -> void: try_recruit(survivor),
-		func() -> void: pass)
+		func() -> void: _decline_recruit(survivor))
+
+## 选"稍后再说"：她不再自动弹卡（否则贴着车会 4 秒问一次），改成靠近按 Z 手动招募
+func _decline_recruit(survivor: Node3D) -> void:
+	if is_instance_valid(survivor):
+		survivor.set("declined", true)
+	hud.toast("已记下 · 靠近她按 Z 可再招募")
 
 func try_recruit(survivor: Node3D) -> void:
 	if game_over or not is_instance_valid(survivor):
