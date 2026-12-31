@@ -186,6 +186,12 @@ var pet_species: Array = []   # 已救上车宠物的物种序列（dog/cat/rabb
 var terrain_front := 0.0
 var trauma := 0.0
 var _horde_banner_t := 0.0
+# ---- 尸潮：同一次成群只结算一次，两条路各有明确收益差（AGENTS.md：不做必死局）----
+var horde_active := false
+var horde_count := 0        # 这次尸潮的规模（成群那一刻的猎手+被拉起的游荡者）
+var horde_left := 0         # 还在追的（每帧按 80m 内的猎手重算）
+var _horde_esc_km := 0.0    # 起势时的里程，用于判定"跑掉了"
+var _horde_t := 0.0         # 尸潮持续最长秒数，超时自动散去（避免无限追）
 var hit_cd := 0.0
 var bite_cd := 0.0
 var last_z := 0.0
@@ -462,6 +468,13 @@ func _ready() -> void:
 			_junction_dbg = true
 		elif a == "--loottest":
 			_loot_autohold = true
+		elif a == "--hordetest":
+			# 无人值守验收：直接起一次尸潮（周围没有追兵 → 第一帧就按"迎战"结算），读日志确认奖励落账
+			horde_active = true
+			horde_count = 4
+			horde_left = 4
+			_horde_esc_km = dist_km
+			_horde_t = 3.0
 		elif a.begins_with("--junctionpick="):
 			_junction_pick = int(a.trim_prefix("--junctionpick="))
 		elif a == "--vegprobe":
@@ -1220,6 +1233,7 @@ func _process(delta: float) -> void:
 	_update_junction_choice(delta)
 	if _horde_banner_t > 0.0:
 		_horde_banner_t -= delta
+	_update_horde(delta)
 	if combat_active:
 		trauma = maxf(0.0, trauma - delta * 1.4)
 		_update_loot_interaction(delta)
@@ -5955,9 +5969,58 @@ func _update_zombies(delta: float) -> void:
 		# 成群成型且已经贴到附近才弹横幅：至少 3 只被一起拉进狂暴、猎手在 60m 内、12s 内不重复弹
 		if pulled >= 3 and _horde_banner_t <= 0.0 and hud != null \
 				and hunter_pos.distance_to(rv.global_position) < 60.0:
-			hud.show_horde("尸潮来袭！×%d" % (pulled + 1))
+			horde_active = true
+			horde_count = pulled + 1
+			horde_left = horde_count
+			_horde_esc_km = dist_km
+			_horde_t = 45.0
+			hud.show_horde("尸潮 ×%d · 停车迎战能拿零件，全速甩掉只回士气" % horde_count)
 			_horde_banner_t = 12.0
 			trauma = minf(trauma + 0.35, 1.0)
+
+## 尸潮结算：迎战 = 零件+建材+士气（车况要挨几下），逃亡 = 少量士气、车况无损但油烧掉
+func _update_horde(delta: float) -> void:
+	if not horde_active:
+		return
+	_horde_t -= delta
+	var alive := 0
+	for z in zombies:
+		if is_instance_valid(z) and not z.dead and z.is_hunting() \
+				and z.global_position.distance_to(rv.global_position) < 80.0:
+			alive += 1
+	horde_left = alive
+	# 逃亡：持续 55km/h 以上且已经拉开 250m，尸潮追不上（油费就是代价）
+	if rv.speed_kmh >= 55.0 and dist_km - _horde_esc_km >= 0.25:
+		_resolve_horde("escape")
+		return
+	# 迎战：追兵被打到只剩 1 只（含全部清空），尸潮散了
+	if alive <= 1:
+		_resolve_horde("stand")
+		return
+	if _horde_t <= 0.0:
+		_resolve_horde("fade")
+
+func _resolve_horde(reason: String) -> void:
+	horde_active = false
+	horde_left = 0
+	_horde_banner_t = 12.0
+	match reason:
+		"stand":
+			# 迎战：把尸潮清光是这辆车唯一的"零件来源"，代价是车身挨抓
+			parts += 4.0
+			materials += 2.0
+			morale = minf(100.0, morale + 8.0)
+			durability = maxf(0.0, durability - 3.0)
+			hud.toast("尸潮被打散 · 零件 +4 · 建材 +2 · 士气 +8 · 车况 -3")
+		"escape":
+			morale = minf(100.0, morale + 2.0)
+			hud.toast("全速甩掉了尸潮 · 士气 +2 · 车况无损（油费已付）")
+		_:
+			morale = maxf(0.0, morale - 3.0)
+			hud.toast("尸潮自己散去了 · 士气 -3（既没打也没跑开）")
+	if OS.get_cmdline_user_args().has("--hordetest"):
+		print("HORDERES reason=%s parts=%.0f mat=%.0f morale=%.0f dur=%.0f" % [reason, parts, materials, morale, durability])
+	hud.update_stats(self)
 
 ## 里程紧张曲线：取当前里程所处的阶段配置（world.json threat.pacing）
 func _pacing() -> Dictionary:
