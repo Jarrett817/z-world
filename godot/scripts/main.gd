@@ -350,6 +350,8 @@ var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮�
 var _shot_loot_bar := 0.0   # --lootbar=0.6：截帧时把搜刮读条固定在 60%（验收提示条，不弹面板）
 var _shot_over := false     # --overweight：截帧时把物资堆到超重（验收负重守卫/掉速）
 var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验收车尾装甲逐段可见）
+var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（验收工事逐段长出来）
+var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
@@ -400,6 +402,8 @@ func _ready() -> void:
 		elif a == "--shotpet":
 			_shot_pet_cam = true
 			_shot_cabin = true
+		elif a == "--shotroof":
+			_shot_roof_cam = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -444,6 +448,8 @@ func _ready() -> void:
 			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
 		elif a.begins_with("--armor="):
 			_shot_armor = clampi(int(a.trim_prefix("--armor=")), 0, 3)
+		elif a.begins_with("--roof="):
+			_shot_roof_lv = clampi(int(a.trim_prefix("--roof=")), 0, 3)
 		elif a.begins_with("--pets="):
 			_shot_pets.clear()
 			for sp in a.trim_prefix("--pets=").split(",", false):
@@ -1289,6 +1295,11 @@ func _process(delta: float) -> void:
 		cam.global_position = _shot_cam_pos
 		cam.look_at(_shot_cam_look, Vector3.UP)
 		cam.fov = _shot_cam_fov
+	elif _shot_roof_cam:
+		# --shotroof：右后上斜俯拍整片车顶（工事裙板/沙袋/指挥塔同框）
+		cam.global_position = rv.to_global(Vector3(5.6, 6.4, 7.8))
+		cam.look_at(rv.to_global(Vector3(0.0, 2.1, 0.2)), Vector3.UP)
+		cam.fov = 44.0
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -1679,6 +1690,9 @@ func facility_upgrade(id: String) -> void:
 	# 装甲板是"看得见"的升级：焊完立刻在车身两侧长出新钢板
 	if id == "armor":
 		_refresh_hull_armor()
+	# 车顶堡垒同理：升级后工事立刻补一段上去
+	if id == "roof":
+		_refresh_roof_works()
 	hud.toast("%s 已升级" % String(f.get("name", "")))
 	hud.update_stats(self)
 	hud.refresh_facilities()
@@ -1691,6 +1705,10 @@ func morale_factor() -> float:
 ## 车体装甲减伤系数：装甲板每升一级减 8% 车身伤害，3 级封顶 24%
 func armor_mult() -> float:
 	return 1.0 - 0.08 * float(facility_levels.get("armor", 0))
+
+## 车顶堡垒火力系数：站在车顶（SUNROOF 卧姿哨位）开枪时每级 +10% 伤害，3 级 +30%
+func roof_combat_mult() -> float:
+	return 1.0 + 0.10 * float(facility_levels.get("roof", 0))
 
 ## 开局引导：驾驶 → 驻车 → 下车搜刮 → 回营地休整，每步等到玩家动作或超时兜底
 func _update_tutorial(delta: float) -> void:
@@ -3341,7 +3359,206 @@ func _build_duty_props() -> void:
 	_build_life_props()
 	_refresh_pet_corner()   # 读档后 pet_species 已就位，这里一次性摆好宠物角
 	_build_roof_coop()      # 车顶鸡笼（固定装饰，不随存档变化）
+	_build_roof_works()     # 车顶堡垒：三段工事按 roof 等级逐段长出来
 	_build_hull_armor()     # 车尾装甲：按 armor 等级逐段可见
+
+var roof_works_rig: Node3D
+
+## 车顶堡垒：车顶本来就是"露天护栏 + 太阳能棚"，三段工事依次补上来（等级 0 全隐）。
+## roof_rig 的 y=PI 抵消了 rv_model 的 y=PI，子件直接用 rv 本地坐标：-Z 车头、+Z 车尾。
+func _build_roof_works() -> void:
+	if roof_works_rig != null:
+		return
+	roof_works_rig = Node3D.new()
+	roof_works_rig.name = "RoofWorks"
+	roof_rig.add_child(roof_works_rig)
+	var steel := _mat(Color(0.26, 0.25, 0.23))
+	steel.metallic = 0.5
+	steel.roughness = 0.55
+	var rim := _mat(Color(0.12, 0.12, 0.11))
+	rim.metallic = 0.45
+	rim.roughness = 0.66
+	var sandbag := _mat(Color(0.36, 0.32, 0.23))
+	sandbag.roughness = 1.0
+	var rust := _mat(Color(0.42, 0.25, 0.13))
+	rust.metallic = 0.2
+	rust.roughness = 0.8
+	var lamp := _mat(Color(0.90, 0.86, 0.72))
+	lamp.metallic = 0.1
+	lamp.roughness = 0.4
+	var mats := [steel, rim, sandbag, rust, lamp]
+
+	# 关键约束（实测）：太阳能棚顶面 y≈2.86、横梁 y 2.77、车壳 z -3.47~3.63。
+	# 棚下的车顶面（y=1.51）在追尾视角里被整片太阳能板遮死，工事放那里等于白做；
+	# 所以三段工事都搭在**太阳能棚上方的瞭望台**上：底座 y 2.92 起，肉眼在追尾视角就能看见。
+	# 一级：瞭望台底座（钢框平台 + 四只落在横梁/板面上的脚 + 一圈窄挡沿）
+	var seg0 := Node3D.new()
+	seg0.name = "RoofWork0"
+	for box in [
+		[Vector3(1.95, 0.06, 1.10), Vector3(0.0, 2.92, 2.96), 0],
+		[Vector3(1.95, 0.04, 0.06), Vector3(0.0, 2.95, 2.41), 3],
+		[Vector3(1.95, 0.04, 0.06), Vector3(0.0, 2.95, 3.51), 3],
+		[Vector3(0.06, 0.04, 1.10), Vector3(-0.96, 2.95, 2.96), 3],
+		[Vector3(0.06, 0.04, 1.10), Vector3(0.96, 2.95, 2.96), 3],
+	]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = BoxMesh.new()
+		(mi.mesh as BoxMesh).size = box[0]
+		mi.material_override = mats[int(box[2])]
+		mi.position = box[1]
+		seg0.add_child(mi)
+	for side in [-1.0, 1.0]:
+		for zz in [2.44, 3.48]:
+			var leg := MeshInstance3D.new()
+			leg.mesh = BoxMesh.new()
+			(leg.mesh as BoxMesh).size = Vector3(0.08, 0.14, 0.08)
+			leg.material_override = steel
+			leg.position = Vector3(side * 0.86, 2.85, zz)
+			seg0.add_child(leg)
+			var pad := MeshInstance3D.new()
+			pad.mesh = CylinderMesh.new()
+			(pad.mesh as CylinderMesh).top_radius = 0.09
+			(pad.mesh as CylinderMesh).bottom_radius = 0.09
+			(pad.mesh as CylinderMesh).height = 0.02
+			pad.material_override = rim
+			pad.position = Vector3(side * 0.86, 2.87, zz)
+			seg0.add_child(pad)
+	# 一级还必须"看出是个高台"，否则平台薄薄 6cm 藏在棚沿后面等于没做：
+	# 四角立柱 + 一圈扶手（上横杆 y 3.64、中横杆 y 3.30），从追尾视角立刻多出一层栅栏轮廓
+	for side in [-1.0, 1.0]:
+		for zz in [2.44, 3.50]:
+			var post := MeshInstance3D.new()
+			post.mesh = BoxMesh.new()
+			(post.mesh as BoxMesh).size = Vector3(0.055, 0.70, 0.055)
+			post.material_override = steel
+			post.position = Vector3(side * 0.94, 3.30, zz)
+			seg0.add_child(post)
+	for rail in [[Vector3(1.92, 0.04, 0.05), 3.64, 2.44], [Vector3(1.92, 0.04, 0.05), 3.64, 3.50],
+			[Vector3(1.92, 0.035, 0.04), 3.30, 2.44], [Vector3(1.92, 0.035, 0.04), 3.30, 3.50]]:
+		var bar := MeshInstance3D.new()
+		bar.mesh = BoxMesh.new()
+		(bar.mesh as BoxMesh).size = rail[0]
+		bar.material_override = rim
+		bar.position = Vector3(0.0, float(rail[1]), float(rail[2]))
+		seg0.add_child(bar)
+	for side in [-1.0, 1.0]:
+		var srail := MeshInstance3D.new()
+		srail.mesh = BoxMesh.new()
+		(srail.mesh as BoxMesh).size = Vector3(0.05, 0.04, 1.10)
+		srail.material_override = rim
+		srail.position = Vector3(side * 0.94, 3.64, 2.97)
+		seg0.add_child(srail)
+	# 台面铺一层旧木板：光板看不到"地"，铺板后沙袋和人都像站得住，视角一抬就能读出是个甲板
+	var deck_a := _mat(Color(0.24, 0.21, 0.17))
+	deck_a.roughness = 0.92
+	var deck_b := _mat(Color(0.20, 0.18, 0.15))
+	deck_b.roughness = 0.94
+	var plank_i := 0
+	for pz in [2.50, 2.67, 2.84, 3.01, 3.18, 3.35, 3.50]:
+		var plank := MeshInstance3D.new()
+		plank.mesh = BoxMesh.new()
+		(plank.mesh as BoxMesh).size = Vector3(1.90, 0.025, 0.155)
+		plank.material_override = deck_a if plank_i % 2 == 0 else deck_b
+		plank.position = Vector3(0.0, 2.965, float(pz))
+		seg0.add_child(plank)
+		plank_i += 1
+	roof_works_rig.add_child(seg0)
+
+	# 二级：瞭望台后缘（朝追尾镜头这一侧）的沙袋胸墙，两排错缝 + 顶压窄钢沿
+	var seg1 := Node3D.new()
+	seg1.name = "RoofWork1"
+	var bag_row := [
+		[-0.80, 3.005, 3.38, 0.05, 0.10, 0.0], [-0.36, 3.005, 3.39, -0.07, -0.12, 0.0],
+		[0.04, 3.005, 3.38, 0.03, 0.08, 0.0], [0.44, 3.005, 3.39, 0.09, -0.10, 0.0],
+		[0.84, 3.005, 3.38, -0.04, 0.12, 0.0],
+		[-0.58, 3.125, 3.39, -0.06, 0.14, 0.0], [-0.18, 3.125, 3.38, 0.08, -0.09, 0.0],
+		[0.22, 3.125, 3.39, -0.05, 0.11, 0.0], [0.60, 3.125, 3.38, 0.06, -0.13, 0.0],
+		[-0.32, 3.245, 3.37, 0.04, 0.18, 0.0], [0.10, 3.245, 3.38, -0.05, -0.16, 0.0],
+		[0.52, 3.245, 3.37, 0.03, 0.20, 0.0],
+		# 两端顺着侧沿折回来两袋，胸墙有"包角"，不是一块杵在中间的木板
+		[-0.93, 3.070, 3.24, 0.02, 1.55, 0.0], [-0.93, 3.070, 3.12, -0.03, 1.48, 0.0],
+		[0.93, 3.070, 3.24, 0.03, 1.52, 0.0], [0.93, 3.070, 3.12, -0.02, 1.58, 0.0],
+	]
+	for bg in bag_row:
+		var bag := MeshInstance3D.new()
+		# 沙袋用胶囊压扁：两端圆的 40cm 麻袋，比方块更像堆起来的沙袋
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.105
+		cap.height = 0.20
+		cap.radial_segments = 8
+		cap.rings = 2
+		bag.mesh = cap
+		bag.material_override = sandbag
+		bag.position = Vector3(float(bg[0]), float(bg[1]), float(bg[2]))
+		bag.rotation = Vector3(0.0, float(bg[4]), PI * 0.5 + float(bg[3]))
+		bag.scale = Vector3(1.0, 0.62, 1.0)
+		seg1.add_child(bag)
+	roof_works_rig.add_child(seg1)
+
+	# 三级：瞭望台前半段的装甲指挥塔（后侧留检修门与把手）+ 探照灯 + 天线
+	var seg2 := Node3D.new()
+	seg2.name = "RoofWork2"
+	for box in [
+		[Vector3(0.80, 0.10, 0.58), Vector3(0.0, 3.00, 2.92), 1],
+		[Vector3(0.70, 0.62, 0.50), Vector3(0.0, 3.36, 2.92), 0],
+		[Vector3(0.78, 0.06, 0.58), Vector3(0.0, 3.68, 2.92), 3],
+		[Vector3(0.50, 0.44, 0.03), Vector3(0.0, 3.32, 3.185), 1],
+		[Vector3(0.40, 0.03, 0.02), Vector3(0.0, 3.46, 3.205), 4],
+		[Vector3(0.05, 0.40, 0.04), Vector3(-0.28, 3.34, 3.19), 3],
+		[Vector3(0.05, 0.40, 0.04), Vector3(0.28, 3.34, 3.19), 3],
+		[Vector3(0.10, 0.06, 0.05), Vector3(0.13, 3.20, 3.215), 1],
+		[Vector3(0.24, 0.06, 0.03), Vector3(0.0, 3.50, 2.655), 4],
+		[Vector3(0.46, 0.03, 0.03), Vector3(0.0, 3.34, 2.655), 4],
+		[Vector3(0.04, 0.56, 0.04), Vector3(0.26, 3.85, 2.78), 1],
+		[Vector3(0.09, 0.09, 0.09), Vector3(0.26, 4.16, 2.78), 3],
+	]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = BoxMesh.new()
+		(mi.mesh as BoxMesh).size = box[0]
+		mi.material_override = mats[int(box[2])]
+		mi.position = box[1]
+		seg2.add_child(mi)
+	# 探照灯：灯壳 + 发光面 + 一盏朝车头方向的聚光（无阴影，避免车顶夜景多一遍投影）
+	var housing := MeshInstance3D.new()
+	housing.mesh = BoxMesh.new()
+	(housing.mesh as BoxMesh).size = Vector3(0.24, 0.18, 0.22)
+	housing.material_override = rim
+	housing.position = Vector3(-0.42, 3.56, 2.72)
+	seg2.add_child(housing)
+	var glow := _mat(Color(0.95, 0.92, 0.80))
+	glow.roughness = 0.3
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.93, 0.79)
+	glow.emission_energy_multiplier = 1.1
+	var face := MeshInstance3D.new()
+	face.mesh = BoxMesh.new()
+	(face.mesh as BoxMesh).size = Vector3(0.17, 0.11, 0.02)
+	face.material_override = glow
+	face.position = Vector3(-0.42, 3.56, 2.60)
+	seg2.add_child(face)
+	var beam := SpotLight3D.new()
+	beam.position = Vector3(-0.42, 3.56, 2.60)
+	beam.rotation = Vector3(deg_to_rad(-8.0), 0.0, 0.0)
+	beam.light_energy = 2.4
+	beam.spot_range = 22.0
+	beam.spot_angle = 26.0
+	beam.shadow_enabled = false
+	seg2.add_child(beam)
+	roof_works_rig.add_child(seg2)
+	_refresh_roof_works()
+
+## 车顶堡垒等级 → 显示前 N 段（升级后立刻生效，读档后也重建一次）
+func _refresh_roof_works() -> void:
+	if roof_works_rig == null:
+		return
+	# 验收开关优先于存档：--roof=0..3 直接决定显示几段
+	if _shot_roof_lv >= 0:
+		facility_levels["roof"] = _shot_roof_lv
+	var lv := int(facility_levels.get("roof", 0))
+	var i := 0
+	for seg in roof_works_rig.get_children():
+		(seg as Node3D).visible = i < lv
+		i += 1
 
 var armor_rig: Node3D
 
