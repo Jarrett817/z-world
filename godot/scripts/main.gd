@@ -192,6 +192,7 @@ var horde_count := 0        # 这次尸潮的规模（成群那一刻的猎手+�
 var horde_left := 0         # 还在追的（每帧按 80m 内的猎手重算）
 var _horde_esc_km := 0.0    # 起势时的里程，用于判定"跑掉了"
 var _horde_t := 0.0         # 尸潮持续最长秒数，超时自动散去（避免无限追）
+var horde_chief_dead := true   # 本次尸潮的首领是否已被打死（起势时重置）
 var hit_cd := 0.0
 var bite_cd := 0.0
 var last_z := 0.0
@@ -362,6 +363,8 @@ var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（
 var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
+var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
+var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
 var _perf_t := 0.0
 var _shot_cam := false      # 截帧专用机位覆盖：稳定后按固定机位截帧
@@ -475,6 +478,12 @@ func _ready() -> void:
 			horde_left = 4
 			_horde_esc_km = dist_km
 			_horde_t = 3.0
+			horde_chief_dead = false
+			_horde_chief_test = true
+		elif a == "--chief":
+			# 截帧验收：单独放一只尸潮首领到车前，检查体型/名牌/血条是否读得出来
+			horde_chief_dead = false
+			_shot_chief = true
 		elif a.begins_with("--junctionpick="):
 			_junction_pick = int(a.trim_prefix("--junctionpick="))
 		elif a == "--vegprobe":
@@ -1039,6 +1048,17 @@ func _process(delta: float) -> void:
 					_push_shot_player_forward(8.0)
 					_spawn_shot_zombies(_shot_zombies)
 					_shot_zombies = 0
+				if _shot_chief:
+					_shot_chief = false
+					var chief := _make_zombie_body("CHIEF")
+					# 摆在玩家正前方 9m（战斗镜头的中轴上），速度归零让它站着不动，截帧位置可复现
+					chief.position = get_player_body().global_position + Vector3(0.0, 0.6, -2.8)
+					add_child(chief)
+					chief.setup(self)
+					chief.set("speed", 0.0)
+					chief.set("wander_speed", 0.0)
+					chief.alert_horde()
+					print("CHIEFSPAWN ", chief.global_position)
 				if _shot_loot != "":
 					_setup_shot_loot(_shot_loot)
 				# 等入场 toast 淡出，避免文字盖住画面；--loottest 要留够 3s 读条时间再截面板
@@ -1233,6 +1253,14 @@ func _process(delta: float) -> void:
 	_update_junction_choice(delta)
 	if _horde_banner_t > 0.0:
 		_horde_banner_t -= delta
+	# --hordetest 第二步：真放一只首领并真把它打死，验证"击杀首领 → 单独一笔奖励"这条回路
+	if _horde_chief_test and rv != null:
+		_horde_chief_test = false
+		var ch := _spawn_horde_chief()
+		if ch != null:
+			print("CHIEFSPAWN ", ch.global_position)
+			var killed = ch.on_shot(99999.0, false, Vector3.FORWARD)
+			print("CHIEFSHOT killed=", killed)
 	_update_horde(delta)
 	if combat_active:
 		trauma = maxf(0.0, trauma - delta * 1.4)
@@ -5974,9 +6002,36 @@ func _update_zombies(delta: float) -> void:
 			horde_left = horde_count
 			_horde_esc_km = dist_km
 			_horde_t = 45.0
-			hud.show_horde("尸潮 ×%d · 停车迎战能拿零件，全速甩掉只回士气" % horde_count)
+			horde_chief_dead = false
+			_spawn_horde_chief()
+			hud.show_horde("尸潮 ×%d · 首领在队里 · 停车迎战能拿零件，全速甩掉只回士气" % horde_count)
 			_horde_banner_t = 12.0
 			trauma = minf(trauma + 0.35, 1.0)
+
+## 尸潮起势时在车队前方 40~55m 放一只首领：体型 1.55 倍、血是普通三倍，是这场遭遇最该打的目标
+func _spawn_horde_chief() -> Node3D:
+	var zz := rv.global_position.z - 40.0 - randf() * 15.0
+	var body := _make_zombie_body("CHIEF")
+	var x := road_x(zz)
+	body.position = Vector3(x, ground_height(x, zz) + 0.03, zz)
+	add_child(body)
+	body.setup(self)
+	zombies.append(body)
+	body.alert_horde()
+	return body
+
+## 首领被打死：单独一笔奖励（零件/建材/士气），并把消息明确打给玩家——这是迎战的核心收益
+func on_chief_killed(_pos: Vector3) -> void:
+	if horde_chief_dead:
+		return
+	horde_chief_dead = true
+	parts += 6.0
+	materials += 3.0
+	morale = minf(100.0, morale + 6.0)
+	hud.toast("击杀尸潮首领 · 零件 +6 · 建材 +3 · 士气 +6")
+	hud.update_stats(self)
+	if OS.get_cmdline_user_args().has("--hordetest"):
+		print("CHIEFKILL parts=%.0f mat=%.0f morale=%.0f" % [parts, materials, morale])
 
 ## 尸潮结算：迎战 = 零件+建材+士气（车况要挨几下），逃亡 = 少量士气、车况无损但油烧掉
 func _update_horde(delta: float) -> void:

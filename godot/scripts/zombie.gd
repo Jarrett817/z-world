@@ -28,7 +28,7 @@ const BLOATER_RADIUS := 5.6       # 爆炸伤害半径
 const BLOATER_DMG := 22.0         # 对丧尸/玩家的爆炸伤害
 
 enum St { WANDER, IDLE, CHASE }
-enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER }
+enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
 
 var kind := Kind.SHAMBLER
 var kind_name := ""   # main 遭遇组合指定的类型名；空则由 main 按里程权重抽取
@@ -102,8 +102,14 @@ func setup(main: Node3D) -> void:
 			hp *= 3.4
 			bite_mul = 0.0
 			wander_speed = WANDER_SPEED * 0.55
+		Kind.CHIEF:
+			# 尸潮首领：整场遭遇里唯一的大个子，扛得住车顶步枪，也够得着爬车的人
+			speed = 3.3 + randf_range(-0.2, 0.3)
+			hp *= 6.0
+			bite_mul = 2.0
+			wander_speed = WANDER_SPEED * 0.7
 	max_hp = hp
-	mass = 70.0 * (1.6 if kind == Kind.BRUTE else (0.8 if kind in [Kind.RUNNER, Kind.SCREAMER] else (2.4 if kind == Kind.BLOATER else 1.0)))
+	mass = 70.0 * (2.6 if kind == Kind.CHIEF else (1.6 if kind == Kind.BRUTE else (0.8 if kind in [Kind.RUNNER, Kind.SCREAMER] else (2.4 if kind == Kind.BLOATER else 1.0))))
 	linear_damp = 1.2
 	# layer=层3(丧尸独占)：房车不再与丧尸物理互撞（碾压由房车触发区接管），子弹射线仍正常命中
 	collision_layer = 4
@@ -122,9 +128,25 @@ func setup(main: Node3D) -> void:
 	for c in get_children():
 		if c is Node3D and not (c is CollisionShape3D) and c != _agent \
 				and not c.find_children("*", "MeshInstance3D", true, false).is_empty():
-			c.scale *= 1.18 if kind == Kind.BRUTE else (1.24 if kind == Kind.BLOATER else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0)))
+			c.scale *= 1.55 if kind == Kind.CHIEF else (1.18 if kind == Kind.BRUTE else (1.24 if kind == Kind.BLOATER else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0))))
 			break
 	_vary_materials(self)
+	# 首领是整场尸潮唯一的大个子：头顶挂名牌，隔着 30m 也能一眼认出"该打的是这只"
+	if kind == Kind.CHIEF:
+		var tag := Label3D.new()
+		tag.text = "尸潮首领"
+		# 中文名牌必须用系统字体：引擎默认字没有中文字形，会渲成一排方块
+		if main_node != null and main_node.crew_font != null:
+			tag.font = main_node.crew_font
+		tag.font_size = 40
+		tag.pixel_size = 0.0085
+		tag.outline_size = 18
+		tag.modulate = Color(1.0, 0.55, 0.28)
+		tag.outline_modulate = Color(0.10, 0.04, 0.02, 0.95)
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = false
+		tag.position.y = 3.35
+		add_child(tag)
 	anim = _find_anim_player(self)
 	state = St.WANDER if randf() < 0.7 else St.IDLE
 	_agent.avoidance_enabled = state != St.IDLE
@@ -163,6 +185,8 @@ func _vary_materials(node: Node) -> void:
 		tint = Color(0.86, 0.84, 0.58)   # 尖叫者：尸斑蜡黄，远看最扎眼
 	elif kind == Kind.BLOATER:
 		tint = Color(0.78, 0.82, 0.42)   # 臃肿爆尸：病态黄绿，腹部泛亮
+	elif kind == Kind.CHIEF:
+		tint = Color(0.74, 0.26, 0.22)   # 尸潮首领：静脉血红，尸群里第一眼认出来
 	else:
 		tint = tints.pick_random()
 	var brightness := randf_range(0.85, 1.05)
@@ -509,6 +533,8 @@ func _die() -> bool:
 		_hp_bar_bg.visible = false
 	main_node.sfx.play3d("zombie_die", global_position, 1.0, 0.12)
 	_play_once(DEATH)
+	if kind == Kind.CHIEF:
+		main_node.on_chief_killed(global_position)
 	return true
 
 ## 臃肿爆尸自爆：停止 AI、造成范围伤害，尸体短暂停留后回收
@@ -538,6 +564,8 @@ func _kind_from_name(n: String) -> int:
 			return Kind.SCREAMER
 		"BLOATER":
 			return Kind.BLOATER
+		"CHIEF":
+			return Kind.CHIEF
 		_:
 			return Kind.SHAMBLER
 
