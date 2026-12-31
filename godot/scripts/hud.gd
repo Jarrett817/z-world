@@ -2295,6 +2295,7 @@ func _refresh_facilities() -> void:
 		var desc_lab := _label(String(f.get("desc", "")), 14, TEXT_DIM)
 		desc_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		desc_lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		desc_lab.clip_text = true   # 长描述不许把右边的操作按钮顶出面板（截帧里"加筑工事"被切掉就是这么来的）
 		top.add_child(desc_lab)
 		if not act.is_empty():
 			var can: bool = main.food >= float(act.get("food", 0)) and main.water >= float(act.get("water", 0)) and main.parts >= float(act.get("parts", 0))
