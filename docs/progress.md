@@ -2084,4 +2084,4 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 2. 提交信息里带中文括号不能直接拼进 `bash -lc`，仍走 `.sh` 脚本再 `bash <file>`（上一节同款坑）。
 3. `Get-Content` 在 PS 5.1 下默认按 ANSI 读 UTF-8 文档，终端里 progress.md 的中文全是乱码；核对内容用 `Read`，不要被终端乱码误导以为文件坏了。
 
-**推 git**：`git push sshpub master` → `fd240d8..265f6f3`（SSH 443，LFS 78 objects / 36MB 一并上传成功）。上一节记的 `265f6f3` 就是这一次。
+**推 git**：`git push sshpub master` 两次都走 SSH 443（HTTPS 仍是 DNS 污染）——上一节的安卓车道 `fd240d8..265f6f3`（LFS 78 objects / 36MB），这一节的贴图预算 `265f6f3..e9424c0`（330 个文件，几乎全是 `.import`）。
