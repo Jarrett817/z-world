@@ -1,0 +1,805 @@
+{
+	"barriers": {
+		"aim": [
+			513.5,
+			435.6
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			513.5,
+			896.0
+		],
+		"license": "CC0",
+		"ppm": 694.708276797829,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"brute_0": {
+		"aim": [
+			521.5,
+			429.6
+		],
+		"credit": "Quaternius — Big arm / Zombie Apocalypse Kit",
+		"foot": [
+			521.5,
+			890.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 339.635157545605,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"brute_1": {
+		"aim": [
+			524.0,
+			442.4
+		],
+		"credit": "Quaternius — Big arm / Zombie Apocalypse Kit",
+		"foot": [
+			524.0,
+			904.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 339.635157545605,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"brute_atk": {
+		"aim": [
+			494.0,
+			416.0
+		],
+		"credit": "Quaternius — Big arm / Zombie Apocalypse Kit",
+		"foot": [
+			494.0,
+			835.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 339.635157545605,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"building_a": {
+		"aim": [
+			512.0,
+			435.2
+		],
+		"credit": "Kenney — City Kit Commercial 2.1",
+		"foot": [
+			512.0,
+			895.0
+		],
+		"license": "CC0",
+		"ppm": 54.5842217484009,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"building_b": {
+		"aim": [
+			511.5,
+			448.4
+		],
+		"credit": "Kenney — City Kit Industrial 2.0",
+		"foot": [
+			511.5,
+			832.0
+		],
+		"license": "CC0",
+		"ppm": 57.9086641058472,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"building_c": {
+		"aim": [
+			512.0,
+			435.2
+		],
+		"credit": "Kenney — City Kit Industrial 2.0",
+		"foot": [
+			512.0,
+			895.0
+		],
+		"license": "CC0",
+		"ppm": 58.7830080367394,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"building_d": {
+		"aim": [
+			511.5,
+			435.6
+		],
+		"credit": "Kenney — City Kit Commercial 2.1",
+		"foot": [
+			511.5,
+			896.0
+		],
+		"license": "CC0",
+		"ppm": 23.8805970149254,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"bush": {
+		"aim": [
+			512.0,
+			438.6
+		],
+		"credit": "Quaternius — poly.pizza/m/ooG6CkLyE8",
+		"foot": [
+			512.0,
+			881.0
+		],
+		"license": "CC0",
+		"ppm": 307.016133354773,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"bush_flower": {
+		"aim": [
+			513.5,
+			438.2
+		],
+		"credit": "Quaternius — poly.pizza/m/U1ymDy8tbY",
+		"foot": [
+			513.5,
+			874.0
+		],
+		"license": "CC0",
+		"ppm": 328.757662090995,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"crawler_0": {
+		"aim": [
+			517.0,
+			473.0
+		],
+		"credit": "Quaternius — Zombie half / Zombie Apocalypse Kit",
+		"foot": [
+			517.0,
+			730.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 476.279069767442,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"crawler_1": {
+		"aim": [
+			512.5,
+			473.6
+		],
+		"credit": "Quaternius — Zombie half / Zombie Apocalypse Kit",
+		"foot": [
+			512.5,
+			727.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 476.279069767442,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"crawler_atk": {
+		"aim": [
+			513.5,
+			473.8
+		],
+		"credit": "Quaternius — Zombie half / Zombie Apocalypse Kit",
+		"foot": [
+			513.5,
+			729.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 476.279069767442,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"hero": {
+		"aim": [
+			777.0,
+			700.0
+		],
+		"credit": "项目自有角色 — godot/assets/roles_glb/role1.glb",
+		"foot": [
+			777.0,
+			1335.0
+		],
+		"license": "项目自有 VRM",
+		"muzzle": [
+			-0.473,
+			1.167
+		],
+		"ppm": 640.0,
+		"size": [
+			1536,
+			1536
+		]
+	},
+	"junk": {
+		"aim": [
+			512.0,
+			438.2
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			512.0,
+			880.0
+		],
+		"license": "CC0",
+		"ppm": 282.178519071723,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"rock": {
+		"aim": [
+			512.0,
+			435.2
+		],
+		"credit": "Quaternius — poly.pizza/m/RtLRqYjfMs",
+		"foot": [
+			512.0,
+			895.0
+		],
+		"license": "CC0",
+		"ppm": 545.842217484009,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"rv": {
+		"aim": [
+			512.0,
+			443.6
+		],
+		"credit": "Lionsharp Studios",
+		"foot": [
+			512.0,
+			853.0
+		],
+		"license": "CC-BY 4.0",
+		"ppm": 196.929136281116,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"tree": {
+		"aim": [
+			499.5,
+			445.2
+		],
+		"credit": "Quaternius — poly.pizza/m/QVOop92WmG",
+		"foot": [
+			499.5,
+			944.0
+		],
+		"license": "CC0",
+		"ppm": 75.727272727273,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"wreck": {
+		"aim": [
+			513.0,
+			358.6
+		],
+		"credit": "Rashad Ibrahimli",
+		"foot": [
+			513.0,
+			843.0
+		],
+		"license": "CC-BY 4.0",
+		"ppm": 376.442908609661,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombie_0": {
+		"aim": [
+			511.5,
+			435.0
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			511.5,
+			896.0
+		],
+		"license": "CC0",
+		"ppm": 402.199528672427,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombie_1": {
+		"aim": [
+			510.0,
+			431.4
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			510.0,
+			890.0
+		],
+		"license": "CC0",
+		"ppm": 402.199528672427,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombie_2": {
+		"aim": [
+			514.0,
+			436.0
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			514.0,
+			894.0
+		],
+		"license": "CC0",
+		"ppm": 402.199528672427,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombie_3": {
+		"aim": [
+			511.5,
+			438.8
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			511.5,
+			898.0
+		],
+		"license": "CC0",
+		"ppm": 402.199528672427,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombie_atk": {
+		"aim": [
+			507.0,
+			449.2
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			507.0,
+			897.0
+		],
+		"license": "CC0",
+		"ppm": 402.199528672427,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombieb_0": {
+		"aim": [
+			511.5,
+			433.2
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			511.5,
+			893.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 391.886720244929,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombieb_1": {
+		"aim": [
+			516.5,
+			439.0
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			516.5,
+			900.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 391.886720244929,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"zombieb_atk": {
+		"aim": [
+			508.5,
+			444.2
+		],
+		"credit": "Quaternius — Zombie Apocalypse Kit",
+		"foot": [
+			508.5,
+			895.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 391.886720244929,
+		"size": [
+			1024,
+			1024
+		]
+	},
+	"pickup_truck": {
+		"aim": [
+			1025.0,
+			877.0
+		],
+		"credit": "Quaternius — poly.pizza/m/qn4grQgHm8",
+		"foot": [
+			1025.0,
+			1827.0
+		],
+		"license": "CC0",
+		"ppm": 843.333333333333,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"sports_car": {
+		"aim": [
+			1015.5,
+			855.4
+		],
+		"credit": "Quaternius — poly.pizza/m/Gzj704DXdr",
+		"foot": [
+			1015.5,
+			1782.0
+		],
+		"license": "CC0",
+		"ppm": 1098.46153846154,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"van": {
+		"aim": [
+			1055.0,
+			892.8
+		],
+		"credit": "Poly by Google — poly.pizza/m/aT_24cDaW1a",
+		"foot": [
+			1055.0,
+			1860.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 711.25,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"bus": {
+		"aim": [
+			1007.5,
+			872.6
+		],
+		"credit": "Poly by Google — poly.pizza/m/4CPpvEmrMoF",
+		"foot": [
+			1007.5,
+			1818.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 526.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"car": {
+		"aim": [
+			1058.0,
+			860.6
+		],
+		"credit": "Poly by Google — poly.pizza/m/75h3mi6uHuC",
+		"foot": [
+			1058.0,
+			1793.0
+		],
+		"license": "CC-BY 3.0",
+		"ppm": 1018.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"container_green": {
+		"aim": [
+			1024.0,
+			923.5
+		],
+		"credit": "Quaternius — poly.pizza/m/h5RUr3vlcS",
+		"foot": [
+			1024.0,
+			1924.0
+		],
+		"license": "CC0",
+		"ppm": 692.307692307692,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"container_red": {
+		"aim": [
+			1024.0,
+			923.0
+		],
+		"credit": "Quaternius — poly.pizza/m/vzzCNUB6Zn",
+		"foot": [
+			1024.0,
+			1923.0
+		],
+		"license": "CC0",
+		"ppm": 691.538461538462,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"cinder_block": {
+		"aim": [
+			1024.0,
+			941.8
+		],
+		"credit": "Quaternius — poly.pizza/m/lLkVKoJsKm",
+		"foot": [
+			1024.0,
+			1962.0
+		],
+		"license": "CC0",
+		"ppm": 1876.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"barrel": {
+		"aim": [
+			1024.0,
+			983.0
+		],
+		"credit": "Quaternius — poly.pizza/m/MraIiFnpAY",
+		"foot": [
+			1024.0,
+			2048.0
+		],
+		"license": "CC0",
+		"ppm": 2048.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"wheels_stack": {
+		"aim": [
+			1024.0,
+			983.0
+		],
+		"credit": "Quaternius — poly.pizza/m/o1MJrkMUPN",
+		"foot": [
+			1024.0,
+			2048.0
+		],
+		"license": "CC0",
+		"ppm": 2048.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"traffic_barrier": {
+		"aim": [
+			1024.0,
+			958.6
+		],
+		"credit": "Quaternius — poly.pizza/m/cM3aJPU9NS",
+		"foot": [
+			1024.0,
+			1997.0
+		],
+		"license": "CC0",
+		"ppm": 1721.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"plastic_barrier": {
+		"aim": [
+			1024.0,
+			952.3
+		],
+		"credit": "Quaternius — poly.pizza/m/QAiXMsbWRc",
+		"foot": [
+			1024.0,
+			1984.0
+		],
+		"license": "CC0",
+		"ppm": 1836.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"pallet_broken": {
+		"aim": [
+			1024.0,
+			883.2
+		],
+		"credit": "Quaternius — poly.pizza/m/dGcOK3Azfl",
+		"foot": [
+			1024.0,
+			1840.0
+		],
+		"license": "CC0",
+		"ppm": 5320.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"pipes": {
+		"aim": [
+			1024.0,
+			834.7
+		],
+		"credit": "Quaternius — poly.pizza/m/LqinclZKTn",
+		"foot": [
+			1024.0,
+			1739.0
+		],
+		"license": "CC0",
+		"ppm": 1743.75,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"trash_bags": {
+		"aim": [
+			1058.0,
+			863.5
+		],
+		"credit": "Quaternius — poly.pizza/m/eitNk4I4R1",
+		"foot": [
+			1058.0,
+			1799.0
+		],
+		"license": "CC0",
+		"ppm": 1646.25,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"metal_fence": {
+		"aim": [
+			1024.0,
+			980.6
+		],
+		"credit": "Quaternius — poly.pizza/m/qWKhREFj7H",
+		"foot": [
+			1024.0,
+			2043.0
+		],
+		"license": "CC0",
+		"ppm": 1698.33333333333,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"rocks": {
+		"aim": [
+			1056.5,
+			747.8
+		],
+		"credit": "Quaternius — poly.pizza/m/gYhoEOKItJ",
+		"foot": [
+			1056.5,
+			1558.0
+		],
+		"license": "CC0",
+		"ppm": 1043.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"traffic_light": {
+		"aim": [
+			1039.0,
+			864.0
+		],
+		"credit": "Quaternius — poly.pizza/m/lg9AKWejnF",
+		"foot": [
+			1039.0,
+			1800.0
+		],
+		"license": "CC0",
+		"ppm": 360.0,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"traffic_cone": {
+		"aim": [
+			1024.0,
+			983.0
+		],
+		"credit": "Quaternius — poly.pizza/m/aDIrUbMbW3",
+		"foot": [
+			1024.0,
+			2048.0
+		],
+		"license": "CC0",
+		"ppm": 2821.42857142857,
+		"size": [
+			2048,
+			2048
+		]
+	},
+	"fire_hydrant": {
+		"aim": [
+			1046.0,
+			983.0
+		],
+		"credit": "Quaternius — poly.pizza/m/DKkMQbEklp",
+		"foot": [
+			1046.0,
+			2048.0
+		],
+		"license": "CC0",
+		"ppm": 2487.5,
+		"size": [
+			2048,
+			2048
+		]
+	}
+}

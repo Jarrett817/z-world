@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cr4ubagxbrxai"
 path.s3tc="res://.godot/imported/prop_sack_01_mt_metallicRoughness.jpg-a35a17480c3df132c38fe7058b75ec3e.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_sack_01_mt_metallicRoughness.jpg-a35a17480c3df132c38fe7058b75ec3e.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/prop_sack_01_mt_metallicRoughness.jpg"
-dest_files=["res://.godot/imported/prop_sack_01_mt_metallicRoughness.jpg-a35a17480c3df132c38fe7058b75ec3e.s3tc.ctex"]
+dest_files=["res://.godot/imported/prop_sack_01_mt_metallicRoughness.jpg-a35a17480c3df132c38fe7058b75ec3e.s3tc.ctex", "res://.godot/imported/prop_sack_01_mt_metallicRoughness.jpg-a35a17480c3df132c38fe7058b75ec3e.etc2.ctex"]
 
 [params]
 

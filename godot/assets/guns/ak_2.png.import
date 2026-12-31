@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b5xn8gotum01l"
 path.s3tc="res://.godot/imported/ak_2.png-01d60b59e798851bb6d4861fae25b05b.s3tc.ctex"
+path.etc2="res://.godot/imported/ak_2.png-01d60b59e798851bb6d4861fae25b05b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/guns/ak_2.png"
-dest_files=["res://.godot/imported/ak_2.png-01d60b59e798851bb6d4861fae25b05b.s3tc.ctex"]
+dest_files=["res://.godot/imported/ak_2.png-01d60b59e798851bb6d4861fae25b05b.s3tc.ctex", "res://.godot/imported/ak_2.png-01d60b59e798851bb6d4861fae25b05b.etc2.ctex"]
 
 [params]
 

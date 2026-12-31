@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://buq8ey4jos6rj"
 path.s3tc="res://.godot/imported/ind_wood_01_mt_metallicRoughness.jpg-73349ef652ae35cc888b73a6a52ee4c8.s3tc.ctex"
+path.etc2="res://.godot/imported/ind_wood_01_mt_metallicRoughness.jpg-73349ef652ae35cc888b73a6a52ee4c8.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/ind_wood_01_mt_metallicRoughness.jpg"
-dest_files=["res://.godot/imported/ind_wood_01_mt_metallicRoughness.jpg-73349ef652ae35cc888b73a6a52ee4c8.s3tc.ctex"]
+dest_files=["res://.godot/imported/ind_wood_01_mt_metallicRoughness.jpg-73349ef652ae35cc888b73a6a52ee4c8.s3tc.ctex", "res://.godot/imported/ind_wood_01_mt_metallicRoughness.jpg-73349ef652ae35cc888b73a6a52ee4c8.etc2.ctex"]
 
 [params]
 

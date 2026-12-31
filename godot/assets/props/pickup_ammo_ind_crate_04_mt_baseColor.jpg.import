@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://re4o5cpiyx1d"
 path.s3tc="res://.godot/imported/pickup_ammo_ind_crate_04_mt_baseColor.jpg-f8046d90ebfc288b6c8f96a127e0f4fa.s3tc.ctex"
+path.etc2="res://.godot/imported/pickup_ammo_ind_crate_04_mt_baseColor.jpg-f8046d90ebfc288b6c8f96a127e0f4fa.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/pickup_ammo_ind_crate_04_mt_baseColor.jpg"
-dest_files=["res://.godot/imported/pickup_ammo_ind_crate_04_mt_baseColor.jpg-f8046d90ebfc288b6c8f96a127e0f4fa.s3tc.ctex"]
+dest_files=["res://.godot/imported/pickup_ammo_ind_crate_04_mt_baseColor.jpg-f8046d90ebfc288b6c8f96a127e0f4fa.s3tc.ctex", "res://.godot/imported/pickup_ammo_ind_crate_04_mt_baseColor.jpg-f8046d90ebfc288b6c8f96a127e0f4fa.etc2.ctex"]
 
 [params]
 

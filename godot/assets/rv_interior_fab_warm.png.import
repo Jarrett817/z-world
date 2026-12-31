@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://tdlbutf75vex"
 path.s3tc="res://.godot/imported/rv_interior_fab_warm.png-bcee2a70903c0a82fd6dd4fe7f67e536.s3tc.ctex"
+path.etc2="res://.godot/imported/rv_interior_fab_warm.png-bcee2a70903c0a82fd6dd4fe7f67e536.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/rv_interior_fab_warm.png"
-dest_files=["res://.godot/imported/rv_interior_fab_warm.png-bcee2a70903c0a82fd6dd4fe7f67e536.s3tc.ctex"]
+dest_files=["res://.godot/imported/rv_interior_fab_warm.png-bcee2a70903c0a82fd6dd4fe7f67e536.s3tc.ctex", "res://.godot/imported/rv_interior_fab_warm.png-bcee2a70903c0a82fd6dd4fe7f67e536.etc2.ctex"]
 
 [params]
 

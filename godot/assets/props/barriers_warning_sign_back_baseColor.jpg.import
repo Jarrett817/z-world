@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bnyn4j41ewrn5"
 path.s3tc="res://.godot/imported/barriers_warning_sign_back_baseColor.jpg-1f8887b796b52e624f099823f50e1f49.s3tc.ctex"
+path.etc2="res://.godot/imported/barriers_warning_sign_back_baseColor.jpg-1f8887b796b52e624f099823f50e1f49.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barriers_warning_sign_back_baseColor.jpg"
-dest_files=["res://.godot/imported/barriers_warning_sign_back_baseColor.jpg-1f8887b796b52e624f099823f50e1f49.s3tc.ctex"]
+dest_files=["res://.godot/imported/barriers_warning_sign_back_baseColor.jpg-1f8887b796b52e624f099823f50e1f49.s3tc.ctex", "res://.godot/imported/barriers_warning_sign_back_baseColor.jpg-1f8887b796b52e624f099823f50e1f49.etc2.ctex"]
 
 [params]
 

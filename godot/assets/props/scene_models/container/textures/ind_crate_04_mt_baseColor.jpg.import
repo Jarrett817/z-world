@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvulbddnnhupo"
 path.s3tc="res://.godot/imported/ind_crate_04_mt_baseColor.jpg-965a12ee5986c5a0b4b925b090c11c88.s3tc.ctex"
+path.etc2="res://.godot/imported/ind_crate_04_mt_baseColor.jpg-965a12ee5986c5a0b4b925b090c11c88.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/ind_crate_04_mt_baseColor.jpg"
-dest_files=["res://.godot/imported/ind_crate_04_mt_baseColor.jpg-965a12ee5986c5a0b4b925b090c11c88.s3tc.ctex"]
+dest_files=["res://.godot/imported/ind_crate_04_mt_baseColor.jpg-965a12ee5986c5a0b4b925b090c11c88.s3tc.ctex", "res://.godot/imported/ind_crate_04_mt_baseColor.jpg-965a12ee5986c5a0b4b925b090c11c88.etc2.ctex"]
 
 [params]
 

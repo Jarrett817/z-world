@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ow8bgnyo3ea1"
 path.s3tc="res://.godot/imported/Material.006_baseColor.jpeg-0801efa4111549b0a228d01a9b30f032.s3tc.ctex"
+path.etc2="res://.godot/imported/Material.006_baseColor.jpeg-0801efa4111549b0a228d01a9b30f032.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/tree/textures/Material.006_baseColor.jpeg"
-dest_files=["res://.godot/imported/Material.006_baseColor.jpeg-0801efa4111549b0a228d01a9b30f032.s3tc.ctex"]
+dest_files=["res://.godot/imported/Material.006_baseColor.jpeg-0801efa4111549b0a228d01a9b30f032.s3tc.ctex", "res://.godot/imported/Material.006_baseColor.jpeg-0801efa4111549b0a228d01a9b30f032.etc2.ctex"]
 
 [params]
 

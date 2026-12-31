@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://br5m1nr11ad0a"
 path.s3tc="res://.godot/imported/barricade_Tri_Barricade_baseColor.jpg-482a3346eec085696125c7f7a75cdd7d.s3tc.ctex"
+path.etc2="res://.godot/imported/barricade_Tri_Barricade_baseColor.jpg-482a3346eec085696125c7f7a75cdd7d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barricade_Tri_Barricade_baseColor.jpg"
-dest_files=["res://.godot/imported/barricade_Tri_Barricade_baseColor.jpg-482a3346eec085696125c7f7a75cdd7d.s3tc.ctex"]
+dest_files=["res://.godot/imported/barricade_Tri_Barricade_baseColor.jpg-482a3346eec085696125c7f7a75cdd7d.s3tc.ctex", "res://.godot/imported/barricade_Tri_Barricade_baseColor.jpg-482a3346eec085696125c7f7a75cdd7d.etc2.ctex"]
 
 [params]
 

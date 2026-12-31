@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c02x0ygleq81y"
 path.s3tc="res://.godot/imported/conc_normal.png-faac1a2124b7faf0b095b1042c1253f2.s3tc.ctex"
+path.etc2="res://.godot/imported/conc_normal.png-faac1a2124b7faf0b095b1042c1253f2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/building/textures/conc_normal.png"
-dest_files=["res://.godot/imported/conc_normal.png-faac1a2124b7faf0b095b1042c1253f2.s3tc.ctex"]
+dest_files=["res://.godot/imported/conc_normal.png-faac1a2124b7faf0b095b1042c1253f2.s3tc.ctex", "res://.godot/imported/conc_normal.png-faac1a2124b7faf0b095b1042c1253f2.etc2.ctex"]
 
 [params]
 

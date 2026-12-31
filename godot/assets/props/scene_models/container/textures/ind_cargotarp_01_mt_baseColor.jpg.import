@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlmdjnmw0vqdw"
 path.s3tc="res://.godot/imported/ind_cargotarp_01_mt_baseColor.jpg-a108f1bc4bfcd7b1d2b7fa3608254443.s3tc.ctex"
+path.etc2="res://.godot/imported/ind_cargotarp_01_mt_baseColor.jpg-a108f1bc4bfcd7b1d2b7fa3608254443.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/ind_cargotarp_01_mt_baseColor.jpg"
-dest_files=["res://.godot/imported/ind_cargotarp_01_mt_baseColor.jpg-a108f1bc4bfcd7b1d2b7fa3608254443.s3tc.ctex"]
+dest_files=["res://.godot/imported/ind_cargotarp_01_mt_baseColor.jpg-a108f1bc4bfcd7b1d2b7fa3608254443.s3tc.ctex", "res://.godot/imported/ind_cargotarp_01_mt_baseColor.jpg-a108f1bc4bfcd7b1d2b7fa3608254443.etc2.ctex"]
 
 [params]
 

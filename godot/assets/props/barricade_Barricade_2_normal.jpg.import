@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dc7erq21s5pgm"
 path.s3tc="res://.godot/imported/barricade_Barricade_2_normal.jpg-6728bf41f18d3f62612705a86b8d17a5.s3tc.ctex"
+path.etc2="res://.godot/imported/barricade_Barricade_2_normal.jpg-6728bf41f18d3f62612705a86b8d17a5.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barricade_Barricade_2_normal.jpg"
-dest_files=["res://.godot/imported/barricade_Barricade_2_normal.jpg-6728bf41f18d3f62612705a86b8d17a5.s3tc.ctex"]
+dest_files=["res://.godot/imported/barricade_Barricade_2_normal.jpg-6728bf41f18d3f62612705a86b8d17a5.s3tc.ctex", "res://.godot/imported/barricade_Barricade_2_normal.jpg-6728bf41f18d3f62612705a86b8d17a5.etc2.ctex"]
 
 [params]
 

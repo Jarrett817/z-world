@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d2dt6wu510bi6"
 path.s3tc="res://.godot/imported/zmb_stand_g_Image_1.webp-61800f1c27342deedd71bf21352883be.s3tc.ctex"
+path.etc2="res://.godot/imported/zmb_stand_g_Image_1.webp-61800f1c27342deedd71bf21352883be.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/zmb_stand_g_Image_1.webp"
-dest_files=["res://.godot/imported/zmb_stand_g_Image_1.webp-61800f1c27342deedd71bf21352883be.s3tc.ctex"]
+dest_files=["res://.godot/imported/zmb_stand_g_Image_1.webp-61800f1c27342deedd71bf21352883be.s3tc.ctex", "res://.godot/imported/zmb_stand_g_Image_1.webp-61800f1c27342deedd71bf21352883be.etc2.ctex"]
 
 [params]
 

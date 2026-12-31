@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://oqhk1y52xp17"
 path.s3tc="res://.godot/imported/ind_crate_02_mt_metallicRoughness.jpg-1680de98bfbe4fa6c74103caa0fdc383.s3tc.ctex"
+path.etc2="res://.godot/imported/ind_crate_02_mt_metallicRoughness.jpg-1680de98bfbe4fa6c74103caa0fdc383.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/ind_crate_02_mt_metallicRoughness.jpg"
-dest_files=["res://.godot/imported/ind_crate_02_mt_metallicRoughness.jpg-1680de98bfbe4fa6c74103caa0fdc383.s3tc.ctex"]
+dest_files=["res://.godot/imported/ind_crate_02_mt_metallicRoughness.jpg-1680de98bfbe4fa6c74103caa0fdc383.s3tc.ctex", "res://.godot/imported/ind_crate_02_mt_metallicRoughness.jpg-1680de98bfbe4fa6c74103caa0fdc383.etc2.ctex"]
 
 [params]
 

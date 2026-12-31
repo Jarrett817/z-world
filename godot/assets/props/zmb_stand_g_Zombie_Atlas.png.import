@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3drh2wvr484p"
 path.s3tc="res://.godot/imported/zmb_stand_g_Zombie_Atlas.png-d8e9dce2d61d91a56eba1bcb8707b6ae.s3tc.ctex"
+path.etc2="res://.godot/imported/zmb_stand_g_Zombie_Atlas.png-d8e9dce2d61d91a56eba1bcb8707b6ae.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/zmb_stand_g_Zombie_Atlas.png"
-dest_files=["res://.godot/imported/zmb_stand_g_Zombie_Atlas.png-d8e9dce2d61d91a56eba1bcb8707b6ae.s3tc.ctex"]
+dest_files=["res://.godot/imported/zmb_stand_g_Zombie_Atlas.png-d8e9dce2d61d91a56eba1bcb8707b6ae.s3tc.ctex", "res://.godot/imported/zmb_stand_g_Zombie_Atlas.png-d8e9dce2d61d91a56eba1bcb8707b6ae.etc2.ctex"]
 
 [params]
 

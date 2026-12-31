@@ -9,6 +9,10 @@ const BAR_W := 240.0
 const RESOLUTIONS: Array = [[1280, 720], [1600, 900], [1920, 1080], [2560, 1440]]
 ## 触屏（导出到手机）才显示虚拟按键；桌面端把屏幕让给画面（笔记本自带触摸屏也按桌面处理）
 var _touch_ui: bool = OS.has_feature("mobile")
+## 手机上一次放大虚拟键：1600×900 逻辑画布压到 6.7 寸屏，64×44 的键只有 3mm 宽，拇指点不到
+const TOUCH_SCALE := 1.35
+## 安全区缩进（逻辑画布坐标）：挖孔、曲面边缘、底部手势条
+var _safe_ins := Vector4.ZERO
 ## 设置面板可重绑定键位（action, 显示名）
 const KEY_BINDINGS: Array = [
 	["forward", "前进"], ["back", "后退"], ["left", "左转"], ["right", "右转"],
@@ -187,6 +191,7 @@ var crew_drive_btn: Button
 var combat_exit_btn: Button
 var drive_misc_buttons: Array[Button] = []   # 视角/驻车/天窗/下车/车内（战斗时连同驾驶摇杆一起收起）
 var combat_fire_buttons: Array[Button] = []   # 车内行走时要藏起来的开火类按钮
+var menu_buttons: Array[Button] = []          # 手机顶部菜单行（任务/署名/队伍/设施/菜单），战斗时收起避免压战斗键
 var rvwalk_fire_buttons: Array[Button] = []   # 车内射击点附近开放的开火/换弹
 var combat_stance_buttons: Array[Button] = [] # 跳跃/下蹲：车顶卧姿时隐藏
 var combat_joystick: Control
@@ -281,6 +286,10 @@ func build(rv_node: Node) -> void:
 	rv = rv_node
 	# Esc 暂停菜单需要暂停期间仍能响应点击
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for a in OS.get_cmdline_user_args():
+		if a == "--touchui":
+			# --touchui：桌面上按手机版排布跑（触屏键 + 安全区），做 20:9 布局验收
+			_touch_ui = true
 	var th := Theme.new()
 	var f := SystemFont.new()
 	f.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "SimHei", "sans-serif"])
@@ -464,8 +473,8 @@ func build(rv_node: Node) -> void:
 	horde_label.add_theme_color_override("font_outline_color", Color(0.26, 0.015, 0.015, 0.92))
 	_horde_panel.add_child(horde_label)
 
-	# 底部单行操作提示（不再与右上按钮抢顶栏）
-	drive_hint = _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
+	# 底部单行操作提示（不再与右上按钮抢顶栏）；手机上换成触屏提示
+	drive_hint = _label("左手摇杆 驾驶 · 右下 驻车/天窗/下车 · 右边缘 任务/队伍/设施/菜单", 13, TEXT_DIM) if _touch_ui else _label("WASD 驾驶 · F 驻车 · G 战斗 · T 天窗 · Q 起身 · E 设施 · V 视角 · J 任务 · Tab 队伍 · Esc 菜单", 13, TEXT_DIM)
 	drive_hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	drive_hint.offset_left = 448
 	drive_hint.offset_right = -16
@@ -557,11 +566,18 @@ func build(rv_node: Node) -> void:
 	drive_misc_buttons.append(rvwalk_btn)
 	crew_drive_btn = _touch_button(root, "队友开", Control.PRESET_BOTTOM_RIGHT, Rect2(-76, -166, 64, 44), "crewdrive", 15)
 	drive_misc_buttons.append(crew_drive_btn)
-	# 右上：任务 / 署名 / 队伍 / 设施（手游触屏替代 J/Tab/E 快捷键）
-	_touch_button(root, "任务", Control.PRESET_TOP_RIGHT, Rect2(-284, 12, 64, 36), "quest", 15)
-	_touch_button(root, "署名", Control.PRESET_TOP_RIGHT, Rect2(-216, 12, 64, 36), "credits", 15)
-	_touch_button(root, "队伍", Control.PRESET_TOP_RIGHT, Rect2(-148, 12, 64, 36), "crew", 15)
-	_touch_button(root, "设施", Control.PRESET_TOP_RIGHT, Rect2(-80, 12, 64, 36), "fac", 15)
+	# 右上：任务 / 署名 / 队伍 / 设施 / 菜单（手游触屏替代 J/Tab/E/Esc 快捷键）
+	# 手机竖排在右边缘空档(y 140..452)：上面是资源条+队伍卡+天气，下面是驾驶键与弹药盘，中间这一段是干净的
+	var mb_a := _touch_button(root, "任务", Control.PRESET_TOP_RIGHT, Rect2(-108, 140, 92, 56), "quest", 18, true)
+	var mb_b := _touch_button(root, "队伍", Control.PRESET_TOP_RIGHT, Rect2(-108, 204, 92, 56), "crew", 18, true)
+	var mb_c := _touch_button(root, "设施", Control.PRESET_TOP_RIGHT, Rect2(-108, 268, 92, 56), "fac", 18, true)
+	var mb_d := _touch_button(root, "署名", Control.PRESET_TOP_RIGHT, Rect2(-108, 332, 92, 56), "credits", 18, true)
+	var mb_e := _touch_button(root, "菜单", Control.PRESET_TOP_RIGHT, Rect2(-108, 396, 92, 56), "menu", 18, true)
+	menu_buttons.append(mb_a)
+	menu_buttons.append(mb_b)
+	menu_buttons.append(mb_c)
+	menu_buttons.append(mb_d)
+	menu_buttons.append(mb_e)
 
 	# 队伍面板（Tab 开关）
 	crew_panel = _panel(Vector2.ZERO, Vector2.ZERO)
@@ -1124,6 +1140,42 @@ func build(rv_node: Node) -> void:
 	_build_story(root)
 	_build_quests(root)
 	_build_recruit_card(root)
+	_apply_safe_area()
+	get_viewport().size_changed.connect(_apply_safe_area)
+
+## ---------- 手机安全区 ----------
+## 真实安全区：DisplayServer 给的屏幕像素矩形，按"画布像素 / 窗口像素"折算回逻辑坐标
+func _safe_insets() -> Vector4:
+	var ins := Vector4.ZERO
+	if _touch_ui and DisplayServer.get_name() != "headless":
+		var win := Vector2(DisplayServer.window_get_size())
+		var safe := DisplayServer.get_display_safe_area()
+		if win.x > 0.0 and win.y > 0.0 and safe.size.x > 0 and safe.size.y > 0:
+			var s := get_viewport().get_visible_rect().size.x / win.x
+			ins = Vector4(
+				maxf(0.0, float(safe.position.x) * s),
+				maxf(0.0, float(safe.position.y) * s),
+				maxf(0.0, (win.x - float(safe.end.x)) * s),
+				maxf(0.0, (win.y - float(safe.end.y)) * s))
+	# --notch=NN：桌面上假装顶部有 NN（画布像素）挖孔，验收抬头/低头不被切
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--notch="):
+			ins.y = maxf(ins.y, float(a.trim_prefix("--notch=")))
+			ins.w = maxf(ins.w, 12.0)   # 顺带模拟底部手势条
+	return ins
+
+## 整块 HUD 收进安全区：左上生存卡、右上圆钮、右下战斗键、底部设施面板都跟着挪
+func _apply_safe_area() -> void:
+	if hud_root == null:
+		return
+	var ins := _safe_insets()
+	if ins.is_equal_approx(_safe_ins):
+		return
+	_safe_ins = ins
+	hud_root.offset_left = ins.x
+	hud_root.offset_top = ins.y
+	hud_root.offset_right = -ins.z
+	hud_root.offset_bottom = -ins.w
 
 # ---------- 开始菜单 / 按键设置 / 确认框 ----------
 func _menu_button(text: String, fs := 24) -> Button:
@@ -1194,7 +1246,7 @@ func _build_start_menu() -> void:
 	quitb.pressed.connect(func() -> void:
 		show_confirm("退出游戏？", func() -> void: get_tree().quit()))
 	vb.add_child(quitb)
-	var tip := _label("WASD 驾驶 · F 驻车 · G 下车 · E 互动 · Esc 菜单", 14, TEXT_DIM)
+	var tip := _label("左手摇杆 驾驶 · 右下 驻车 · 左半屏 摇杆 · 右边缘 菜单", 14, TEXT_DIM) if _touch_ui else _label("WASD 驾驶 · F 驻车 · G 下车 · E 互动 · Esc 菜单", 14, TEXT_DIM)
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(tip)
 
@@ -1528,6 +1580,9 @@ func set_combat_active(active: bool, ammo: int, hp: float) -> void:
 		drive_joystick.release()
 	for b in drive_misc_buttons:
 		b.visible = not active
+	# 手机顶部菜单行战斗时收起：战斗键占右上竖列，两排叠一起会互相盖住
+	for b in menu_buttons:
+		b.visible = _touch_ui and not active
 	if active:
 		var roof: bool = rv.main_node.get_player_body().mode == 1
 		for b in combat_stance_buttons:
@@ -1553,6 +1608,8 @@ func set_rv_walk_active(v: bool) -> void:
 		drive_view_btn.visible = _touch_ui and not _is_parked()
 		rvwalk_btn.text = "起身"
 	for b in combat_fire_buttons:
+		b.visible = _touch_ui and not v
+	for b in menu_buttons:
 		b.visible = _touch_ui and not v
 	ammo_label.visible = not v
 	gun_label.visible = not v
@@ -3026,16 +3083,19 @@ func _add_bar(panel: Control, pos: Vector2) -> ColorRect:
 	panel.add_child(fill)
 	return fill
 
-func _touch_button(parent: Control, text: String, preset: int, rect: Rect2, action: String, fs := 22) -> Button:
+func _touch_button(parent: Control, text: String, preset: int, rect: Rect2, action: String, fs := 22, no_scale := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	# 桌面端不显示触屏虚拟键：键盘/鼠标已覆盖同样操作，虚拟大按钮只会挡视野
 	b.visible = _touch_ui
+	# 手机上整组一起放大：只乘 k 不改相对间距，贴角的键仍然贴角
+	# no_scale：手机专用键已经按最终尺寸排好（顶部菜单行），再乘一次会越界
+	var k := TOUCH_SCALE if (_touch_ui and not no_scale) else 1.0
 	b.set_anchors_preset(preset)
-	b.offset_left = rect.position.x
-	b.offset_top = rect.position.y
-	b.offset_right = rect.end.x
-	b.offset_bottom = rect.end.y
+	b.offset_left = rect.position.x * k
+	b.offset_top = rect.position.y * k
+	b.offset_right = rect.end.x * k
+	b.offset_bottom = rect.end.y * k
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.165, 0.137, 0.125, 0.6)
 	sb.set_border_width_all(2)
@@ -3049,7 +3109,7 @@ func _touch_button(parent: Control, text: String, preset: int, rect: Rect2, acti
 	sbp.bg_color = Color(0.91, 0.53, 0.18, 0.35)
 	b.add_theme_stylebox_override("pressed", sbp)
 	b.add_theme_stylebox_override("hover", sb)
-	b.add_theme_font_size_override("font_size", fs)
+	b.add_theme_font_size_override("font_size", int(round(fs * k)))
 	b.add_theme_color_override("font_color", TEXT_MAIN)
 	b.button_down.connect(_on_btn_down.bind(action))
 	b.button_up.connect(_on_btn_up.bind(action))
@@ -3140,6 +3200,10 @@ func _on_btn_down(action: String) -> void:
 		"fac":
 			if rv.main_node != null and rv.main_node.parked:
 				rv.main_node.set_facilities_ui(not rv.main_node.facilities_visible)
+		"menu":
+			# 手机没有 Esc：这里进暂停菜单（继续游戏 / 设置 / 存档说明）
+			if rv.main_node != null:
+				rv.main_node.open_pause_menu()
 
 func _on_btn_up(action: String) -> void:
 	match action:

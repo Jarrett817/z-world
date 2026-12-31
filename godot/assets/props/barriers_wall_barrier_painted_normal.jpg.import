@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dr10dh0lugchr"
 path.s3tc="res://.godot/imported/barriers_wall_barrier_painted_normal.jpg-7ec6a8078b13cedb9408b3135799a59c.s3tc.ctex"
+path.etc2="res://.godot/imported/barriers_wall_barrier_painted_normal.jpg-7ec6a8078b13cedb9408b3135799a59c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barriers_wall_barrier_painted_normal.jpg"
-dest_files=["res://.godot/imported/barriers_wall_barrier_painted_normal.jpg-7ec6a8078b13cedb9408b3135799a59c.s3tc.ctex"]
+dest_files=["res://.godot/imported/barriers_wall_barrier_painted_normal.jpg-7ec6a8078b13cedb9408b3135799a59c.s3tc.ctex", "res://.godot/imported/barriers_wall_barrier_painted_normal.jpg-7ec6a8078b13cedb9408b3135799a59c.etc2.ctex"]
 
 [params]
 

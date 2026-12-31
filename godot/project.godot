@@ -21,6 +21,8 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+; 手机固定横屏（sensor_landscape=4：左右握都行），竖屏会让驾驶摇杆和仪表挤成一列
+window/handheld/orientation=4
 
 [input_devices]
 
@@ -28,7 +30,9 @@ pointing/emulate_touch_from_mouse=true
 
 [rendering]
 
-renderer/rendering_method.mobile="forward_plus"
+renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=2
 anti_aliasing/quality/use_debanding=true
 textures/vram_compression/import_etc2=true
+; 安卓导出硬性要求 ETC2/ASTC 导入（否则 Export 直接报配置错误）
+textures/vram_compression/import_etc2_astc=true

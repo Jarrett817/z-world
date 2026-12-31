@@ -64,7 +64,15 @@
    - 落点是绕车的环形（半径 6–20m，62% 落在车前 132° 扇形），落地即狂暴，所以人是从三面往车上挤的
    - 人海档 LOD 三项倍数可调：`shadow_mult 0`（近百只投影的阴影层最贵）、`anim_mult 0.38`、`rvo_mult 0.5`；`zombie.gd` 里读 `main.horde_surge_lod()`
    - 实测（RTX 4060 Laptop / 1600×900）：73 只稳态 49–55fps（刷怪瞬间掉到 36），87 只时 41fps；这就是把上限压在 72 的理由——原图是两百只，但帧率先行
-6. TapTap 上架硬缺口：`export_presets.cfg` 只有 Windows 预设，没有 Android；竖屏 HUD 与安全区都没重排
+6. ~~TapTap 上架硬缺口（Android 车道）~~：已落地
+   - `export_presets.cfg` 加了 `preset.1 / Android`（`all_resources`，排除 `build/*`、`tools/*`、`assets/roles/*.vrm` 这些源文件；`package/unique_name=com.jarrett.zworld`，arm64-v8a only，`screen/immersive_mode=true`）
+   - `project.godot`：`renderer/rendering_method.mobile="mobile"`（forward_plus 在 Android 上直接报配置错误）、`textures/vram_compression/import_etc2_astc=true`（安卓导出硬性要求）、`window/handheld/orientation=4`（sensor_landscape）
+   - 工具链落盘：JDK17 `D:\SoftWare\jdk17\jdk-17.0.21.1+2`、Android SDK `D:\SoftWare\android-sdk`（platform-tools + build-tools;34.0.0），编辑器设置已指向；密钥库在 `D:\Projects\z-world\.keys\zworld-release.jks`（口令同目录 `password.txt`，两者都被 `.gitignore` 的 `.*` 挡住，不进仓库）
+   - 出包统一走 `godot\tools\build_android.ps1`：Godot 导出（预设里故意不填发布密钥库，签名那一步会失败但 APK 已写出）→ `zipalign -p 4` → `apksigner`（v1+v2+v3）→ `verify --print-certs`
+   - 手机版 HUD：`_touch_ui`（真机 `OS.has_feature("mobile")`，桌面用 `--touchui` 模拟）把虚拟键整组放大 `TOUCH_SCALE=1.35`；`_apply_safe_area()` 把整块 `hud_root` 按 `DisplayServer.get_display_safe_area()` 内缩（桌面用 `--notch=NN` 模拟），并接 `size_changed`
+   - 顶部菜单行（任务/队伍/设施/署名/菜单）在手机上竖排进右边缘 `y 140..452` 的空档：上面是资源条+队伍卡+天气，下面是驾驶键与弹药盘；战斗与车内行走时自动收起
+   - `菜单` 键补上手机没有 Esc 的洞：`main.open_pause_menu()` → 开始菜单当暂停页用；`--shotmenu` 可验收
+   - 现状与待办：签好的 APK 501MB（arm64 模板 68MB + 三个角色 glb 导入后 62MB + 车壳 4096² clay 贴图五张共 53MB），TapTap 上传前要过一轮贴图预算（`max_size` 1024/2048、角色模型换低模）；真机（`OS.has_feature("mobile")` 分支、人海 44 上限、safe area 实测）尚未验证
 
 ### 涂装这一刀的具体做法（可复用）
 
@@ -103,6 +111,12 @@
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --roof=2 --shotfac --shotroofcard --shot="...\roofcard.png"
 # 整车涂装（3/4 侧前方机位，对应参考图第 1 格）
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=16 --shotbus --shot="...\bus.png"
+# 手机版 HUD（20:9 画布 + 顶部挖孔 + 触屏键放大）：--screen 会盖掉设置里的分辨率
+& $g --path D:\Projects\z-world\godot -- --touchui --screen=1920x864 --notch=42 --drive --jump=20 --nostory --hour=17 --shot="...\mobile.png"
+# 手机"菜单"键 → 暂停菜单（手机上没 Esc，这是唯一入口）
+& $g --path D:\Projects\z-world\godot -- --touchui --screen=1920x864 --notch=42 --drive --jump=20 --nostory --shotmenu --shot="...\pausemenu.png"
+# 出 Android 包（导出 → 对齐 → 签名 → 校验，一条命令；密钥库在 .keys/ 不进仓库）
+powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_android.ps1
 ```
 
 新增 PNG 素材后必须跑一次导入，否则 `ResourceLoader.exists()` 为 false、立绘直接不显示：

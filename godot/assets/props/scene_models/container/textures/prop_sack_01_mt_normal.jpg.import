@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cdewrjd8ic6ug"
 path.s3tc="res://.godot/imported/prop_sack_01_mt_normal.jpg-1fddaf0e251875b85018b26613cadc12.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_sack_01_mt_normal.jpg-1fddaf0e251875b85018b26613cadc12.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/prop_sack_01_mt_normal.jpg"
-dest_files=["res://.godot/imported/prop_sack_01_mt_normal.jpg-1fddaf0e251875b85018b26613cadc12.s3tc.ctex"]
+dest_files=["res://.godot/imported/prop_sack_01_mt_normal.jpg-1fddaf0e251875b85018b26613cadc12.s3tc.ctex", "res://.godot/imported/prop_sack_01_mt_normal.jpg-1fddaf0e251875b85018b26613cadc12.etc2.ctex"]
 
 [params]
 

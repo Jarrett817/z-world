@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkomuweq7xow8"
 path.s3tc="res://.godot/imported/ind_barrel_01_mt_baseColor.jpg-26e40d61d1d1427f79b3cd73d077274f.s3tc.ctex"
+path.etc2="res://.godot/imported/ind_barrel_01_mt_baseColor.jpg-26e40d61d1d1427f79b3cd73d077274f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/ind_barrel_01_mt_baseColor.jpg"
-dest_files=["res://.godot/imported/ind_barrel_01_mt_baseColor.jpg-26e40d61d1d1427f79b3cd73d077274f.s3tc.ctex"]
+dest_files=["res://.godot/imported/ind_barrel_01_mt_baseColor.jpg-26e40d61d1d1427f79b3cd73d077274f.s3tc.ctex", "res://.godot/imported/ind_barrel_01_mt_baseColor.jpg-26e40d61d1d1427f79b3cd73d077274f.etc2.ctex"]
 
 [params]
 

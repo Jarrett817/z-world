@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bi64vovh6i104"
 path.s3tc="res://.godot/imported/barriers_warning_sign_back_normal.jpg-0452e57d2ebe7d79a2143f1005c4e4c0.s3tc.ctex"
+path.etc2="res://.godot/imported/barriers_warning_sign_back_normal.jpg-0452e57d2ebe7d79a2143f1005c4e4c0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barriers_warning_sign_back_normal.jpg"
-dest_files=["res://.godot/imported/barriers_warning_sign_back_normal.jpg-0452e57d2ebe7d79a2143f1005c4e4c0.s3tc.ctex"]
+dest_files=["res://.godot/imported/barriers_warning_sign_back_normal.jpg-0452e57d2ebe7d79a2143f1005c4e4c0.s3tc.ctex", "res://.godot/imported/barriers_warning_sign_back_normal.jpg-0452e57d2ebe7d79a2143f1005c4e4c0.etc2.ctex"]
 
 [params]
 

@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cp0d86qvvwsns"
 path.s3tc="res://.godot/imported/barriers_None.jpg-6af3e1ac93671445a2efa232ec28b59b.s3tc.ctex"
+path.etc2="res://.godot/imported/barriers_None.jpg-6af3e1ac93671445a2efa232ec28b59b.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barriers_None.jpg"
-dest_files=["res://.godot/imported/barriers_None.jpg-6af3e1ac93671445a2efa232ec28b59b.s3tc.ctex"]
+dest_files=["res://.godot/imported/barriers_None.jpg-6af3e1ac93671445a2efa232ec28b59b.s3tc.ctex", "res://.godot/imported/barriers_None.jpg-6af3e1ac93671445a2efa232ec28b59b.etc2.ctex"]
 
 [params]
 

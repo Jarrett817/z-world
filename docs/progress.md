@@ -2024,3 +2024,43 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 **踩的坑（很贵的一个）**：为了改三个数字，我用 `(Get-Content -Raw) -replace ... | Set-Content -Encoding UTF8 -NoNewline` 重写了 `world.json`。PS 5.1 的 `-Encoding UTF8` 会写 BOM，而且它按 ANSI 读原文件 → 整个 JSON 的中文变乱码，其中一个"率"字直接把后引号吃掉，**json 解析在第 66 行失败**；后果是 `threat`/`pacing` 全空，连带 `_update_ambient_fx` 刷出 521 条 "assign invalid previously freed instance"。教训：**JSON 只用 Edit 逐处改，永不整文件回写**（和上次 main.gd 被 `Set-Content -NoNewline` 压成一行是同一类事故）。
 
 **下一刀**：TapTap 上架硬缺口——工程只有 Windows 导出预设，没有 Android；竖屏 HUD 与安全区都没重排。
+
+## 2026-12-31（八）· 安卓车道打通：预设 + 工具链 + 签字 APK + 手机版 HUD
+
+`docs/art-direction.md` 第四节最后一条"TapTap 硬缺口"写的是"没有 Android 预设、HUD 没重排"。这一刀把它做成**能出一只手能装的 APK**，而不是加一行预设就收工。
+
+**预设与工程设置**：
+- `export_presets.cfg` 新增 `preset.1 / Android`：`export_filter=all_resources`，`exclude_filter="build/*, tools/*, assets/roles/*.vrm"`（`build/` 里就躺着上一版 APK，不排除会自我滚雪球；三个 `.vrm` 是转 glb 用的源文件，全工程 0 引用，白占 55MB），arm64-v8a only，`package/unique_name=com.jarrett.zworld`，`screen/immersive_mode=true`
+- `project.godot` 三处：`renderer/rendering_method.mobile="mobile"`（原来写 `forward_plus`，导出直接报"专为桌面设计"）、`textures/vram_compression/import_etc2_astc=true`（安卓导出硬性要求，否则配置校验就拦）、`window/handheld/orientation=4`（sensor_landscape，左右握都行）
+
+**工具链（一次装好，路径固定）**：JDK17 `D:\SoftWare\jdk17\jdk-17.0.21.1+2`（TUNA Adoptium 镜像）、Android SDK `D:\SoftWare\android-sdk`（dl.google.com 的 commandline-tools + `platform-tools` + `build-tools;34.0.0`，license 用 `y` 管道接受）；`editor_settings-4.7.tres` 里 `export/android/java_sdk_path` / `android_sdk_path` 已指向。
+
+**签名不进仓库**：发布密钥库 `D:\Projects\z-world\.keys\zworld-release.jks`（keytool 生成，RSA 2048 / 12000 天），口令在同目录 `password.txt`；`.gitignore` 的 `.*` 已经挡住这两样。所以**预设里故意不填发布密钥库**——Godot 导出到最后一步会报"找不到发布密钥库、无法导出"，但 APK 已经完整写出，接着由脚本自己签：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_android.ps1
+# 导出(不签) → zipalign -p 4 → apksigner(v1+v2+v3) → verify --print-certs
+```
+
+实测输出：`OK build\zworld.apk MB=501.1`，`verify` 打出 `CN=Jarrett Wang, OU=z-world…` 与 SHA-256 `b2e3c0a9…`。
+
+**手机版 HUD（这一刀真正花时间的地方）**：
+- `_touch_ui` 真机走 `OS.has_feature("mobile")`，桌面用 `--touchui` 模拟；虚拟键统一乘 `TOUCH_SCALE=1.35`（1600×900 逻辑画布压到 6.7 寸屏，64×44 的键只有 3mm 宽，拇指点不到）。`_touch_button(..., no_scale)` 给已经按最终尺寸排好的手机专用键留出口，否则会二次放大越界
+- `_apply_safe_area()`：拿 `DisplayServer.get_display_safe_area()` 换算成画布坐标，把整块 `hud_root` 四边内缩（`offset_left/top/right/bottom`），并挂 `size_changed`；桌面用 `--notch=42` 假装顶部挖孔 + 12 底线手势条
+- 顶部那排「任务/署名/队伍/设施」原来压在资源条（x −448..−14, y 12..46）和队伍卡（y 54..100）上，手机上放大后直接糊成一片。第一版往左挪到 `x −904..−520` 同一行，结果又压住居中的旅程条；最终**竖排进右边缘 y 140..452 的空档**（上是读数、下是驾驶键与弹药盘），战斗与车内行走时 `menu_buttons` 自动收起
+- 补上手机没有 Esc 的洞：新增「菜单」键 → `main.open_pause_menu()`（起局菜单当暂停页：继续旅程/新的旅程/设置/退出游戏），根 `--shotmenu` 验收；底部操作提示与设置页 tip 在 `_touch_ui` 时换成触屏文案，不再教手机玩家按 WASD
+- 新增 `--screen=WxH`：配 `--touchui` 验 20:9 画布（`--resolution` 会被设置里的分辨率覆盖，必须运行时改窗口）
+
+**验收**：`--check-only` main/hud 各 EXIT=0；`--touchui --screen=1920x864 --notch=42` 出 `mob5.png`（20:9 画布 2000×900、右边缘五键竖排、安全区内缩后无遮挡）、`mob6.png`（菜单键 → 暂停菜单），均 0 ERROR；桌面回归 `--shotbus` 出 `etc2_desktop.png`，车身灰白装甲 + 金腰线的观感没有被 ETC2/ASTC 压缩破坏。
+
+**待办（都记在 art-direction 第四节第 6 条）**：
+- APK 501MB 太大：arm64 模板 68MB + 三个角色 glb 导入后 62MB + 车壳五张 4096² clay 贴图 53MB，TapTap 上传前要过一轮贴图预算（`max_size` 1024/2048、角色换低模）
+- 真机未验：`OS.has_feature("mobile")` 分支、人海 44 上限在手机上的帧率、safe area 在带挖孔机型的实测
+- 流程债：新增 PNG 必须手动 `--editor --quit` 导入这一步还没脚本化（本轮因为开 ETC2/ASTC 重导，`assets/**/*.import` 有 187 个文件变更，属于必要变更，随本次一起提交）
+
+**踩的坑**：
+1. `--shot` 路径拼在 PowerShell 数组里用 `'--shot='+$png` 会传成空串（`ERROR: Can't save PNG at path: ''`），必须用双引号插值 `"--shot=$png"`
+2. 本轮又踩一次 Edit 的换行坑（`old_string` 结尾带换行、`new_string` 不带 → 下一行被并上来），三次里两次是"加变量声明"，判断依据还是 `--check-only` EXIT≠0
+3. 打开 `import_etc2_astc` 会重导全工程贴图，**先跑 `--editor --quit` 再导出**，否则导出用的是旧的未压缩纹理
+
+**推 git**：GitHub 这次是 DNS 污染（`github.com` 解析到 57.155.223.240，443 直接超时，而 `api.github.com` 返回 200）。HTTPS 连试十余次全 `Recv failure: Connection was reset`，改走 SSH 443（`ssh.github.com`，`git@` 已注册公钥）一次成功：`git push sshpub master` → `34a92af..fd240d8`。SSH remote 已留在仓库里（`sshpub`），HTTPS 恢复后 origin 照旧可用。

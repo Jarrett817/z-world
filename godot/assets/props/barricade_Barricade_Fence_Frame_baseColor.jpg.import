@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://d0hutaxqgv0r5"
 path.s3tc="res://.godot/imported/barricade_Barricade_Fence_Frame_baseColor.jpg-abfc93f23b45e28d4542c586a2e3acf4.s3tc.ctex"
+path.etc2="res://.godot/imported/barricade_Barricade_Fence_Frame_baseColor.jpg-abfc93f23b45e28d4542c586a2e3acf4.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/barricade_Barricade_Fence_Frame_baseColor.jpg"
-dest_files=["res://.godot/imported/barricade_Barricade_Fence_Frame_baseColor.jpg-abfc93f23b45e28d4542c586a2e3acf4.s3tc.ctex"]
+dest_files=["res://.godot/imported/barricade_Barricade_Fence_Frame_baseColor.jpg-abfc93f23b45e28d4542c586a2e3acf4.s3tc.ctex", "res://.godot/imported/barricade_Barricade_Fence_Frame_baseColor.jpg-abfc93f23b45e28d4542c586a2e3acf4.etc2.ctex"]
 
 [params]
 

@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b2tekmv2rxlt0"
 path.s3tc="res://.godot/imported/gs_001_clay.jpg-57508f125022e5a9466344c8e15b98d2.s3tc.ctex"
+path.etc2="res://.godot/imported/gs_001_clay.jpg-57508f125022e5a9466344c8e15b98d2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/rv/gs_001_clay.jpg"
-dest_files=["res://.godot/imported/gs_001_clay.jpg-57508f125022e5a9466344c8e15b98d2.s3tc.ctex"]
+dest_files=["res://.godot/imported/gs_001_clay.jpg-57508f125022e5a9466344c8e15b98d2.s3tc.ctex", "res://.godot/imported/gs_001_clay.jpg-57508f125022e5a9466344c8e15b98d2.etc2.ctex"]
 
 [params]
 

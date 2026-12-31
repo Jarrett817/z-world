@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b153we1588bvp"
 path.s3tc="res://.godot/imported/prop_cardboard_01_mt_normal.jpg-f20a00f600c16479af8c1d63ef07a383.s3tc.ctex"
+path.etc2="res://.godot/imported/prop_cardboard_01_mt_normal.jpg-f20a00f600c16479af8c1d63ef07a383.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/props/scene_models/container/textures/prop_cardboard_01_mt_normal.jpg"
-dest_files=["res://.godot/imported/prop_cardboard_01_mt_normal.jpg-f20a00f600c16479af8c1d63ef07a383.s3tc.ctex"]
+dest_files=["res://.godot/imported/prop_cardboard_01_mt_normal.jpg-f20a00f600c16479af8c1d63ef07a383.s3tc.ctex", "res://.godot/imported/prop_cardboard_01_mt_normal.jpg-f20a00f600c16479af8c1d63ef07a383.etc2.ctex"]
 
 [params]
 

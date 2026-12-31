@@ -380,6 +380,9 @@ var _horde_surge_spawned := 0      # 本次尸潮人海一共刷出多少只（�
 var _shot_horde_cam := false       # --shothorde：车后上方俯拍人海
 var _shot_horde_pose := false      # --shothorde 的一次性摆场（驻车 + 刷满人海）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
+var _debug_touch_ui := false  # --touchui：桌面按手机版排布跑（触屏键 + 安全区 + 人海上限）
+var _debug_notch := 0.0       # --notch=NN：假装顶部有 NN 逻辑像素挖孔（配合 --touchui 验收）
+var _shot_menu := false       # --shotmenu：截帧时走一次"HUD 菜单键 → 暂停菜单"
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
@@ -465,6 +468,18 @@ func _ready() -> void:
 		elif a == "--hordesurge":
 			_horde_surge_forced = true
 			_shot_at = 8.0
+		elif a == "--touchui":
+			# --touchui：桌面上按手机口径跑（触屏键 + 安全区 + 人海上限 44），做 20:9 验收
+			_debug_touch_ui = true
+		elif a.begins_with("--screen="):
+			# --screen=WxH：强制窗口尺寸（配 --touchui 验 20:9 手机画布，会盖掉设置里的分辨率）
+			var wh := a.trim_prefix("--screen=").split("x")
+			if wh.size() == 2 and int(wh[0]) > 0 and int(wh[1]) > 0:
+				DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
+		elif a.begins_with("--notch="):
+			_debug_notch = float(a.trim_prefix("--notch="))
+		elif a == "--shotmenu":
+			_shot_menu = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -669,6 +684,15 @@ func _ready() -> void:
 		get_tree().paused = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		hud.show_start_menu(not sv.is_empty())
+
+## 手机没有 Esc 键：HUD 顶部「菜单」调这里，把开始/暂停菜单当暂停页用
+func open_pause_menu() -> void:
+	if menu_open or game_over:
+		return
+	menu_open = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hud.show_start_menu(true)
 
 ## 关闭开始菜单：恢复世界并从驾驶视角开始
 func close_start_menu() -> void:
@@ -1301,6 +1325,9 @@ func _process(delta: float) -> void:
 				_shot_recruit = false
 				hud.show_recruit_card(survivors_data.get("erin", {}), 78, 3, true,
 					"res://assets/portraits/erin.png", func() -> void: pass, func() -> void: pass)
+			if _shot_menu and hud != null:
+				_shot_menu = false
+				open_pause_menu()
 			if _shot_hurt and get_player_body() != null:
 				var pb := get_player_body()
 				pb.take_damage(12.0, pb.global_position + Vector3(3.0, 0.0, 4.0))
@@ -6728,7 +6755,7 @@ func horde_surge_lod() -> Vector3:
 func horde_surge_cap() -> int:
 	var cfg := _horde_surge_cfg()
 	var cap := int(cfg.get("max_alive", 96))
-	if OS.has_feature("mobile") or OS.has_feature("android"):
+	if OS.has_feature("mobile") or OS.has_feature("android") or _debug_touch_ui:
 		cap = int(cfg.get("max_alive_mobile", 56))
 	return cap
 
