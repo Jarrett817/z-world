@@ -26,6 +26,14 @@ const BLOATER_FUSE_RANGE := 5.8   # 臃肿爆尸靠近目标该距离后停下�
 const BLOATER_FUSE_TIME := 1.35   # 引信时长，给玩家拉开距离的窗口
 const BLOATER_RADIUS := 5.6       # 爆炸伤害半径
 const BLOATER_DMG := 22.0         # 对丧尸/玩家的爆炸伤害
+# 尸潮首领专属招式：蓄力 → 撞车（车身直接掉耐久）→ 撞完自己硬直
+const CHIEF_RAM_RANGE := 10.0     # 进入该距离开始蓄力撞车
+const CHIEF_RAM_CHARGE := 1.0     # 蓄力时长：给玩家把车开走/倒车的窗口
+const CHIEF_RAM_DASH := 1.2       # 冲刺时长
+const CHIEF_RAM_SPEED := 11.5     # 冲刺速度（普通冲刺 5.2 的两倍多）
+const CHIEF_RAM_HIT := 2.7        # 距车壳该距离内算撞上
+const CHIEF_RAM_CD := 9.0         # 撞完到下一次蓄力的冷却
+const CHIEF_ROAR_HP := 0.5        # 血量掉到该比例时吼一次召小怪
 
 enum St { WANDER, IDLE, CHASE }
 enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
@@ -34,6 +42,11 @@ var kind := Kind.SHAMBLER
 var kind_name := ""   # main 遭遇组合指定的类型名；空则由 main 按里程权重抽取
 var _fuse_t := 0.0
 var _fuse_started := false
+var _ram_cd := 6.0        # 首领：距下次撞车蓄力
+var _ram_charge := 0.0    # 首领：蓄力剩余时间（>0 时原地不动、面向车）
+var _ram_dash := 0.0      # 首领：冲刺剩余时间
+var _ram_dir := Vector3.FORWARD
+var _roar_done := false   # 首领：半血吼叫只吼一次
 var bite_mul := 1.0
 var wander_speed := WANDER_SPEED
 var vision_radius := 40.0   # 视觉感知半径（白天远、夜间近，由 main 按昼夜下发）
@@ -68,6 +81,8 @@ var _flash_slots: Array = []              # 与 _flash_mats 平行的 [MeshInsta
 var _hp_bar: Sprite3D                     # 头顶世界空间血条（仅受损后出现）
 var _hp_bar_bg: Sprite3D
 var _hp_bar_w := 0.9
+var _bar_h := HP_BAR_HEIGHT   # 血条离地高度（首领更高更宽，看得见还剩几枪）
+var _bar_fixed := Color(0, 0, 0, 0)   # 非零则血条固定此色（首领血红），否则按比例绿→黄→红
 
 func setup(main: Node3D) -> void:
 	main_node = main
@@ -140,13 +155,17 @@ func setup(main: Node3D) -> void:
 			tag.font = main_node.crew_font
 		tag.font_size = 40
 		tag.pixel_size = 0.0085
-		tag.outline_size = 18
-		tag.modulate = Color(1.0, 0.55, 0.28)
-		tag.outline_modulate = Color(0.10, 0.04, 0.02, 0.95)
+		tag.outline_size = 22
+		tag.modulate = Color(1.0, 0.66, 0.30)
+		tag.outline_modulate = Color(0.08, 0.03, 0.01, 1.0)
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.no_depth_test = false
-		tag.position.y = 3.35
+		tag.no_depth_test = true   # 名牌永远压在景物上：隔着废车/护栏也能读出来
+		tag.position.y = 3.42
 		add_child(tag)
+		_hp_bar_w = 1.7          # 首领血条加宽加高，常显：看得见它离半血（怒吼）还有多远
+		_bar_h = 3.18
+		_bar_fixed = Color(0.92, 0.24, 0.18)   # 首领血条固定血红，不随比例变绿黄
+		_update_hp_bar()
 	anim = _find_anim_player(self)
 	state = St.WANDER if randf() < 0.7 else St.IDLE
 	_agent.avoidance_enabled = state != St.IDLE
@@ -227,6 +246,11 @@ func _physics_process(delta: float) -> void:
 		if death_t <= 0.0:
 			should_free = true
 		return
+	# 首领半血：吼一次召小怪（只吼一次，逼玩家把它和其他丧尸一起处理）
+	if kind == Kind.CHIEF and not _roar_done and hp > 0.0 and hp <= max_hp * CHIEF_ROAR_HP:
+		_roar_done = true
+		stagger_t = 0.6
+		main_node.on_chief_roar(self)
 	# 掉出世界 / 被甩到车后视野外 → 回收
 	if global_position.y < -8.0 or global_position.z > rv.global_position.z + 40.0:
 		should_free = true
@@ -424,6 +448,37 @@ func _chase(delta: float) -> void:
 			bite_range = RV_BITE_RANGE
 	var to_t := target_pos - global_position
 	var d_xz := Vector2(to_t.x, to_t.z).length()
+	# 首领的专属招式：贴到 10m 内先停住蓄力 1s（玩家能看见它弓身），然后以 11.5m/s 撞上车身
+	if kind == Kind.CHIEF and hunt == null:
+		if _ram_charge > 0.0:
+			_ram_charge -= delta
+			_agent.velocity = Vector3.ZERO
+			linear_velocity = Vector3(0, linear_velocity.y, 0)
+			rotation.y = lerp_angle(rotation.y, atan2(to_t.x, to_t.z), delta * 7.0)
+			if anim != null:
+				anim.speed_scale = 1.4
+			if _ram_charge <= 0.0:
+				_ram_dir = Vector3(to_t.x, 0.0, to_t.z).normalized()
+				_ram_dash = CHIEF_RAM_DASH
+				_play(WALK)
+			return
+		if _ram_dash > 0.0:
+			_ram_dash -= delta
+			_agent.velocity = _ram_dir * CHIEF_RAM_SPEED
+			if anim != null:
+				anim.speed_scale = 2.6
+			if _rv_surface_dist() <= CHIEF_RAM_HIT or _ram_dash <= 0.0:
+				_ram_dash = 0.0
+				_ram_cd = CHIEF_RAM_CD
+				stagger_t = 0.9          # 撞完自己也要喘一下，玩家有反击窗口
+				main_node.on_chief_ram(self)
+			return
+		_ram_cd = maxf(0.0, _ram_cd - delta)
+		if _ram_cd <= 0.0 and d_xz < CHIEF_RAM_RANGE:
+			_ram_charge = CHIEF_RAM_CHARGE
+			main_node.sfx.play3d("zombie_growl", global_position, 2.2, 0.03)
+			main_node.hud.toast("首领弓身蓄力 · 把车开走或倒车")
+			return
 	# 臃肿爆尸：不啃咬，贴近到引信距离后停下倒数，给玩家拉开距离的最后窗口
 	if kind == Kind.BLOATER:
 		if d_xz <= BLOATER_FUSE_RANGE:
@@ -479,6 +534,13 @@ func _chase(delta: float) -> void:
 				main_node.zombie_bite(bite_mul)
 			main_node.sfx.play3d("zombie_bite", global_position, 1.0, 0.1)
 			_play_once(ATTACK)
+
+## 到房车外壳表面的水平距离（壳内为 0）：撞车判定用，不受车身缩放影响
+func _rv_surface_dist() -> float:
+	var local := rv.to_local(global_position)
+	var dx := maxf(absf(local.x) - main_node.RV_HALF_WIDTH, 0.0)
+	var dz := maxf(absf(local.z) - main_node.RV_HALF_LENGTH, 0.0)
+	return Vector2(dx, dz).length()
 
 func on_hit_by_rv(speed_kmh: float, _normal: Vector3) -> void:
 	if dead:
@@ -613,7 +675,7 @@ func _build_hp_bar() -> void:
 	_hp_bar_bg = Sprite3D.new()
 	_hp_bar_bg.texture = tex
 	_hp_bar_bg.modulate = Color(0.12, 0.05, 0.05, 0.92)
-	_hp_bar_bg.pixel_size = 0.02
+	_hp_bar_bg.pixel_size = 1.0   # 1×1 白纹理：pixel_size=1 时 scale 直接就是米，血条才看得见
 	_hp_bar_bg.scale = Vector3(_hp_bar_w + 0.08, 0.16, 1.0)
 	_hp_bar_bg.no_depth_test = true
 	_hp_bar_bg.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -622,7 +684,7 @@ func _build_hp_bar() -> void:
 	_hp_bar = Sprite3D.new()
 	_hp_bar.texture = tex
 	_hp_bar.modulate = Color(0.25, 0.9, 0.3)
-	_hp_bar.pixel_size = 0.02
+	_hp_bar.pixel_size = 1.0
 	_hp_bar.scale = Vector3(_hp_bar_w, 0.1, 1.0)
 	_hp_bar.no_depth_test = true
 	_hp_bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -635,11 +697,11 @@ func _update_hp_bar() -> void:
 	var ratio: float = clampf(hp / max_hp, 0.0, 1.0)
 	_hp_bar.visible = true
 	_hp_bar_bg.visible = true
-	_hp_bar_bg.position.y = HP_BAR_HEIGHT
+	_hp_bar_bg.position.y = _bar_h
 	# 前景左对齐缩窄：中心随宽度左移，保持左端固定
 	_hp_bar.scale.x = _hp_bar_w * ratio
-	_hp_bar.position = Vector3(-_hp_bar_w * (1.0 - ratio) * 0.5, HP_BAR_HEIGHT, 0.0)
-	_hp_bar.modulate = Color(0.25, 0.9, 0.3) if ratio > 0.5 else (Color(1.0, 0.75, 0.2) if ratio > 0.25 else Color(1.0, 0.25, 0.2))
+	_hp_bar.position = Vector3(-_hp_bar_w * (1.0 - ratio) * 0.5, _bar_h, 0.0)
+	_hp_bar.modulate = _bar_fixed if _bar_fixed.a > 0.0 else (Color(0.25, 0.9, 0.3) if ratio > 0.5 else (Color(1.0, 0.75, 0.2) if ratio > 0.25 else Color(1.0, 0.25, 0.2)))
 
 ## 伤害数字：挂到 main 下（尸体 queue_free 不影响飘字），上浮淡出后自动释放
 func _spawn_damage_number(amount: float, headshot: bool) -> void:

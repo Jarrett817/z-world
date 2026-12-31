@@ -365,6 +365,9 @@ var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入�
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
+var _chief_ai_test := false      # --chieftest：驻车让首领跑一遍撞车 + 吼叫
+var _chief_dbg: Node3D = null
+var _chief_dbg_t := 0.0
 var _perf := false          # --perf：截帧延后到 10s，跳过启动着色器编译采稳定帧率
 var _perf_t := 0.0
 var _shot_cam := false      # 截帧专用机位覆盖：稳定后按固定机位截帧
@@ -484,6 +487,10 @@ func _ready() -> void:
 			# 截帧验收：单独放一只尸潮首领到车前，检查体型/名牌/血条是否读得出来
 			horde_chief_dead = false
 			_shot_chief = true
+		elif a == "--chieftest":
+			# 无人值守验收：驻车，把首领摆在车前 9m，跑一遍"蓄力→撞车→半血吼叫召小怪"
+			horde_chief_dead = false
+			_chief_ai_test = true
 		elif a.begins_with("--junctionpick="):
 			_junction_pick = int(a.trim_prefix("--junctionpick="))
 		elif a == "--vegprobe":
@@ -1253,6 +1260,27 @@ func _process(delta: float) -> void:
 	_update_junction_choice(delta)
 	if _horde_banner_t > 0.0:
 		_horde_banner_t -= delta
+	# --chieftest：驻车 + 车前 9m 摆一只首领，让它自己跑完蓄力/撞车/半血吼叫
+	if _chief_ai_test and rv != null:
+		_chief_ai_test = false
+		parked = true
+		rv.parked = true
+		var cz := _make_zombie_body("CHIEF")
+		cz.position = rv.global_position + Vector3(0.0, 1.2, -9.0)
+		add_child(cz)
+		cz.setup(self)
+		zombies.append(cz)
+		cz.alert_horde()
+		cz.set("_ram_cd", 0.0)
+		_chief_dbg = cz
+		_chief_dbg_t = 5.0
+	if _chief_dbg_t > 0.0 and _chief_dbg != null and is_instance_valid(_chief_dbg):
+		_chief_dbg_t -= delta
+		# 2s 后把它打到 45% 血，触发半血吼叫
+		if _chief_dbg_t < 3.0 and not _chief_dbg.get("_roar_done"):
+			_chief_dbg.set("hp", float(_chief_dbg.get("max_hp")) * 0.45)
+		if _chief_dbg_t <= 0.0:
+			print("CHIEFDBG end dur=%.0f parts=%.0f" % [durability, parts])
 	# --hordetest 第二步：真放一只首领并真把它打死，验证"击杀首领 → 单独一笔奖励"这条回路
 	if _horde_chief_test and rv != null:
 		_horde_chief_test = false
@@ -6032,6 +6060,49 @@ func on_chief_killed(_pos: Vector3) -> void:
 	hud.update_stats(self)
 	if OS.get_cmdline_user_args().has("--hordetest"):
 		print("CHIEFKILL parts=%.0f mat=%.0f morale=%.0f" % [parts, materials, morale])
+
+## 首领撞上车身：一次明显的车况掉血 + 镜头狠抖，这是"停车迎战"真正的代价
+func on_chief_ram(z: Node3D) -> void:
+	if game_over:
+		return
+	var dmg := 4.0 + minf(dist_km / 120.0, 3.0)
+	durability = maxf(0.0, durability - dmg * armor_mult())
+	add_trauma(0.55)
+	hud.toast("尸潮首领撞上车身 · 车况 -%.0f" % dmg)
+	sfx.play3d("rv_crash", rv.global_position, 1.4, 0.08)
+	if z != null:
+		sfx.play3d("zombie_bite", z.global_position, 1.6, 0.05)
+	if OS.get_cmdline_user_args().has("--chieftest"):
+		print("CHIEFRAM dmg=%.0f dur=%.0f t=%d id=%d" % [dmg, durability, Time.get_ticks_msec(), z.get_instance_id()])
+	hud.update_stats(self)
+
+## 首领半血吼叫：在它身边爬起 2 只普通丧尸，并把附近尸群一起拉进狂暴
+func on_chief_roar(z: Node3D) -> void:
+	if game_over or z == null or not is_instance_valid(z):
+		return
+	var n := 0
+	for i in 2:
+		var ang := randf() * TAU
+		var r := randf_range(2.6, 5.0)
+		var pos := z.global_position + Vector3(cos(ang) * r, 0.0, sin(ang) * r)
+		pos.y = ground_height(pos.x, pos.z) + 0.03
+		var body := _make_zombie_body("SHAMBLER")
+		body.position = pos
+		add_child(body)
+		body.setup(self)
+		zombies.append(body)
+		body.alert_horde()
+		n += 1
+	# 半径 30m 内已经醒着的丧尸一起加速：吼声是一次范围警报
+	for zz in zombies:
+		if is_instance_valid(zz) and zz != z and not zz.dead \
+				and zz.global_position.distance_squared_to(z.global_position) < 900.0:
+			zz.alert_horde()
+	sfx.play3d("zombie_growl", z.global_position, 2.6, 0.02)
+	hud.toast("尸潮首领怒吼 · 又爬上来 %d 只" % n)
+	if OS.get_cmdline_user_args().has("--chieftest"):
+		print("CHIEFROAR spawned=%d" % n)
+	hud.update_stats(self)
 
 ## 尸潮结算：迎战 = 零件+建材+士气（车况要挨几下），逃亡 = 少量士气、车况无损但油烧掉
 func _update_horde(delta: float) -> void:
