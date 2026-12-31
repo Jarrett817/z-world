@@ -2064,3 +2064,24 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 3. 打开 `import_etc2_astc` 会重导全工程贴图，**先跑 `--editor --quit` 再导出**，否则导出用的是旧的未压缩纹理
 
 **推 git**：GitHub 这次是 DNS 污染（`github.com` 解析到 57.155.223.240，443 直接超时，而 `api.github.com` 返回 200）。HTTPS 连试十余次全 `Recv failure: Connection was reset`，改走 SSH 443（`ssh.github.com`，`git@` 已注册公钥）一次成功：`git push sshpub master` → `34a92af..fd240d8`。SSH remote 已留在仓库里（`sshpub`），HTTPS 恢复后 origin 照旧可用。
+
+## 2026-12-31（九）· 手机贴图预算：501MB → 454MB
+
+上一节把「APK 501MB 要过一轮贴图预算」记成了待办。这一刀只做这一件，不做别的。
+
+**先量化再动手**：解开 APK 按路径前缀聚合，`assets/.godot/imported` 一个目录吃掉 **474.9MB / 550.3MB**（条目长度总和；APK 文件本身 501MB 是因为 zip 对已压缩的 ctex 几乎没得再压），`lib/arm64-v8a/libgodot_android.so` 67.8MB，`classes.dex` 4.9MB。单个条目 Top：三个角色 `role2/role1/hero.glb` 导入成 `.scn` 各 19.7–22.1MB，混凝土/沥青 2K 法线 7–8.5MB，`modular_urban_apartments_facade_1k.gltf` 6.1MB。
+
+**做法**：`.import` 里 `process/size_limit=0` 就是「不限尺寸」，源图 4096² 原样进包（4096² ETC2 + mipmap ≈ 10.7MB/张）。把 `godot/assets/**` 下 328 个纹理 `.import` 的 `size_limit` 统一改成 **2048**（脚本 `D:\Projects\z-world\.backup\cap_texture_size.ps1`，只改 `.import` 文本、不碰源图，用 `UTF8Encoding($false)` 写回不带 BOM），再 `--headless --editor --quit` 重导（EXIT=0、0 ERROR），最后 `build_android.ps1` 重出包。
+
+**结果**：`OK build\zworld.apk MB=454`（签名与 `verify --print-certs` 照旧通过，SHA-256 未变）。省下 47MB，全部来自 2K/4K 源图被降到 2048；1K 及以下的贴图一张没动。
+
+**为什么没继续砍**：剩下的大头是硬骨头——arm64 模板 68MB（Godot 官方 `libgodot_android.so`，除非上 `use_gradle_build` + 裁 android 插件，否则动不了）+ 三个角色 glb 导入后 62MB。这三个 glb **不是死资产**：`scripts/char_util.gd` 的字典 `{"hero","role1","role2"}` 真在按队友 id 实例化（自带 idle/sit 动画与多材质），排除掉就没有 3D 队友了。要再降只能换低模或砍成一个角色，属于「改美术资产」而不是「改预算」，留给后面。
+
+**验收**：桌面回归 `--shotbus --hour=17` 出 `cap_desktop.png`，EXIT=0 / 0 ERROR；灰白装甲、金腰线、沥青路面标线与 `bus2.png` 观感一致（4096→2048 在 1600×900、车身占屏 1/3 的取景下看不出差异）。
+
+**踩的坑**：
+1. PowerShell 里把 `grep` 正则直接塞进 `bash -lc "..."` 双引号串，`\(`/`\)` 里的 `)` 会提前闭合 PS 字符串 → 整条命令 ParseException。跨 shell 传正则改用 `Read`/`Grep` 工具，别拼 shell。
+2. 提交信息里带中文括号不能直接拼进 `bash -lc`，仍走 `.sh` 脚本再 `bash <file>`（上一节同款坑）。
+3. `Get-Content` 在 PS 5.1 下默认按 ANSI 读 UTF-8 文档，终端里 progress.md 的中文全是乱码；核对内容用 `Read`，不要被终端乱码误导以为文件坏了。
+
+**推 git**：`git push sshpub master` → `fd240d8..265f6f3`（SSH 443，LFS 78 objects / 36MB 一并上传成功）。上一节记的 `265f6f3` 就是这一次。

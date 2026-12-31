@@ -72,7 +72,8 @@
    - 手机版 HUD：`_touch_ui`（真机 `OS.has_feature("mobile")`，桌面用 `--touchui` 模拟）把虚拟键整组放大 `TOUCH_SCALE=1.35`；`_apply_safe_area()` 把整块 `hud_root` 按 `DisplayServer.get_display_safe_area()` 内缩（桌面用 `--notch=NN` 模拟），并接 `size_changed`
    - 顶部菜单行（任务/队伍/设施/署名/菜单）在手机上竖排进右边缘 `y 140..452` 的空档：上面是资源条+队伍卡+天气，下面是驾驶键与弹药盘；战斗与车内行走时自动收起
    - `菜单` 键补上手机没有 Esc 的洞：`main.open_pause_menu()` → 开始菜单当暂停页用；`--shotmenu` 可验收
-   - 现状与待办：签好的 APK 501MB（arm64 模板 68MB + 三个角色 glb 导入后 62MB + 车壳 4096² clay 贴图五张共 53MB），TapTap 上传前要过一轮贴图预算（`max_size` 1024/2048、角色模型换低模）；真机（`OS.has_feature("mobile")` 分支、人海 44 上限、safe area 实测）尚未验证
+   - 贴图预算（2026-12-31 已过一轮）：全工程 328 个 `*.import` 的 `process/size_limit` 从 0（不限）统一压到 **2048**（源图小于 2048 的不受影响，只砍 2K/4K），`--editor --quit` 重导后 APK **501MB → 454MB**；桌面回归 `--shotbus` 出 `cap_desktop.png`，灰白装甲、金腰线、沥青路面与 `bus2.png` 观感一致
+   - 现状与待办：签好的 APK 454MB，剩余大头是 arm64 模板 68MB + 三个角色 glb 导入后 62MB（`scripts/char_util.gd` 真在实例化 `hero/role1/role2`，不能当死资产排除）+ 若干 2K 法线/ARM 贴图；再往下压只能动角色模型（换低模或砍到 2 个）。真机（`OS.has_feature("mobile")` 分支、人海 44 上限、safe area 实测）尚未验证
 
 ### 涂装这一刀的具体做法（可复用）
 
