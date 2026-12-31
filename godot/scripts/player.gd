@@ -985,10 +985,10 @@ func _try_fire() -> void:
 	# 相机在身后：俯角大时目标点可能落在枪口后方，导致弹道反向，直接沿瞄准方向打
 	if dir.dot(aim_dir) < 0.5:
 		dir = aim_dir
-	# 伤害系数：队友默契（bond_combat_mult）+ 车顶堡垒工事加成（仅在车顶卧姿哨位开枪时生效）
+	# 伤害系数：队友默契（bond_combat_mult）+ 车顶工事（roof_combat_mult）+ 狙击手岗位（role_roof_mult，仅车顶）
 	var dmg_mult: float = main_node.bond_combat_mult()
 	if mode == Mode.SUNROOF:
-		dmg_mult *= main_node.roof_combat_mult()
+		dmg_mult *= main_node.roof_combat_mult() * main_node.role_roof_mult()
 	main_node.spawn_bullet(muzzle_ws, dir, float(cfg["bullet_speed"]), exclude, float(cfg.get("damage", 1)) * dmg_mult)
 	# 枪声惊动周围尸群
 	main_node.alert_gunshot(muzzle_ws)

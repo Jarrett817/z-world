@@ -1766,3 +1766,21 @@ AGENTS.md 里车顶写的是"太阳能板、瞭望台、射击工事"，这一�
 **踩坑**：①`SpotLight3D` 没有 `light_range`，正确属性是 `spot_range`，写错直接 SCRIPT ERROR。②`MeshInstance3D.scale` 是在 basis 里先于 rotation 生效的（basis = R·S），想"绕 X 轴躺平再压扁"不能靠同一个节点的 rotation+scale 组合，胶囊直接 `rotation.z = PI/2` 且不压扁，改用 `CapsuleMesh` 自身的 `radius/height` 调形状。③含中文的 `facilities.json` 只能 Edit，不能 `Get-Content|Set-Content`。④`Get-Content -Encoding UTF8` 读 main.gd 再 Select-String 是查现状的最快方式，但**改**必须走 Edit（避免整文件重写引入 BOM/换行变化）。
 
 **下一刀**：`AGENTS.md` 里的"人员管理（驾驶员/机械师/医疗/厨师/狙击手各司其职）"目前只有岗位名字，没有"岗位 → 实际回路"；这一刀把岗位做成能指派、有产出差异的系统。
+## 2026-12-31 · 岗位制（每个岗位都咬在已有回路上）
+
+AGENTS.md 的约束是"岗位要影响产出与战斗，不做纯数值收藏"。这一刀新增 `godot/data/roles.json`（5 个岗位：司机 / 机械师 / 医护 / 厨子 / 狙击手，每个都带 `fit` 技能表与 `bonus` 文案），并把每个岗位接到**已经存在的回路**上，没有新建第二套结算：
+
+- **司机**（`role_fuel_mult`）：行驶油耗 ×(1−0.12×司机数)，乘进 `rv.speed_kmh` 那段 burn（沈蔓的 −25% 仍在，两者叠乘）。
+- **机械师**（`role_repair_bonus`）：行驶自修 `crew*0.12` 之后直接 `+ 0.20/s`（林晚的 +0.35/s 同样是叠加）。
+- **医护**（`role_daily_morale` / `role_short_relief`）：每天补给够时士气 +2/人（封顶 2 人）；断粮那天的 `short_morale` 按 50% 减免，toast 补一句"（医护压住一半）"。
+- **厨子**（`role_kitchen_mult`）：`facility_action()` 里只有 `fx_morale`（做饭）与 `fx_food`（菜圃）吃 +20%，检修/拆解不吃——不然厨子会变成万能加成。
+- **狙击手**（`role_roof_mult`）：`player.gd::_try_fire()` 的 `Mode.SUNROOF` 分支再乘一份（1 + 0.12×狙击手数），和 `roof_combat_mult()` 叠乘。
+- **同一岗位封顶 2 人**（`_role_effect_sum(key, cap_heads=2)`），编制上不允许"全员狙击手"堆成无敌。
+
+**指派与存档**：`role_id_of(id)` 先按 `survivors.json` 的 `skill` 匹配 `fit`（急救→医护、驾驶→司机、情报→狙击手…），匹不上的（谈判 / 杂活）补到当前人最少的岗位；整队一次算完（`_assign_roles_bulk()` + `_roles_bulk` 守卫），避免 `role_id_of → role_count → role_id_of` 互相递归。`cycle_role()` 让玩家按 roles.json 顺序轮换，`save/load` 里加 `roles` 字段。
+
+**HUD**：队伍卡从两行扩成"名字+星 / 岗位·效果 / 技能·站位·疲劳"三行，效果文案直接读 `roles.json` 的 `bonus`（"司机 · 行驶油耗 -12%"）。换岗入口挂在**整行点击**上——先做成独立按钮，截帧 `r_roles1.png` 里按钮溢出到面板外压住头像，改成 `row.gui_input` 收点击（`MOUSE_FILTER_STOP` + 鼠标/触屏双分支）后正常。
+
+**验收**：`--shotcrew` 截 `r_roles2.png`（四张卡：医护/司机/待岗/狙击手 + 各自效果）→ 补 `情报` 进狙击手 `fit` 与兜底指派后再截 `r_roles3.png`（叶澜变狙击手，不再"待岗"）；`--check-only` main.gd / hud.gd / player.gd 全 EXIT=0；无头 `--quit-after 120` EXIT=0。
+
+**下一刀**：尸潮的"逃亡 vs 停车迎战"收益差还没有明确数值对比（AGENTS.md 要求"必须有明确收益差，不做必死局"）。

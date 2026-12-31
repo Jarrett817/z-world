@@ -2089,16 +2089,35 @@ func set_crew(members: Array) -> void:
 			hearts = rv.main_node.bond_hearts(String(m.get("id", "")))
 		name_row.add_child(_label("★".repeat(hearts) + "☆".repeat(3 - hearts), 15, ACCENT))
 		box.add_child(name_row)
-		box.add_child(_label("%s · %s" % [String(m.get("skill", "")), String(m.get("passive", "工作中"))], 14, ACCENT))
+		# 岗位第一行：岗位上写清"这个位置到底给车带来什么"，不写就等于摆设
+		var sid := String(m.get("id", ""))
+		var role_name := "待岗"
+		var role_bonus := "尚未指派岗位"
+		if rv != null and rv.main_node != null:
+			var rid := String(rv.main_node.role_id_of(sid))
+			var rdef: Dictionary = rv.main_node.role_def(rid)
+			role_name = String(rdef.get("name", "待岗"))
+			role_bonus = String(rdef.get("bonus", role_bonus))
+		box.add_child(_label("%s · %s" % [role_name, role_bonus], 13, ACCENT))
 		var duty := "生活"
 		if rv != null and rv.main_node != null and i < rv.main_node.crew_figures.size():
 			duty = String(rv.main_node.crew_figures[i].get_meta("duty_label", "生活"))
-		var sid := String(m.get("id", ""))
 		var fatigue := float(rv.main_node.crew_fatigue.get(sid, 0.0)) if rv != null and rv.main_node != null else 0.0
-		var fatigue_label := _label("%s · 疲劳 %d%%" % [duty, int(fatigue)], 14, TEXT_DIM)
+		var fatigue_label := _label("%s · %s · 疲劳 %d%%" % [String(m.get("skill", "")), duty, int(fatigue)], 13, TEXT_DIM)
 		box.add_child(fatigue_label)
+		# 换岗入口放在整行上（面板宽度已经吃紧，再塞按钮会溢出到面板外）
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.gui_input.connect(func(ev: InputEvent) -> void:
+			var pressed := false
+			if ev is InputEventMouseButton:
+				pressed = ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT
+			elif ev is InputEventScreenTouch:
+				pressed = (ev as InputEventScreenTouch).pressed
+			if pressed and rv != null and rv.main_node != null:
+				rv.main_node.cycle_role(sid))
 		row.set_meta("member_id", sid)
 		row.set_meta("duty", duty)
+		row.set_meta("role", role_name)
 		row.set_meta("fatigue_label", fatigue_label)
 		row.add_child(box)
 		crew_rows.add_child(row)

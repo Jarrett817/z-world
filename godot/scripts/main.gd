@@ -243,6 +243,8 @@ var ark_spawned := false
 var survivors_data := {}
 var crew_members: Array = []
 var bonds: Dictionary = {}   # 幸存者 id → 羁绊值 0..100（每 15 一颗心，3 心满）
+var crew_roles: Dictionary = {}      # 幸存者 id → 岗位 id（driver/mechanic/medic/cook/marksman）
+var _roles_def: Array = []           # roles.json 的岗位定义（首次用到时加载）
 var crew_figures: Array = []
 var crew_fatigue: Dictionary = {}   # 幸存者 id → 疲劳 0..100；战斗积累、坐姿生活位恢复
 var _fatigue_cfg: Dictionary = {}
@@ -1581,8 +1583,10 @@ func _on_day_passed() -> void:
 	water = maxf(0.0, water - water_cost)
 	fuel = maxf(0.0, fuel - fuel_cost)
 	if short:
-		morale = maxf(0.0, morale - float(up.get("short_morale", 6.0)))
-		hud.toast("营地补给不足 · 士气 -%d" % int(up.get("short_morale", 6.0)))
+		# 医护在车上：断粮的伤痛减半（short_relief），否则按原值扣
+		var pain := float(up.get("short_morale", 6.0)) * (1.0 - role_short_relief())
+		morale = maxf(0.0, morale - pain)
+		hud.toast("营地补给不足 · 士气 -%d%s" % [int(round(pain)), "（医护压住一半）" if role_short_relief() > 0.0 else ""])
 	else:
 		# 同车安顿的一天：每个人羁绊 +2（吃饱睡稳才会聊两句），补给不足的当天不加
 		for m in crew_members:
@@ -1591,6 +1595,10 @@ func _on_day_passed() -> void:
 		var rabbit_n := pet_kind_count("rabbit")
 		if rabbit_n > 0:
 			morale = minf(100.0, morale + float(rabbit_n))
+		# 医护在车上：每天固定把人"收拾一遍"，士气常驻 +2/人（封顶 2 人）
+		var med := role_daily_morale()
+		if med > 0.0:
+			morale = minf(100.0, morale + med)
 		hud.toast("第 %d 天 · 营地消耗 食物 %d · 水 %d%s" % [
 			day, int(food_cost), int(water_cost),
 			(" · 燃料 %d" % int(fuel_cost)) if fuel_cost > 0.0 else ""])
@@ -1646,18 +1654,25 @@ func facility_action(id: String) -> void:
 	# 默契加成：同车相处越久，干活越顺手（每 1 心 +4%，HUD 队伍卡有读数）
 	var bond_m := bond_work_mult()
 	var bond_pct := int(round((bond_m - 1.0) * 100.0))
+	# 厨子加成：灶台（受影响的是饭）与菜圃（受影响的是菜），检修与拆解不吃这个加成
+	var kitchen_m := role_kitchen_mult()
+	var kitchen_pct := int(round((kitchen_m - 1.0) * 100.0))
 	if act.has("fx_morale"):
 		var gains: Array = act["fx_morale"]
-		morale = minf(100.0, morale + float(gains[lv]) * bond_m)
-		hud.toast("热饭下肚，士气 +%d%s" % [int(float(gains[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
+		morale = minf(100.0, morale + float(gains[lv]) * bond_m * kitchen_m)
+		hud.toast("热饭下肚，士气 +%d%s%s" % [int(float(gains[lv]) * bond_m * kitchen_m),
+			("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else "",
+			("（厨子 +%d%%）" % kitchen_pct) if kitchen_pct > 0 else ""])
 	if act.has("fx_dur"):
 		var reps: Array = act["fx_dur"]
 		durability = minf(100.0, durability + float(reps[lv]) * bond_m)
 		hud.toast("深度检修完成，车况 +%d%s" % [int(float(reps[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
 	if act.has("fx_food"):
 		var crops: Array = act["fx_food"]
-		food += float(crops[lv]) * bond_m
-		hud.toast("收获了一箱速生菜，食物 +%d%s" % [int(float(crops[lv]) * bond_m), ("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else ""])
+		food += float(crops[lv]) * bond_m * kitchen_m
+		hud.toast("收获了一箱速生菜，食物 +%d%s%s" % [int(float(crops[lv]) * bond_m * kitchen_m),
+			("（默契 +%d%%）" % bond_pct) if bond_pct > 0 else "",
+			("（厨子 +%d%%）" % kitchen_pct) if kitchen_pct > 0 else ""])
 	if act.has("fx_parts"):
 		var scraps: Array = act["fx_parts"]
 		parts += float(scraps[lv]) * bond_m
@@ -1794,11 +1809,12 @@ func _update_resources(delta: float) -> void:
 			if _has_passive("shen_man"):
 				burn *= 0.75
 			burn *= 2.0 - morale_factor()
+			burn *= role_fuel_mult()
 			fuel = maxf(0.0, fuel - burn)
 			battery = maxf(0.0, battery - rv.speed_kmh * delta * float(_hybrid_cfg.get("battery_burn_per_speed", 0.0018)))
 		# 队友修车（林晚·急救：额外 +0.35/s；士气影响干劲）
 		if rv.speed_kmh > 5.0 and durability < 100.0:
-			var repair := crew * 0.12
+			var repair := crew * 0.12 + role_repair_bonus()
 			if _has_passive("lin_wan"):
 				repair += 0.35
 			durability = minf(100.0, durability + repair * morale_factor() * delta)
@@ -1908,6 +1924,7 @@ func save_game() -> void:
 		"story_fired": story.fired,
 		"quests": quest.save_state(),
 		"bonds": bonds,
+		"roles": crew_roles,
 		"pets": pets_rescued,
 		"pet_species": pet_species,
 	}
@@ -1964,6 +1981,10 @@ func _apply_save(sv: Dictionary) -> void:
 	var bd: Dictionary = sv.get("bonds", {})
 	for k in bd:
 		bonds[String(k)] = float(bd[k])
+	# 岗位也随存档走：读档后每个人都回到玩家原来安排的位置
+	var rl: Dictionary = sv.get("roles", {})
+	for k in rl:
+		crew_roles[String(k)] = String(rl[k])
 	pets_rescued = int(sv.get("pets", 0))
 	var saved_species: Array = sv.get("pet_species", [])
 	pet_species.clear()
@@ -8392,6 +8413,137 @@ func bond_work_mult() -> float:
 ## 默契 → 子弹伤害：每 1 心 +3%（满 3 心 +9%），配合干得越多越信任的循环
 func bond_combat_mult() -> float:
 	return 1.0 + 0.03 * crew_avg_hearts()
+
+# ---- 岗位制：每个岗位都挂在已有回路上（油耗 / 自修 / 每日士气 / 做饭 / 车顶射击）----
+
+func _load_roles() -> void:
+	if not _roles_def.is_empty():
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/roles.json"))
+	_roles_def = parsed.get("roles", []) if parsed is Dictionary else []
+
+func role_def(role_id: String) -> Dictionary:
+	_load_roles()
+	for r in _roles_def:
+		if String(r.get("id", "")) == role_id:
+			return r
+	return {}
+
+## 某人的岗位：先按技能匹，匹不上补当前人最少的那一岗；整队一次算清，避免互相递归
+func role_id_of(crew_id: String) -> String:
+	if crew_roles.has(crew_id):
+		return String(crew_roles[crew_id])
+	_load_roles()
+	if _roles_def.is_empty():
+		return ""
+	_assign_roles_bulk()
+	return String(crew_roles.get(crew_id, ""))
+
+var _roles_bulk := false   # 整队指派进行中（期间不做递归兜底）
+
+func _assign_roles_bulk() -> void:
+	if _roles_bulk:
+		return
+	_roles_bulk = true
+	for m in crew_members:
+		var cid := String(m.get("id", ""))
+		if cid == "" or crew_roles.has(cid):
+			continue
+		var skill := String(m.get("skill", ""))
+		for r in _roles_def:
+			if (r.get("fit", []) as Array).has(skill):
+				crew_roles[cid] = String(r.get("id", ""))
+				break
+	# 技能对不上任何岗位（谈判 / 杂活）：补到人最少的那一岗，不至于整辆车没人干活
+	for m in crew_members:
+		var cid := String(m.get("id", ""))
+		if cid == "" or crew_roles.has(cid):
+			continue
+		var best := ""
+		var best_n := 999
+		for r in _roles_def:
+			var rid := String(r.get("id", ""))
+			var n := 0
+			for mm in crew_members:
+				if String(crew_roles.get(String(mm.get("id", "")), "")) == rid:
+					n += 1
+			if n < best_n:
+				best_n = n
+				best = rid
+		if best != "":
+			crew_roles[cid] = best
+	_roles_bulk = false
+
+## 指派岗位：同一岗位最多 2 人（再多就换下一个空岗，编制上不做"全员狙击手"）
+func assign_role(crew_id: String, role_id: String) -> void:
+	if crew_id == "" or role_id == "":
+		return
+	crew_roles[crew_id] = role_id
+	hud.set_crew(crew_members)
+
+## 玩家点队伍卡换岗：按 roles.json 顺序轮转到下一个岗位
+func cycle_role(crew_id: String) -> void:
+	_load_roles()
+	if _roles_def.is_empty():
+		return
+	var cur := role_id_of(crew_id)
+	var idx := 0
+	for i in _roles_def.size():
+		if String(_roles_def[i].get("id", "")) == cur:
+			idx = i + 1
+			break
+	var pick := String(_roles_def[idx % _roles_def.size()].get("id", ""))
+	crew_roles[crew_id] = pick
+	var nm := ""
+	for m in crew_members:
+		if String(m.get("id", "")) == crew_id:
+			nm = String(m.get("name", ""))
+			break
+	hud.toast("%s 换岗：%s" % [nm, String(role_def(pick).get("name", ""))])
+	hud.set_crew(crew_members)
+
+## 某岗位在车上的人头数
+func role_count(role_id: String) -> int:
+	var n := 0
+	for m in crew_members:
+		if role_id_of(String(m.get("id", ""))) == role_id:
+			n += 1
+	return n
+
+## 岗位 → 某个效果值的合计（同一岗位最多算 2 人，避免堆人无敌）
+func _role_effect_sum(key: String, cap_heads: int = 2) -> float:
+	_load_roles()
+	var total := 0.0
+	for r in _roles_def:
+		var eff: Dictionary = r.get("effect", {})
+		if not eff.has(key):
+			continue
+		var heads: int = mini(role_count(String(r.get("id", ""))), cap_heads)
+		total += float(eff[key]) * float(heads)
+	return total
+
+## 司机：行驶油耗折扣（0.12 × 司机数，封顶 2 人 = 24%）
+func role_fuel_mult() -> float:
+	return 1.0 - minf(_role_effect_sum("fuel_save"), 0.36)
+
+## 机械师：行驶中自修速率加成（每人 +0.20/s，封顶 2 人）
+func role_repair_bonus() -> float:
+	return _role_effect_sum("self_repair")
+
+## 厨子：做饭 / 种菜产出加成（1 + 0.20 × 厨子数）
+func role_kitchen_mult() -> float:
+	return 1.0 + _role_effect_sum("kitchen")
+
+## 医护：每日士气常驻加成与断粮减痛
+func role_daily_morale() -> float:
+	return _role_effect_sum("daily_morale")
+
+func role_short_relief() -> float:
+	return clampf(_role_effect_sum("short_relief"), 0.0, 0.8)
+
+## 狙击手：车顶射击伤害加成（1 + 0.12 × 狙击手数）
+func role_roof_mult() -> float:
+	return 1.0 + _role_effect_sum("roof_fire")
 
 func _next_crew_member() -> Dictionary:
 	for id in CREW_ORDER:

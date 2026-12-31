@@ -1,0 +1,44 @@
+{
+  "roles": [
+    {
+      "id": "driver",
+      "name": "司机",
+      "desc": "方向盘交给他，油门就省了",
+      "fit": ["驾驶", "司机"],
+      "bonus": "行驶油耗 -12%",
+      "effect": {"fuel_save": 0.12}
+    },
+    {
+      "id": "mechanic",
+      "name": "机械师",
+      "desc": "听声音就知道哪儿在裂",
+      "fit": ["修补", "修理工", "搬运"],
+      "bonus": "行驶自修 +0.20/s",
+      "effect": {"self_repair": 0.20}
+    },
+    {
+      "id": "medic",
+      "name": "医护",
+      "desc": "把伤口按住，也把人按住",
+      "fit": ["急救", "护士"],
+      "bonus": "每日士气 +2常驻 · 断粮少痛一半",
+      "effect": {"daily_morale": 2.0, "short_relief": 0.5}
+    },
+    {
+      "id": "cook",
+      "name": "厨子",
+      "desc": "一锅热水能让整车人缓过来",
+      "fit": ["帮厨", "厨子", "农民"],
+      "bonus": "做饭与种菜 +20%",
+      "effect": {"kitchen": 0.20}
+    },
+    {
+      "id": "marksman",
+      "name": "狙击手",
+      "desc": "车顶上一发一发数着打",
+      "fit": ["格斗", "瞭望", "体育生", "情报"],
+      "bonus": "车顶射击 +12%",
+      "effect": {"roof_fire": 0.12}
+    }
+  ]
+}
