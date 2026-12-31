@@ -130,6 +130,8 @@ var dust: CPUParticles3D    # 车尾扬尘 / 雨天轮胎水雾
 var _dust_cloud: CPUParticles3D  # 贴地扩散的粗尘团，和细水雾分层
 var _dust_mat: StandardMaterial3D
 var _dust_cloud_mat: StandardMaterial3D
+var _dust_ring: CPUParticles3D  # 第三层：停车迎战时绕车一圈的贴地尘环
+var _dust_ring_mat: StandardMaterial3D
 var cabin_motes: CPUParticles3D  # 车内阳光尘光
 var _pendant: Node3D             # 车顶悬挂摆件（随加减速与转向摆动）
 var _skids: Array = []           # 急刹胎痕 {mesh, mat, life}
@@ -405,6 +407,10 @@ var _shot_cam_fov := 60.0
 var _shot_ft_acc := 0.0
 var _shot_ft_n := 0
 var _skyline_amt := 0.62    # 远景天际线当前不透明度（按景观带淡入淡出）
+var _viaduct: Node3D = null      # 参考图第 1 格右侧那道高架桥（挂在路右远处，按跨长量化锚点）
+var _heli_root: Node3D = null    # 天空巡检直升机（两只，绕车慢慢兜圈）
+var _helis: Array = []           # 每只：[节点, 半径, 高度, 角速度, 起始角, 旋翼节点]
+var _heli_ang := 0.0
 var settings: Dictionary = {"master": 1.0, "music": 0.85, "sfx": 1.0, "fullscreen": false, "res_w": 1600, "res_h": 900}
 var keymap: Dictionary = DEFAULT_KEYS.duplicate()
 var menu_open := false   # 开始菜单打开中：世界暂停，不写档
@@ -602,6 +608,8 @@ func _ready() -> void:
 	_build_driver()
 	_build_camera()
 	_build_city_backdrop()
+	_build_viaduct()
+	_build_helis()
 	_build_weather()
 	_build_hud()
 	if _no_hud:
@@ -1080,6 +1088,8 @@ func save_settings() -> void:
 func _process(delta: float) -> void:
 	_update_clouds(delta)
 	_update_city_backdrop(delta)
+	_update_viaduct()
+	_update_helis(delta)
 	_update_dispatch(delta)
 	if _drive_test and not _drive_started:
 		_drive_started = true
@@ -1232,6 +1242,7 @@ func _process(delta: float) -> void:
 					pos.y = ground_height(pos.x, pos.z) + 0.03
 					var fg := _make_zombie_body()
 					fg.position = pos
+					fg.scale = Vector3.ONE * 1.28
 					add_child(fg)
 					fg.setup(self)
 					fg.set_physics_process(false)
@@ -2769,6 +2780,158 @@ func _update_city_backdrop(delta: float) -> void:
 	_skyline_amt = lerpf(_skyline_amt, target, 1.0 - exp(-1.6 * delta))
 	_skyline_mat.set_shader_parameter("amount", _skyline_amt)
 
+# ---------- 参考图第 1 格的"世界层"：右侧高架桥 + 天空直升机 ----------
+## 高架桥：一跨 32m、共 15 跨 ≈ 480m，挂在路右侧 46m 外。锚点按跨长量化，
+## 玩家前进时接缝始终对齐（看起来是桥在等距后退，而不是跟着车整体平移）。
+func _build_viaduct() -> void:
+	if _viaduct != null:
+		return
+	_viaduct = Node3D.new()
+	_viaduct.name = "Viaduct"
+	add_child(_viaduct)
+	var deck_mat := _mat(Color(0.31, 0.31, 0.32))
+	deck_mat.roughness = 0.94
+	var pier_mat := _mat(Color(0.33, 0.32, 0.30))
+	pier_mat.roughness = 0.95
+	var rail_mat := _mat(Color(0.23, 0.23, 0.24))
+	rail_mat.roughness = 0.9
+	var seg_len := 32.0
+	var n := 10
+	var deck_y := 14.0
+	var total := seg_len * float(n)
+	var deck := MeshInstance3D.new()
+	deck.mesh = BoxMesh.new()
+	(deck.mesh as BoxMesh).size = Vector3(11.0, 0.9, total)
+	deck.material_override = deck_mat
+	deck.position = Vector3(0.0, deck_y, total * 0.5)
+	_viaduct.add_child(deck)
+	for side in [-1.0, 1.0]:
+		var par := MeshInstance3D.new()
+		par.mesh = BoxMesh.new()
+		(par.mesh as BoxMesh).size = Vector3(0.36, 1.15, total)
+		par.material_override = rail_mat
+		par.position = Vector3(side * 5.35, deck_y + 1.02, total * 0.5)
+		_viaduct.add_child(par)
+	for i in n:
+		var zz := seg_len * (float(i) + 0.5)
+		for side in [-1.0, 1.0]:
+			var pier := MeshInstance3D.new()
+			pier.mesh = CylinderMesh.new()
+			(pier.mesh as CylinderMesh).top_radius = 0.85
+			(pier.mesh as CylinderMesh).bottom_radius = 1.05
+			(pier.mesh as CylinderMesh).height = 26.0
+			pier.material_override = pier_mat
+			pier.position = Vector3(side * 3.4, deck_y - 13.0, zz)
+			_viaduct.add_child(pier)
+		var cap := MeshInstance3D.new()
+		cap.mesh = BoxMesh.new()
+		(cap.mesh as BoxMesh).size = Vector3(9.6, 0.8, 2.4)
+		cap.material_override = pier_mat
+		cap.position = Vector3(0.0, deck_y - 1.2, zz)
+		_viaduct.add_child(cap)
+
+func _update_viaduct() -> void:
+	if _viaduct == null:
+		return
+	var seg_len := 32.0
+	var total := seg_len * 10.0
+	var az: float = floorf((rv.global_position.z - total * 0.5) / seg_len) * seg_len
+	var ax: float = road_x(az) + 56.0
+	_viaduct.global_position = Vector3(ax, ground_height(ax, az), az)
+	# 桥轴顺着路的切线，不顺着世界 Z，弯道上桥才不会斜插进路面
+	var ahead: float = az + 64.0
+	_viaduct.rotation.y = atan2(road_x(ahead) - ax, ahead - az)
+
+## 直升机：两只绕车兜圈，远的一只更高，旋翼常转。低模拼装，距离 100m+ 只读剪影。
+func _build_helis() -> void:
+	if _heli_root != null:
+		return
+	_heli_root = Node3D.new()
+	_heli_root.name = "Helis"
+	add_child(_heli_root)
+	var body_mat := _mat(Color(0.21, 0.22, 0.23))
+	body_mat.metallic = 0.45
+	body_mat.roughness = 0.55
+	var glass_mat := _mat(Color(0.10, 0.13, 0.16))
+	glass_mat.metallic = 0.7
+	glass_mat.roughness = 0.22
+	var rotor_mat := _mat(Color(0.13, 0.13, 0.14))
+	rotor_mat.metallic = 0.5
+	rotor_mat.roughness = 0.5
+	for spec in [[128.0, 44.0, 0.030, 1.45, 1.0], [176.0, 62.0, -0.022, 2.15, 1.25]]:
+		var node := Node3D.new()
+		node.scale = Vector3.ONE * float(spec[4])
+		var body := MeshInstance3D.new()
+		body.mesh = CapsuleMesh.new()
+		(body.mesh as CapsuleMesh).radius = 1.05
+		(body.mesh as CapsuleMesh).height = 3.6
+		body.rotation.x = PI * 0.5
+		body.material_override = body_mat
+		node.add_child(body)
+		var canopy := MeshInstance3D.new()
+		canopy.mesh = BoxMesh.new()
+		(canopy.mesh as BoxMesh).size = Vector3(1.5, 0.9, 1.3)
+		canopy.position = Vector3(0.0, 0.35, -1.45)
+		canopy.material_override = glass_mat
+		node.add_child(canopy)
+		var boom := MeshInstance3D.new()
+		boom.mesh = CylinderMesh.new()
+		(boom.mesh as CylinderMesh).top_radius = 0.16
+		(boom.mesh as CylinderMesh).bottom_radius = 0.30
+		(boom.mesh as CylinderMesh).height = 4.2
+		boom.rotation.x = PI * 0.5
+		boom.position = Vector3(0.0, 0.18, 3.5)
+		boom.material_override = body_mat
+		node.add_child(boom)
+		var fin := MeshInstance3D.new()
+		fin.mesh = BoxMesh.new()
+		(fin.mesh as BoxMesh).size = Vector3(0.12, 1.1, 0.7)
+		fin.position = Vector3(0.0, 0.85, 5.4)
+		fin.material_override = body_mat
+		node.add_child(fin)
+		for sd in [-1.0, 1.0]:
+			var skid := MeshInstance3D.new()
+			skid.mesh = BoxMesh.new()
+			(skid.mesh as BoxMesh).size = Vector3(0.10, 0.10, 3.0)
+			skid.position = Vector3(sd * 0.85, -1.15, 0.0)
+			skid.material_override = rotor_mat
+			node.add_child(skid)
+		var mast := MeshInstance3D.new()
+		mast.mesh = CylinderMesh.new()
+		(mast.mesh as CylinderMesh).top_radius = 0.10
+		(mast.mesh as CylinderMesh).bottom_radius = 0.13
+		(mast.mesh as CylinderMesh).height = 0.55
+		mast.position = Vector3(0.0, 1.15, 0.0)
+		mast.material_override = rotor_mat
+		node.add_child(mast)
+		var rotor := Node3D.new()
+		rotor.position = Vector3(0.0, 1.42, 0.0)
+		for bl in 2:
+			var blade := MeshInstance3D.new()
+			blade.mesh = BoxMesh.new()
+			(blade.mesh as BoxMesh).size = Vector3(0.18, 0.035, 8.2)
+			blade.rotation.y = float(bl) * PI * 0.5
+			blade.material_override = rotor_mat
+			rotor.add_child(blade)
+		node.add_child(rotor)
+		_heli_root.add_child(node)
+		_helis.append([node, float(spec[0]), float(spec[1]), float(spec[2]), float(spec[3]), rotor])
+
+func _update_helis(delta: float) -> void:
+	if _heli_root == null or _helis.is_empty():
+		return
+	_heli_ang += delta
+	var base := rv.global_position
+	for h in _helis:
+		var node: Node3D = h[0]
+		var a: float = float(h[4]) + float(h[3]) * _heli_ang
+		var r: float = h[1]
+		var gh: float = ground_height(base.x + cos(a) * r, base.z + sin(a) * r)
+		node.global_position = Vector3(base.x + cos(a) * r, gh + float(h[2]), base.z + sin(a) * r)
+		# 机头朝切线方向：绕车飞是"兜圈"而不是平移
+		node.rotation.y = -a - PI * 0.5 * signf(float(h[3]))
+		(h[5] as Node3D).rotate_y(delta * 26.0 * signf(float(h[3])))
+
 func _update_time(delta: float) -> void:
 	var day0 := day
 	hour += delta * (_time_rates.y if parked else _time_rates.x)
@@ -3664,6 +3827,34 @@ func _build_dust() -> void:
 	# 车尾在 rv 本地 z≈5.38（模型 4.80×RV_SCALE），发射器必须落在车壳外，否则尘片顶在尾门上
 	_dust_cloud.position = Vector3(0, 0.10, 5.90)
 	rv.add_child(_dust_cloud)
+	# 第三层：贴地尘环。尸群围上来时脚下扬起的低雾，绕车一圈，只在停车迎战时开
+	_dust_ring_mat = make_mat.call(soft_tex.call(64))
+	_dust_ring_mat.albedo_color = Color(0.74, 0.66, 0.52, 0.055)
+	_dust_ring = CPUParticles3D.new()
+	_dust_ring.amount = 26
+	_dust_ring.lifetime = 5.2
+	_dust_ring.preprocess = 2.0
+	_dust_ring.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_dust_ring.emission_sphere_radius = 9.5
+	_dust_ring.direction = Vector3(0, 1, 0)
+	_dust_ring.spread = 30.0
+	_dust_ring.initial_velocity_min = 0.15
+	_dust_ring.initial_velocity_max = 0.45
+	_dust_ring.gravity = Vector3(0, 0.12, 0)
+	_dust_ring.damping_min = 0.05
+	_dust_ring.damping_max = 0.18
+	_dust_ring.scale_amount_min = 2.6
+	_dust_ring.scale_amount_max = 4.4
+	_dust_ring.scale_amount_curve = grow
+	_dust_ring.color_ramp = fade
+	var ring_q := QuadMesh.new()
+	ring_q.size = Vector2(5.2, 5.2)
+	ring_q.material = _dust_ring_mat
+	_dust_ring.mesh = ring_q
+	_dust_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dust_ring.position = Vector3(0, 0.35, 0)
+	_dust_ring.emitting = false
+	rv.add_child(_dust_ring)
 
 ## 车壳涂装：原厂贴图是橙黄大巴漆，参考图要求「灰白装甲 + 金腰线」。
 ## 新贴图由 tools/bake_grey_hull.gd 从 glb 内嵌贴图离线重绘生成，这里只做材质替换（不动共享资源）
@@ -4399,6 +4590,21 @@ func _build_roof_props() -> void:
 		cells.position = Vector3.ZERO
 		cells.material_override = solar_mat
 		roof_rig.add_child(panel)
+	# 棚侧围裙：低角度看过去不再是"细杆撑着一块悬空板"，而是一副装到车上的太阳能罩壳
+	for side in [-1.0, 1.0]:
+		var skirt := MeshInstance3D.new()
+		skirt.mesh = BoxMesh.new()
+		(skirt.mesh as BoxMesh).size = Vector3(0.03, 0.58, 4.92)
+		skirt.material_override = solar_mat
+		skirt.position = Vector3(side * 1.12, 2.58, 1.0)
+		roof_rig.add_child(skirt)
+	for zz in [-1.52, 3.34]:
+		var cap := MeshInstance3D.new()
+		cap.mesh = BoxMesh.new()
+		(cap.mesh as BoxMesh).size = Vector3(2.26, 0.58, 0.03)
+		cap.material_override = solar_mat
+		cap.position = Vector3(0.0, 2.58, zz)
+		roof_rig.add_child(cap)
 	# 尾部登顶舱口：下沉暗面、钢框与向后掀开的盖板组成可见开口，避开最后一块太阳能板
 	var hatch := MeshInstance3D.new()
 	hatch.mesh = BoxMesh.new()
@@ -6364,6 +6570,10 @@ func _update_drive_fx(delta: float) -> void:
 		dust.emitting = moving
 	if _dust_cloud.emitting != moving:
 		_dust_cloud.emitting = moving
+	# 贴地尘环：尸潮挤到车边、车又停着的时候，脚步会扬起来一圈低雾（参考图顶格那种贴地霾）
+	var pressed: bool = zombies.size() >= 12 and rv.speed_kmh < 8.0 and not view_mode == 2
+	if _dust_ring != null and _dust_ring.emitting != pressed:
+		_dust_ring.emitting = pressed
 	# 车速越快，尘团推进越快；雨雾用冷灰蓝，雪天用冷白，晴天用暖土色
 	if moving:
 		var spd := clampf(float(rv.speed_kmh) / 90.0, 0.5, 1.6)

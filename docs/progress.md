@@ -2103,3 +2103,26 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **还剩的三处不像**（写进 art-direction 第四节第 7 条）：车顶那套钢结构（`_build_roof_works`）比参考图高瘦、箱子像浮在架子上；缺直升机与右侧高架桥；前景尸不够大不够近。
 
 **推 git**：`git push sshpub master` → 本节 `--shotkeyart` + 尸群换皮 + 黄昏天空一起提交。
+
+## 2026-12-31（十一）· 世界层：参考图里有、我们零实现的两样东西（右侧高架桥 + 天空直升机）
+
+上一节把"缺直升机与右侧高架桥"记成剩余缺口。grep `直升机 / heli / 高架 / overpass` 全 0 命中 —— 这两样在项目里是真的没有，不是在别处藏着。这一刀补上，顺带把照妖镜照出来的另外两处补掉。
+
+**高架桥**（`_build_viaduct / _update_viaduct`）：一跨 `seg_len 32m` × 10 跨 = 整条 320m；桥面 `11 × 0.9 × 320` 箱体，两侧 `0.36 × 1.15` 护墙（x±5.35），每跨两根圆柱桥墩（top r0.85 / bottom r1.05 / height 26，底端直接埋进地形，不做接地处理也不会露底），跨间 `9.6 × 0.8 × 2.4` 横梁。三档灰：`deck (0.31,0.31,0.32)`、`pier (0.33,0.32,0.30)`、`rail (0.23,0.23,0.24)`。
+
+关键是**锚点跟人走而不是跟世界走**：`az = floorf((rv.z - total*0.5)/seg_len)*seg_len` 按跨长量化，所以车怎么开，桥面接缝永远落在跨边界上，不会中途错位；`x = road_x(az) + 56.0` 跟着路的曲线漂，`rotation.y = atan2(road_x(az+64)-ax, 64)` 顺路切线转，雨天雾天都不飘。`deck_y 14m`。
+
+调参过程本身就是教训：先做 `x+30 / deck 16 / 15 跨`，`keyart6.png` 里好看，但切到 `--drive --jump=20` 的真实追车帧里桥压得太近、桥墩插进左路肩、整块桥面盖住上半屏；改成 `x+56 / deck 14 / 10 跨` 后（`drive_viaduct2.png`）桥退到中景、只在左侧横跨，和参考图第 1 格那个"远处横着走的高架"同构。
+
+**两只直升机**（`_build_helis / _update_helis`）：每只 = 胶囊机身横置 90° + 玻璃座舱箱 + 尾梁圆柱 + 垂直尾翼 + 两根滑橇 + 桅杆 + 2 叶旋翼。spec `[128, 44, 0.030, 1.45, 1.0]` / `[176, 62, -0.022, 2.15, 1.25]`（半径 / 高度 / 角速度 / 起始角 / 缩放），绕 `rv.global_position` 兜圈，机头朝切线（`rotation.y = -a - PI*0.5*signf(w)`），旋翼 `rotate_y(delta*26*sign)` 反转 —— 两架反向飞，画面里不会像一架分身。
+
+**照妖镜照出来的另两处，同一刀补掉**：
+- 太阳能棚"围裙"：低角度仰拍时五块板架在 1.60 高的立柱上，板子底下透空，读成"悬空黑板"。`_build_roof_props` 里补 x±1.12 两侧裙板（`0.03 × 0.58 × 4.92` @ y2.58，z 1.0）与前后封板（`2.26 × 0.58 × 0.03` @ z −1.52 / 3.34），棚子从"架空"变成"有箱体"。
+- 贴地尘环 `_dust_ring`：`_build_dust` 第三层粒子（`EMISSION_SHAPE_SPHERE` r9.5、amount 26、life 5.2、preprocess 2.0、scale 2.6–4.4、`albedo (0.74,0.66,0.52,0.055)`、`QuadMesh 5.2×5.2` @ y0.35），只在 `zombies >= 12 && speed < 8 && view_mode != 2` 时 emit —— 停车迎战时地面才起沙，行驶时还是原来那两层。
+- 前景尸再放大到 `1.28` 倍体型。
+
+**验收**：`--check-only` main.gd EXIT=0；`--shotkeyart --crew=5 --hour=17` → `keyart8.png`（右侧高架带桥墩、天上两架直升机、尸群压在车头、武器开火）；`--drive --jump=20 --nostory --hour=16` → `drive_viaduct2.png`（20.1km / 第 1 天 16:05，桥在中景左侧横跨）；`--shotfac --shotroofcard` → `roofcard_regress.png`（车顶堡垒卡 + 设施面板照旧，世界层没挡 UI）。三次 0 ERROR。
+
+**还剩的两处不像**：车顶那套钢结构（`_build_roof_works` 瞭望台 y2.92 起 + 太阳能棚 y2.77/2.86）仍比参考图高瘦，要压低得同步下移 roof works 三段全部 y（约 −0.56）和站位常量，属深度改造；前景尸再放大会糊住车头，暂时停在 1.28。
+
+**踩的坑**：`--shotroofcard` 必须配 `--shotfac`，单跑不报错、只是卡不出来（第一次以为回归挂了，核对注释才发现在讲"配 --shotfac"）。
