@@ -51,6 +51,17 @@ class FacGlyph:
 				draw_rect(Rect2(c + Vector2(-14, -12) * u, Vector2(28, 22) * u), col, false, 2.5 * u)
 				draw_line(c + Vector2(10, -8) * u, c + Vector2(38, -14) * u, col, 5.0 * u)
 				draw_line(c + Vector2(38, -14) * u, c + Vector2(44, -14) * u, col, 3.0 * u)
+			5:  # 派遣：背包 + 一串脚印（人出门了）
+				var k := minf(size.x, size.y)
+				var u := k / 96.0
+				# 背包本体 + 顶盖 + 双侧带
+				draw_rect(Rect2(c + Vector2(-19, -24) * u, Vector2(38, 34) * u), col, false, 3.0 * u)
+				draw_line(c + Vector2(-19, -12) * u, c + Vector2(19, -12) * u, col, 2.5 * u)
+				draw_line(c + Vector2(-8, -24) * u, c + Vector2(-8, -31) * u, col, 2.5 * u)
+				draw_line(c + Vector2(8, -24) * u, c + Vector2(8, -31) * u, col, 2.5 * u)
+				# 脚印：两个斜着踩出去的鞋印
+				draw_circle(c + Vector2(-9, 19) * u, 4.5 * u, col)
+				draw_circle(c + Vector2(7, 26) * u, 4.5 * u, col)
 
 ## 动态虚拟摇杆：手指在 touch_zone 内任意位置按下，底盘就在落点出现；多指按 index 区分
 ## 输出 -1..1 向量（推满自动奔跑由 player 判定）
@@ -136,6 +147,11 @@ var _roof_card_lv: Label
 var _roof_card_icon: FacGlyph
 var _roof_card_up: Button
 var _roof_card_tip: Label
+var _dispatch_panel: Panel              # 派遣圆钮打开：三条路 + 读条 + 产出预览
+var _dispatch_rows: VBoxContainer
+var _dispatch_head: Label
+var _dispatch_bar: ProgressBar
+var _dispatch_tip: Label
 var tutorial_panel: PanelContainer   # 开局引导条（驾驶/驻车/搜刮/营地）
 var tutorial_label: Label
 var interact_label: Label            # 步行靠近搜刮点时的 E 提示
@@ -628,7 +644,7 @@ func build(rv_node: Node) -> void:
 	fac_scroll.add_child(facilities_rows)
 	_fac_scroll = fac_scroll
 
-	# 参考图第 3 格：管理页左侧竖排四圆钮（建造 / 升级 / 仓库 / 任务）
+	# 参考图第 3 格：管理页左侧竖排四圆钮（派遣 / 升级 / 仓库 / 任务）
 	facility_dots_root = VBoxContainer.new()
 	facility_dots_root.anchor_left = 0.5
 	facility_dots_root.anchor_right = 0.5
@@ -643,7 +659,7 @@ func build(rv_node: Node) -> void:
 	facility_dots_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	facility_dots_root.visible = false
 	root.add_child(facility_dots_root)
-	for d in [["建造", 0], ["升级", 1], ["仓库", 2], ["任务", 3]]:
+	for d in [["派遣", 5], ["升级", 1], ["仓库", 2], ["任务", 3]]:
 		var cell := VBoxContainer.new()
 		cell.add_theme_constant_override("separation", 3)
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -704,6 +720,62 @@ func build(rv_node: Node) -> void:
 	_storage_rows = VBoxContainer.new()
 	_storage_rows.add_theme_constant_override("separation", 8)
 	st_margin.add_child(_storage_rows)
+
+	# 参考图第 3 格的「派遣」：右侧一列，和物资明细同一个位置（互斥，开一个关另一个）
+	_dispatch_panel = Panel.new()
+	_dispatch_panel.anchor_left = 0.5
+	_dispatch_panel.anchor_right = 0.5
+	_dispatch_panel.anchor_top = 1.0
+	_dispatch_panel.anchor_bottom = 1.0
+	_dispatch_panel.offset_left = 306.0
+	_dispatch_panel.offset_right = 606.0
+	_dispatch_panel.offset_top = -512.0
+	_dispatch_panel.offset_bottom = -28.0
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color(0.105, 0.085, 0.07, 0.96)
+	dsb.set_border_width_all(2)
+	dsb.border_color = Color(0.91, 0.53, 0.18, 0.75)
+	dsb.set_corner_radius_all(12)
+	_dispatch_panel.add_theme_stylebox_override("panel", dsb)
+	_dispatch_panel.visible = false
+	_dispatch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_dispatch_panel)
+	var dp_margin := MarginContainer.new()
+	dp_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dp_margin.add_theme_constant_override("margin_left", 16)
+	dp_margin.add_theme_constant_override("margin_right", 16)
+	dp_margin.add_theme_constant_override("margin_top", 12)
+	dp_margin.add_theme_constant_override("margin_bottom", 12)
+	_dispatch_panel.add_child(dp_margin)
+	var dp_vbox := VBoxContainer.new()
+	dp_vbox.add_theme_constant_override("separation", 6)
+	dp_margin.add_child(dp_vbox)
+	_dispatch_head = _label("派遣", 18, ACCENT)
+	dp_vbox.add_child(_dispatch_head)
+	_dispatch_tip = _label("", 13, TEXT_DIM)
+	_dispatch_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dp_vbox.add_child(_dispatch_tip)
+	_dispatch_bar = ProgressBar.new()
+	_dispatch_bar.custom_minimum_size = Vector2(0, 10)
+	_dispatch_bar.show_percentage = false
+	var pbg := StyleBoxFlat.new()
+	pbg.bg_color = Color(0.18, 0.14, 0.11, 0.95)
+	pbg.set_corner_radius_all(5)
+	_dispatch_bar.add_theme_stylebox_override("background", pbg)
+	var pfg := StyleBoxFlat.new()
+	pfg.bg_color = ACCENT
+	pfg.set_corner_radius_all(5)
+	_dispatch_bar.add_theme_stylebox_override("fill", pfg)
+	_dispatch_bar.visible = false
+	dp_vbox.add_child(_dispatch_bar)
+	var dp_scroll := ScrollContainer.new()
+	dp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	dp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dp_vbox.add_child(dp_scroll)
+	_dispatch_rows = VBoxContainer.new()
+	_dispatch_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dispatch_rows.add_theme_constant_override("separation", 8)
+	dp_scroll.add_child(_dispatch_rows)
 
 	# 参考图第 5 格：车顶堡垒升级大卡（右下角弹出，Lv.N → Lv.N+1 + 三行数值 + 升级钮）
 	_roof_card = Panel.new()
@@ -2230,6 +2302,8 @@ func set_facilities_visible(v: bool) -> void:
 		_storage_panel.visible = false
 	if not v and _roof_card != null:
 		_roof_card.visible = false
+	if not v and _dispatch_panel != null:
+		_dispatch_panel.visible = false
 	if v:
 		_refresh_facilities()
 
@@ -2307,6 +2381,10 @@ func _refresh_facilities() -> void:
 	_facility_cards.clear()
 	var main: Node = rv.main_node
 	facilities_title.text = "房车设施 · 建材 %d" % int(main.materials)
+	# 参考图第 3 格顶部那排读数：队伍人数 / 心情 / 车辆耐久
+	facilities_rows.add_child(_label("队伍 %d/%d · 心情 %d%% · 车辆耐久 %d%%" % [
+		int(main.crew), int(main.crew_cap()), int(round(main.morale)), int(round(main.durability))],
+		13, Color(0.88, 0.78, 0.56)))
 	var upkeep := _label(main.camp_upkeep_text(), 13, TEXT_DIM)
 	facilities_rows.add_child(upkeep)
 	for f in main.facilities_data.get("facilities", []):
@@ -2388,11 +2466,18 @@ func _refresh_facilities() -> void:
 	if _storage_panel != null and _storage_panel.visible:
 		_refresh_storage()
 
-## 左侧四圆钮：建造/升级跳到对应设施卡，仓库看物资明细，任务开任务簿
+## 左侧四圆钮：派遣开派遣卡，升级跳到对应设施卡，仓库看物资明细，任务开任务簿
 func _on_facility_dot(kind: int) -> void:
+	if kind == 5:
+		if dispatch_panel_visible():
+			close_dispatch_panel()
+		else:
+			open_dispatch_panel()
+		return
 	if kind == 2:
 		_storage_panel.visible = not _storage_panel.visible
 		if _storage_panel.visible:
+			_dispatch_panel.visible = false
 			_refresh_storage()
 		return
 	if kind == 3:
@@ -2480,6 +2565,97 @@ func show_storage_panel(v: bool) -> void:
 	_storage_panel.visible = v
 	if v:
 		_refresh_storage()
+
+# ---------- 派遣（参考图第 3 格那颗「派遣」圆钮打开的卡）----------
+func dispatch_panel_visible() -> bool:
+	return _dispatch_panel != null and _dispatch_panel.visible
+
+func open_dispatch_panel() -> void:
+	_dispatch_panel.visible = true
+	# 和物资明细/车顶大卡同占右侧一列，开一个就关另一个
+	_storage_panel.visible = false
+	_roof_card.visible = false
+	_refresh_dispatch()
+
+func close_dispatch_panel() -> void:
+	_dispatch_panel.visible = false
+
+func refresh_dispatch_card() -> void:
+	if dispatch_panel_visible():
+		_refresh_dispatch()
+
+func _refresh_dispatch() -> void:
+	for c in _dispatch_rows.get_children():
+		c.queue_free()
+	var main: Node = rv.main_node
+	var active: bool = main.dispatch_active()
+	_dispatch_head.text = "派遣"
+	var crew_n := int(main.crew)
+	var crew_max := int(main.CREW_MAX)
+	if active:
+		var st: Dictionary = main.dispatch_state
+		var left := maxi(0, int(ceil(float(st.get("dur", 0.0)) - float(st.get("t", 0.0)))))
+		_dispatch_tip.text = "%s 正在外面 · 还剩 %d 秒 · 车上 %d/%d" % [
+			String(st.get("name", "队友")), left, crew_n - 1, crew_max]
+		_dispatch_bar.visible = true
+		_dispatch_bar.value = float(main.dispatch_progress()) * 100.0
+	else:
+		_dispatch_tip.text = "车上 %d/%d 人 · 派一人出门，回来才有东西上桌" % [crew_n, crew_max]
+		_dispatch_bar.visible = false
+	if not main.parked:
+		_dispatch_tip.text += "\n先驻车才能派人"
+	for s in main.dispatch_sites():
+		var sid := String(s.get("id", ""))
+		var card := PanelContainer.new()
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.15, 0.12, 0.1, 0.85)
+		csb.set_border_width_all(1)
+		csb.border_color = Color(0.91, 0.53, 0.18, 0.28)
+		csb.set_corner_radius_all(8)
+		csb.content_margin_left = 10
+		csb.content_margin_right = 10
+		csb.content_margin_top = 7
+		csb.content_margin_bottom = 7
+		card.add_theme_stylebox_override("panel", csb)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 3)
+		card.add_child(col)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 8)
+		var nm := _label(String(s.get("name", "")), 16, ACCENT)
+		nm.custom_minimum_size = Vector2(102, 0)
+		top.add_child(nm)
+		var risk := float(s.get("risk", 0.2))
+		if main.is_night():
+			risk = minf(0.9, risk * 1.8)
+		var rk := _label("风险 %d%%" % int(round(risk * 100.0)), 13,
+			Color(0.86, 0.32, 0.26) if risk >= 0.35 else TEXT_DIM)
+		rk.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rk.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		top.add_child(rk)
+		var why := String(main.dispatch_block_reason(sid))
+		var b := _facility_button("派人去", why == "")
+		b.custom_minimum_size = Vector2(74, 0)
+		b.pressed.connect(main.dispatch_start.bind(sid))
+		top.add_child(b)
+		col.add_child(top)
+		var desc := _label(String(s.get("desc", "")), 13, TEXT_DIM)
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size.x = 250
+		col.add_child(desc)
+		var cost: Dictionary = s.get("cost", {})
+		var yield_txt := []
+		var names := {"food": "食物", "water": "饮水", "materials": "建材", "parts": "零件",
+			"ammo": "备弹", "fuel": "燃料"}
+		for k in (s.get("loot", {}) as Dictionary).keys():
+			var r: Array = s["loot"][k]
+			yield_txt.append("%s %d–%d" % [String(names.get(k, k)), int(r[0]), int(r[1])])
+		col.add_child(_label("食物 %d · 水 %d · %d 秒  →  %s" % [
+			int(cost.get("food", 0)), int(cost.get("water", 0)), int(s.get("secs", 0)),
+			" · ".join(yield_txt)], 13, TEXT_MAIN))
+		if why != "":
+			col.add_child(_label(why, 12, Color(0.78, 0.55, 0.42)))
+		_dispatch_rows.add_child(card)
 
 ## 拼接动作当前收益描述
 func _action_detail(_main: Node, act: Dictionary, lv: int) -> String:
@@ -2746,7 +2922,7 @@ func update_stats(main: Node3D) -> void:
 	_fuel_txt.text = "%d/%d" % [int(main.fuel), int(main.fuel_cap())]
 	_batt_bar.size.x = 190.0 * clampf(main.battery / maxf(main.battery_cap(), 1.0), 0.0, 1.0)
 	_batt_txt.text = "%d/%d" % [int(main.battery), int(main.battery_cap())]
-	_crew_txt.text = "队伍 %d/12" % int(main.crew)
+	_crew_txt.text = "队伍 %d/%d" % [int(main.crew), int(main.crew_cap())]
 	var rapport: float = float(main.crew_avg_hearts())
 	var pet_n: int = int(main.pets_rescued)
 	# 副行末尾按需追加"宠物 N 只"与默契加成，宠物数量也是这辆车像家的证据

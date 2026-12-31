@@ -370,6 +370,9 @@ var _shot_flag_cam := false # --shotflag：截帧专用车尾侧拍（看黑旗�
 var _shot_bus_cam := false  # --shotbus：3/4 侧前方整车涂装机位（验收灰白装甲 + 金腰线）
 var _shot_storage := false  # --shotstorage：截帧时开物资明细（配 --shotfac）
 var _shot_roof_card := false # --shotroofcard：截帧时打开车顶堡垒升级大卡（配 --shotfac）
+var _shot_dispatch := false # --shotdispatch：截帧时开派遣卡并把读条推到一半（配 --shotfac）
+var _debug_dispatch := ""   # --dispatch=<id>：开局自动派一队人出门（验收用）
+var _dispatch_fast := 1.0   # --dispatchtest：读条按 8 倍速跑，无人值守验收结算分支
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
@@ -442,6 +445,14 @@ func _ready() -> void:
 			_shot_storage = true
 		elif a == "--shotroofcard":
 			_shot_roof_card = true
+		elif a == "--shotdispatch":
+			_shot_dispatch = true
+		elif a.begins_with("--dispatch="):
+			_debug_dispatch = a.trim_prefix("--dispatch=")
+		elif a == "--dispatchtest":
+			_debug_dispatch = "gas"
+			_dispatch_fast = 8.0
+			_shot_at = 12.0   # 留够时间让读条跑完，日志里能看到结算结果
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -1024,6 +1035,7 @@ func save_settings() -> void:
 func _process(delta: float) -> void:
 	_update_clouds(delta)
 	_update_city_backdrop(delta)
+	_update_dispatch(delta)
 	if _drive_test and not _drive_started:
 		_drive_started = true
 		var ev := InputEventKey.new()
@@ -1139,6 +1151,14 @@ func _process(delta: float) -> void:
 					hud.show_storage_panel(true)
 				if _shot_roof_card:
 					hud.open_roof_card()
+				if _shot_dispatch:
+					# 派遣卡：先把人派出去，再把读条推到 55%，让进度条在画面里是"走到一半"
+					rv.parked = true
+					rv.speed_kmh = 0.0
+					dispatch_start("gas")
+					if not dispatch_state.is_empty():
+						dispatch_state["t"] = float(dispatch_state["dur"]) * 0.55
+					hud.open_dispatch_panel()
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
@@ -1781,6 +1801,169 @@ func camp_upkeep_text() -> String:
 	var water_cost := float(up.get("water", 0.0)) + float(crew) * float(up.get("crew_water", 0.0))
 	var fuel_cost := float(up.get("fuel", 0.0)) + float(crew) * float(up.get("crew_fuel", 0.0))
 	return "每日消耗 · 食物 %d · 水 %d · 驻车燃料 %d" % [int(food_cost), int(water_cost), int(fuel_cost)]
+
+# ---- 派遣：驻车时派一个人出门，按真实秒数读条，回来把东西放上桌（参考图第 3 格左侧那颗「派遣」）----
+var dispatch_state: Dictionary = {}   # {site,t,dur,crew,name}；空字典=没人外出
+var _dispatch_cfg: Dictionary = {}
+
+func _load_dispatch() -> void:
+	if not _dispatch_cfg.is_empty():
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string("res://data/dispatch.json"))
+	if parsed is Dictionary:
+		_dispatch_cfg = parsed
+
+func dispatch_sites() -> Array:
+	_load_dispatch()
+	return _dispatch_cfg.get("sites", [])
+
+func dispatch_site(id: String) -> Dictionary:
+	for s in dispatch_sites():
+		if String(s.get("id", "")) == id:
+			return s
+	return {}
+
+func dispatch_active() -> bool:
+	return not dispatch_state.is_empty()
+
+## 读条进度 0..1（HUD 派遣卡与圆钮角标都吃这个）
+func dispatch_progress() -> float:
+	if dispatch_state.is_empty():
+		return 0.0
+	return clampf(float(dispatch_state.get("t", 0.0)) / maxf(0.01, float(dispatch_state.get("dur", 1.0))), 0.0, 1.0)
+
+## 还能派几个人：车上的人除正在外面的都算
+func dispatch_free_count() -> int:
+	return maxi(0, crew_members.size() - (1 if dispatch_active() else 0))
+
+## 编制上限（HUD 显示 队伍 N/上限 用）
+func crew_cap() -> int:
+	return CREW_MAX
+
+## 出发前把所有拦路条件一次性说清（返回空字符串=可以出发）
+func dispatch_block_reason(site_id: String) -> String:
+	if game_over:
+		return "车已经停在半路了"
+	if dispatch_active():
+		return "已经有一队人在外面"
+	var s := dispatch_site(site_id)
+	if s.is_empty():
+		return "没有这个地点"
+	if not parked:
+		return "先驻车再派人"
+	if dispatch_free_count() <= 0:
+		return "车上没人可派"
+	var cost: Dictionary = s.get("cost", {})
+	if food < float(cost.get("food", 0.0)):
+		return "食物不够（要 %d）" % int(cost.get("food", 0.0))
+	if water < float(cost.get("water", 0.0)):
+		return "饮水不够（要 %d）" % int(cost.get("water", 0.0))
+	return ""
+
+func dispatch_start(site_id: String) -> void:
+	var why := dispatch_block_reason(site_id)
+	if why != "":
+		hud.toast(why)
+		return
+	var s := dispatch_site(site_id)
+	var cost: Dictionary = s.get("cost", {})
+	food -= float(cost.get("food", 0.0))
+	water -= float(cost.get("water", 0.0))
+	# 派谁：默契最低的那个。新来的先出去跑一趟，回来才有共同经历可聊
+	var pick: Dictionary = {}
+	var low := 99.0
+	for m in crew_members:
+		var h := bond_hearts(String(m.get("id", "")))
+		if h < low:
+			low = h
+			pick = m
+	dispatch_state = {
+		"site": site_id,
+		"t": 0.0,
+		"dur": float(s.get("secs", 40.0)),
+		"crew": String(pick.get("id", "")),
+		"name": String(pick.get("name", "队友")),
+	}
+	hud.toast("%s 背着包出发：%s" % [String(dispatch_state["name"]), String(s.get("name", ""))])
+	hud.refresh_dispatch_card()
+	hud.update_stats(self)
+
+func _update_dispatch(delta: float) -> void:
+	if _debug_dispatch != "" and dispatch_state.is_empty():
+		# 验收路径要走完整条读条，所以自己先把车停稳，不依赖 --shotfac 的截帧时机
+		if not parked:
+			parked = true
+			rv.parked = true
+			rv.speed_kmh = 0.0
+			return
+		var want := _debug_dispatch
+		_debug_dispatch = ""
+		dispatch_start(want)
+	if dispatch_state.is_empty():
+		return
+	dispatch_state["t"] = float(dispatch_state.get("t", 0.0)) + delta * _dispatch_fast
+	if float(dispatch_state["t"]) >= float(dispatch_state.get("dur", 1.0)):
+		_dispatch_resolve()
+	elif hud != null and hud.dispatch_panel_visible():
+		hud.refresh_dispatch_card()
+
+func _dispatch_resolve() -> void:
+	var s := dispatch_site(String(dispatch_state.get("site", "")))
+	var cid := String(dispatch_state.get("crew", ""))
+	var nm := String(dispatch_state.get("name", "队友"))
+	var dur := float(dispatch_state.get("dur", 0.0))
+	dispatch_state = {}
+	if s.is_empty():
+		return
+	var fail: Dictionary = _dispatch_cfg.get("fail", {})
+	var risky := float(s.get("risk", 0.2))
+	# 夜里出去的风险按 1.8 倍算（丧尸视野和刷新密度本来就按昼夜分开）
+	if is_night():
+		risky = minf(0.9, risky * 1.8)
+	var rolled := randf() < risky
+	var mult := 1.0 if not rolled else float(fail.get("loss", 0.45))
+	var gains: Array = []
+	var names := {"food": "食物", "water": "饮水", "materials": "建材", "parts": "零件",
+		"ammo": "备弹", "fuel": "燃料"}
+	for k in (s.get("loot", {}) as Dictionary).keys():
+		var r: Array = s["loot"][k]
+		var amount := maxi(0, roundi(lerpf(float(r[0]), float(r[1]), randf()) * mult * bond_work_mult()))
+		if amount <= 0:
+			continue
+		match String(k):
+			"food":
+				food += float(amount)
+			"water":
+				water += float(amount)
+			"materials":
+				materials += float(amount)
+			"parts":
+				parts += float(amount)
+			"ammo":
+				ammo_reserve += amount
+			"fuel":
+				fuel = minf(fuel_cap(), fuel + float(amount))
+		gains.append("%s +%d" % [String(names.get(String(k), String(k))), amount])
+	# 出去一趟要花时间：66 秒的诊所 ≈ 1.1 小时，跟设施干活同一套时钟
+	_advance_hours(dur / 60.0)
+	var gain_txt := " · ".join(gains) if not gains.is_empty() else "什么都没带回来"
+	if rolled:
+		var pain := float(fail.get("morale", 8.0))
+		morale = maxf(0.0, morale - pain)
+		durability = clampf(durability + float(fail.get("dur", 0.0)), 0.0, 100.0)
+		add_bond(cid, 1.0)
+		hud.toast("%s 回来了，带着伤：%s（士气 -%d · 车况 -%d）" % [nm, gain_txt, int(pain), int(absf(float(fail.get("dur", 0.0))))])
+	else:
+		morale = minf(100.0, morale + float(s.get("morale", 1)))
+		add_bond(cid, float(s.get("bond", 1)))
+		hud.toast("%s 回来了：%s（士气 +%d）" % [nm, gain_txt, int(s.get("morale", 1))])
+	print("DISPATCH done site=", s.get("id", ""), " crew=", nm, " fail=", rolled,
+		" gains=", gain_txt, " morale=", snappedf(morale, 0.1), " dur=", snappedf(durability, 0.1))
+	hud.refresh_dispatch_card()
+	hud.refresh_facilities()
+	hud.update_stats(self)
+	if _dispatch_fast > 1.0:
+		get_tree().quit()   # --dispatchtest：结算出来就退出，无人值守
 
 ## 当前是否夜间（丧尸视觉与刷新密度用）
 func is_night() -> bool:

@@ -1,0 +1,43 @@
+{
+  "comment": "派遣：驻车时把队伍里的一人放出去，按真实秒数读条，回来带物资。风险按地点，夜里翻倍；翻车只带回 loss 比例。",
+  "fail": {
+    "loss": 0.45,
+    "morale": 8,
+    "dur": -4
+  },
+  "sites": [
+    {
+      "id": "convenience",
+      "name": "路边便利店",
+      "desc": "玻璃门后货架还立着，就是能看见有人在货架前面慢慢晃",
+      "secs": 34.0,
+      "risk": 0.16,
+      "cost": {"food": 4, "water": 2},
+      "loot": {"food": [8, 14], "water": [6, 12], "materials": [2, 5]},
+      "morale": 2,
+      "bond": 1
+    },
+    {
+      "id": "gas",
+      "name": "废弃加油站",
+      "desc": "油罐没被抽干，泵岛四周全是血手印，但那是全城最像样的燃料",
+      "secs": 52.0,
+      "risk": 0.30,
+      "cost": {"food": 6, "water": 3},
+      "loot": {"fuel": [10, 18], "materials": [4, 8], "parts": [1, 3]},
+      "morale": 1,
+      "bond": 1
+    },
+    {
+      "id": "clinic",
+      "name": "社区诊所",
+      "desc": "药柜被翻过一遍，可里面的器械和备弹还能带走，走廊深处一直有动静",
+      "secs": 66.0,
+      "risk": 0.42,
+      "cost": {"food": 8, "water": 4},
+      "loot": {"parts": [4, 7], "materials": [3, 6], "ammo": [4, 10]},
+      "morale": 3,
+      "bond": 2
+    }
+  ]
+}

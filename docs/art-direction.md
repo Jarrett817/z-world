@@ -55,7 +55,9 @@
 ## 四、下一次对齐的优先级（按"看得见"排序）
 
 1. ~~车顶黑旗 + 车顶货箱~~：已落地（车尾 `RoofFlag` 黑旗 + 车头车顶货架三箱），见 `--shotflag`
-2. ~~左侧竖排四圆钮~~：已落地（`FacGlyph` + 建造/升级跳卡 + 仓库物资明细 + 任务簿），见 `--shotfac --shotstorage`
+2. ~~左侧竖排四圆钮~~：已落地（`FacGlyph` + 派遣卡 + 升级跳卡 + 仓库物资明细 + 任务簿），见 `--shotfac --shotdispatch`
+   顶部那排读数（队伍 N/上限 · 心情 · 车辆耐久）也进了设施面板副标题；上限用 `main.crew_cap()`（编制 30），不再写死参考图里的 12
+3. ~~车内经营：派遣~~：已落地（`data/dispatch.json` 三条路 + `main.dispatch_start/_update_dispatch/_dispatch_resolve` 真实读条，回来才进物资；夜里风险 ×1.8，翻车只带 45% 且士气 −8、车况 −4），见 `--shotdispatch` / `--dispatchtest`
 3. ~~车顶堡垒升级大卡~~：已落地（`open_roof_card`，Lv.N→N+1 + 攻击/射速/减伤三行 + 升级钮），见 `--shotroofcard`
 4. ~~车壳涂装~~：已落地（`tools/bake_grey_hull.gd` 离线把 glb 内嵌的橙黄大巴漆重绘成暖灰白装甲 + 金腰线，`main._apply_hull_skin()` 只做材质替换），见 `--shotbus`
 5. 尸潮密度：原图是上百只的人海，现在单波十几只，受同屏性能约束，只在"停车迎战"时临时上调
@@ -83,8 +85,12 @@
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --shotrecruit --shot="...\recruit.png"
 # 车尾黑旗 + 车头车顶货架
 & $g --path D:\Projects\z-world\godot -- --drive --jump=40 --nostory --hour=17 --shotflag --shot="...\flag.png"
-# 车内管理页：四圆钮 + 物资明细
-& $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --shotfac --shotstorage --shot="...\fac.png"
+# 车内管理页：四圆钮（派遣/升级/仓库/任务）+ 顶部读数 + 物资明细
+& $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --crew=5 --shotfac --shotstorage --shot="...\fac.png"
+# 派遣卡：三条路 + 读条走到 55% 的中间态（--crew=5 是必须的，开局没人就派不了）
+& $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --crew=5 --shotfac --shotdispatch --shot="...\dispatch.png"
+# 派遣结算逻辑：8 倍速跑完整条读条，日志里打 "DISPATCH done ... fail=false/true"，夜间跑更容易撞到翻车分支
+& $g --path D:\Projects\z-world\godot -- --nostory --hour=23 --crew=5 --dispatchtest
 # 车顶堡垒升级大卡（Lv.2→Lv.3 的中间态最能看出三行数值）
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --roof=2 --shotfac --shotroofcard --shot="...\roofcard.png"
 # 整车涂装（3/4 侧前方机位，对应参考图第 1 格）
