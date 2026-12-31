@@ -60,7 +60,11 @@
 3. ~~车内经营：派遣~~：已落地（`data/dispatch.json` 三条路 + `main.dispatch_start/_update_dispatch/_dispatch_resolve` 真实读条，回来才进物资；夜里风险 ×1.8，翻车只带 45% 且士气 −8、车况 −4），见 `--shotdispatch` / `--dispatchtest`
 3. ~~车顶堡垒升级大卡~~：已落地（`open_roof_card`，Lv.N→N+1 + 攻击/射速/减伤三行 + 升级钮），见 `--shotroofcard`
 4. ~~车壳涂装~~：已落地（`tools/bake_grey_hull.gd` 离线把 glb 内嵌的橙黄大巴漆重绘成暖灰白装甲 + 金腰线，`main._apply_hull_skin()` 只做材质替换），见 `--shotbus`
-5. 尸潮密度：原图是上百只的人海，现在单波十几只，受同屏性能约束，只在"停车迎战"时临时上调
+5. ~~尸潮密度~~：已落地（`world.json threat.horde_surge` + `main._spawn_surge_cluster/horde_surge_cap/horde_surge_lod`，只在停车迎战、车速 ≤6km/h 时把同屏上限抬到 72（手机 44），开起来就停刷）
+   - 落点是绕车的环形（半径 6–20m，62% 落在车前 132° 扇形），落地即狂暴，所以人是从三面往车上挤的
+   - 人海档 LOD 三项倍数可调：`shadow_mult 0`（近百只投影的阴影层最贵）、`anim_mult 0.38`、`rvo_mult 0.5`；`zombie.gd` 里读 `main.horde_surge_lod()`
+   - 实测（RTX 4060 Laptop / 1600×900）：73 只稳态 49–55fps（刷怪瞬间掉到 36），87 只时 41fps；这就是把上限压在 72 的理由——原图是两百只，但帧率先行
+6. TapTap 上架硬缺口：`export_presets.cfg` 只有 Windows 预设，没有 Android；竖屏 HUD 与安全区都没重排
 
 ### 涂装这一刀的具体做法（可复用）
 
@@ -91,6 +95,10 @@
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --crew=5 --shotfac --shotdispatch --shot="...\dispatch.png"
 # 派遣结算逻辑：8 倍速跑完整条读条，日志里打 "DISPATCH done ... fail=false/true"，夜间跑更容易撞到翻车分支
 & $g --path D:\Projects\z-world\godot -- --nostory --hour=23 --crew=5 --dispatchtest
+# 尸潮人海：驻车迎战、绕车环形刷满，车后上方俯拍（黄昏 17 点最像参考图第 2 格）
+& $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --shothorde --perf --shot="...\horde.png"
+# 人海的真实触发路径（不靠 --shothorde 摆场）：驻车 + 尸潮 → 自动涨到上限，日志打 HORDESURGE spawned=N
+& $g --path D:\Projects\z-world\godot -- --hordetest --nostory --hour=17
 # 车顶堡垒升级大卡（Lv.2→Lv.3 的中间态最能看出三行数值）
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --roof=2 --shotfac --shotroofcard --shot="...\roofcard.png"
 # 整车涂装（3/4 侧前方机位，对应参考图第 1 格）

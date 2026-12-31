@@ -273,21 +273,28 @@ func _physics_process(delta: float) -> void:
 	if absf(global_position.y - gy) > GROUND_SNAP_TOL:
 		global_position.y = gy
 	var rv_dist_sq := global_position.distance_squared_to(rv.global_position)
-	var shadows_on := rv_dist_sq < SHADOW_DISTANCE * SHADOW_DISTANCE
+	# 人海档：停车迎战时有上百只同时在场，阴影/动画/RVO 的距离门槛临时收紧，先保帧率再保细节
+	var crowd: bool = main_node.horde_surge_on()
+	var lod: Vector3 = main_node.horde_surge_lod() if crowd else Vector3.ONE
+	var shadow_d := SHADOW_DISTANCE * lod.x
+	var anim_d := ANIM_DISTANCE * lod.y
+	var shadows_on := shadow_d > 0.0 and rv_dist_sq < shadow_d * shadow_d
 	if shadows_on != _shadows_on:
 		_shadows_on = shadows_on
 		for mi in _meshes:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if anim != null:
-		var should_animate := rv_dist_sq < ANIM_DISTANCE * ANIM_DISTANCE
+		var should_animate := rv_dist_sq < anim_d * anim_d
 		if anim.active != should_animate:
 			anim.active = should_animate
 	# RVO 性能门控：只有近身的冲锋丧尸才参与局部避让计算，远处游荡者关闭，减少尸群导航开销
-	var want_rvo := state == St.CHASE and rv_dist_sq < RVO_DISTANCE * RVO_DISTANCE
+	var rvo_d := RVO_DISTANCE * lod.z
+	var want_rvo := state == St.CHASE and rv_dist_sq < rvo_d * rvo_d
 	if _agent.avoidance_enabled != want_rvo:
 		_agent.avoidance_enabled = want_rvo
 	_ai_accum += delta
-	if rv_dist_sq > FAR_AI_DISTANCE * FAR_AI_DISTANCE and _ai_accum < FAR_AI_INTERVAL:
+	var far_ai_interval := FAR_AI_INTERVAL * (2.0 if crowd else 1.0)
+	if rv_dist_sq > FAR_AI_DISTANCE * FAR_AI_DISTANCE and _ai_accum < far_ai_interval:
 		return
 	var ai_delta := _ai_accum
 	_ai_accum = 0.0

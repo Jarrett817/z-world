@@ -52,6 +52,21 @@
 		"batch_max": 6,
 		"spawn_min": 2,
 		"spawn_max": 10,
+		"horde_surge": {
+			"comment": "停车迎战：尸潮贴着车打时临时把人海拉起来，开起来就收回；上限/落点半径/LOD 倍数都在这里",
+			"speed_kmh": 6.0,
+			"max_alive": 72,
+			"max_alive_mobile": 44,
+			"interval": 0.28,
+			"cluster": [3, 6],
+			"ring_min": 6.0,
+			"ring_max": 20.0,
+			"front_bias": 0.62,
+			"recycle_m": 120.0,
+			"shadow_mult": 0.0,
+			"anim_mult": 0.38,
+			"rvo_mult": 0.5
+		},
 		"kind_weights": [
 			{ "to_km": 70,   "SHAMBLER": 82, "RUNNER": 14, "BRUTE": 4,  "SCREAMER": 0,  "BLOATER": 0 },
 			{ "to_km": 180,  "SHAMBLER": 62, "RUNNER": 22, "BRUTE": 11, "SCREAMER": 3,  "BLOATER": 2 },

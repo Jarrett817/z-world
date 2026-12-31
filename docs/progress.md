@@ -1998,3 +1998,29 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 **验收**：`--shotdispatch` 出 `disp2.png`（读条 55% + 三条路 + 置灰原因）；`--dispatchtest` 夜间跑 4 次：2 次 `fail=false`（燃料 +12 / 士气 70）、2 次 `fail=true`（燃料 +6 / 士气 60.9 / 车况 96）；`--check-only` main.gd、hud.gd 均 EXIT=0；ERROR 0。
 
 **下一刀**：尸潮人海密度（停车迎战时临时上调），或 TapTap 上架硬缺口——工程至今没有 Android 导出预设。
+## 2026-12-31（七）· 尸潮人海：只在停车那一刻把上限抬到 72
+
+参考图第 2 格是一条路被丧尸塞满。原来单波十几只、同屏上限 36–64（按里程），跟"人海"是两种东西。这一刀没有全局提高密度（路上一直上百只会毁掉驾驶段），而是**给"停车迎战"做一个临时档**：
+
+- `world.json threat.horde_surge`：`speed_kmh 6`（车速低于 6km/h 才进人海档）、`max_alive 72`、`max_alive_mobile 44`、`interval 0.28`、`cluster [3,6]`、`ring_min 6 / ring_max 20`、`front_bias 0.62`
+- `main.horde_surge_on()`：`horde_active && rv.speed_kmh <= 6`；`_update_zombies` 里把 `max_alive` 抬到 `horde_surge_cap()`，并切到自己的 0.28s 刷怪节拍
+- `main._spawn_surge_cluster()`：绕车的环形落点，62% 落在车前 132° 扇形，其余从两侧和车后补；每只落地就 `alert_horde()`——所以人是从三面往车上挤，而不是从远处慢慢走过来
+- 开起来就停刷（`surge` 变 false），落队的那批仍按普通丧尸活着，**不凭空消失**
+- 开档第一次给一句 toast「尸潮涌上来了，人挤人地往车上爬」，收档时复位
+
+**帧率这件事（这一刀真正的难点）**：第一次刷 152 只，fps 22；把 LOD 收紧后 98 只 32–40fps。最后落成三档可调倍数，全部挂在 `horde_surge` 里由 `zombie.gd` 读：
+
+| 项 | 平时 | 人海档 |
+|---|---|---|
+| 阴影投射距离（`SHADOW_DISTANCE 30`） | 30m | `shadow_mult 0` → 全关 |
+| 动画（`ANIM_DISTANCE 70`） | 70m | `anim_mult 0.38` → 26.6m |
+| RVO 局部避让（`RVO_DISTANCE 26`） | 26m | `rvo_mult 0.5` → 13m |
+| 远处 AI 节拍（`FAR_AI_INTERVAL 0.1`） | 10Hz | 20Hz 一次 |
+
+实测（RTX 4060 Laptop / 1600×900 / 黄昏）：**73 只稳态 49–55fps**（刷怪那一帧掉到 36），87 只 41fps，152 只 22fps。所以上限压到 72（手机 44）——原图两百只，但帧率先行，这条写进 art-direction 了。
+
+**验收**：`--shothorde --perf` 出 `horde8.png`（车后上方俯拍：车两侧挤满，路面纵深还有落队的），PERF 打出 59/36/55/49；真实触发路径用 `--hordetest`，日志 `HORDESURGE spawned=48 reason=fade alive=49 fps=59`，ERROR 0。
+
+**踩的坑（很贵的一个）**：为了改三个数字，我用 `(Get-Content -Raw) -replace ... | Set-Content -Encoding UTF8 -NoNewline` 重写了 `world.json`。PS 5.1 的 `-Encoding UTF8` 会写 BOM，而且它按 ANSI 读原文件 → 整个 JSON 的中文变乱码，其中一个"率"字直接把后引号吃掉，**json 解析在第 66 行失败**；后果是 `threat`/`pacing` 全空，连带 `_update_ambient_fx` 刷出 521 条 "assign invalid previously freed instance"。教训：**JSON 只用 Edit 逐处改，永不整文件回写**（和上次 main.gd 被 `Set-Content -NoNewline` 压成一行是同一类事故）。
+
+**下一刀**：TapTap 上架硬缺口——工程只有 Windows 导出预设，没有 Android；竖屏 HUD 与安全区都没重排。

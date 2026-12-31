@@ -373,6 +373,12 @@ var _shot_roof_card := false # --shotroofcard：截帧时打开车顶堡垒升�
 var _shot_dispatch := false # --shotdispatch：截帧时开派遣卡并把读条推到一半（配 --shotfac）
 var _debug_dispatch := ""   # --dispatch=<id>：开局自动派一队人出门（验收用）
 var _dispatch_fast := 1.0   # --dispatchtest：读条按 8 倍速跑，无人值守验收结算分支
+var _horde_surge_t := 0.0          # 停车迎战的人海刷怪节拍
+var _horde_surge_forced := false   # --hordesurge：强制人海（性能与人头验收）
+var _horde_surge_told := false     # 本次尸潮有没有已经提示过"涌上来了"
+var _horde_surge_spawned := 0      # 本次尸潮人海一共刷出多少只（日志口径）
+var _shot_horde_cam := false       # --shothorde：车后上方俯拍人海
+var _shot_horde_pose := false      # --shothorde 的一次性摆场（驻车 + 刷满人海）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
@@ -453,6 +459,12 @@ func _ready() -> void:
 			_debug_dispatch = "gas"
 			_dispatch_fast = 8.0
 			_shot_at = 12.0   # 留够时间让读条跑完，日志里能看到结算结果
+		elif a == "--shothorde":
+			_shot_horde_cam = true
+			_shot_horde_pose = true
+		elif a == "--hordesurge":
+			_horde_surge_forced = true
+			_shot_at = 8.0
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -1162,6 +1174,22 @@ func _process(delta: float) -> void:
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
+			if _shot_horde_pose:
+				# --shothorde：驻车迎战，把尸潮人海拉满，稳定 3s 后从车后上方俯拍
+				_shot_horde_pose = false
+				parked = true
+				rv.parked = true
+				rv.speed_kmh = 0.0
+				_horde_surge_forced = true
+				horde_active = true
+				_horde_t = 9999.0
+				while zombies.size() < horde_surge_cap():
+					_spawn_surge_cluster()
+					if zombies.size() > 400:
+						break
+				_shot_at = 3.0
+				_shot_t = 0.0
+				return
 			if _shot_cab:
 				# --shotcab：切车内视角看驾驶座，稳定 1.5s 后截帧
 				_shot_cab = false
@@ -1469,6 +1497,11 @@ func _process(delta: float) -> void:
 		cam.global_position = rv.to_global(Vector3(7.6, 3.1, -11.2))
 		cam.look_at(rv.to_global(Vector3(0.0, 1.55, 0.4)), Vector3.UP)
 		cam.fov = 38.0
+	elif _shot_horde_cam:
+		# --shothorde：参考图第 2 格那种车后上方俯拍，整车 + 人海同框
+		cam.global_position = rv.to_global(Vector3(0.0, 13.0, 7.0))
+		cam.look_at(rv.to_global(Vector3(0.0, 0.4, -14.0)), Vector3.UP)
+		cam.fov = 62.0
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -6610,9 +6643,25 @@ func _update_zombies(delta: float) -> void:
 	var pm := float(pace.get("density", 1.0))
 	var density := clampf(zm * tm * pm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2))) * maxf(0.2, risk_mult)
 	var max_alive := int(pace.get("max_alive", _threat_cfg.get("max_alive", 48)))
+	# 停车迎战：尸潮贴着车打的那一刻，同屏上限抬到 horde_surge.max_alive，并按下自己的节拍刷人海
+	var surge := horde_surge_on()
+	var surge_cfg := _horde_surge_cfg()
+	if surge:
+		max_alive = maxi(max_alive, horde_surge_cap())
+		if not _horde_surge_told:
+			_horde_surge_told = true
+			hud.toast("尸潮涌上来了，人挤人地往车上爬")
+	# 车开起来就收回：不再补刷，落队的那批仍按普通丧尸存活（不凭空消失）
+	if not surge:
+		_horde_surge_told = false
 	# 最后 1.5km 进入方舟防区，只停止刷怪，旧丧尸仍须正常回收
 	if dist_km >= GOAL_KM - 1.5:
 		zombie_timer = 2.0
+	elif surge and zombies.size() < max_alive:
+		_horde_surge_t -= delta
+		if _horde_surge_t <= 0.0:
+			_horde_surge_t = float(surge_cfg.get("interval", 0.28))
+			_spawn_surge_cluster()
 	elif zombie_timer <= 0.0 and zombies.size() < max_alive:
 		var difficulty: float = clampf(dist_km * 0.8 + (rv.speed_kmh / MAX_KMH) * 1.5, 0.0, 2.8)
 		var interval := clampf((1.5 - difficulty * 0.35) / density, 0.35, 1.5)
@@ -6656,6 +6705,59 @@ func _update_zombies(delta: float) -> void:
 			hud.show_horde("尸潮 ×%d · 首领在队里 · 停车迎战能拿零件，全速甩掉只回士气" % horde_count)
 			_horde_banner_t = 12.0
 			trauma = minf(trauma + 0.35, 1.0)
+
+## 停车的这一刻尸潮贴上来：把同屏上限与人海刷怪一起抬起来（开起来就收回，不算惩罚）
+func _horde_surge_cfg() -> Dictionary:
+	return _threat_cfg.get("horde_surge", {})
+
+func horde_surge_on() -> bool:
+	var cfg := _horde_surge_cfg()
+	if cfg.is_empty():
+		return false
+	if _horde_surge_forced:
+		return true
+	return horde_active and rv.speed_kmh <= float(cfg.get("speed_kmh", 6.0))
+
+## 人海档的 LOD 倍数（阴影/动画/RVO 三项距离各乘一遍，全部数据驱动，方便调帧率）
+func horde_surge_lod() -> Vector3:
+	var cfg := _horde_surge_cfg()
+	return Vector3(float(cfg.get("shadow_mult", 0.0)), float(cfg.get("anim_mult", 0.42)),
+		float(cfg.get("rvo_mult", 0.55)))
+
+## 人海上限：手机按 max_alive_mobile 收一档（TapTap 上架要跑得动，桌面才给满编）
+func horde_surge_cap() -> int:
+	var cfg := _horde_surge_cfg()
+	var cap := int(cfg.get("max_alive", 96))
+	if OS.has_feature("mobile") or OS.has_feature("android"):
+		cap = int(cfg.get("max_alive_mobile", 56))
+	return cap
+
+## 一圈涌上来：72% 落在车前那半边，其余从两侧和车后补满，落地即狂暴
+func _spawn_surge_cluster() -> void:
+	var cfg := _horde_surge_cfg()
+	var rng: Array = cfg.get("cluster", [3, 6])
+	var count := randi_range(int(rng[0]), int(rng[1]))
+	var pattern := _pick_encounter()
+	var rmin := float(cfg.get("ring_min", 16.0))
+	var rmax := float(cfg.get("ring_max", 52.0))
+	var front := float(cfg.get("front_bias", 0.72))
+	for i in count:
+		var kind_name := String(pattern[i % pattern.size()])
+		var body := _make_zombie_body(kind_name)
+		var ang: float
+		if randf() < front:
+			ang = -PI * 0.5 + randf_range(-1.15, 1.15)   # 车前约 132° 的扇形
+		else:
+			ang = randf_range(-PI, PI)
+		var r := randf_range(rmin, rmax)
+		var x := rv.global_position.x + cos(ang) * r
+		var zz := rv.global_position.z + sin(ang) * r
+		body.position = Vector3(x, ground_height(x, zz) + 0.03, zz)
+		add_child(body)
+		body.setup(self)
+		zombies.append(body)
+		body.alert_horde()
+		_horde_surge_spawned += 1
 
 ## 尸潮起势时在车队前方 40~55m 放一只首领：体型 1.55 倍、血是普通三倍，是这场遭遇最该打的目标
 func _spawn_horde_chief() -> Node3D:
@@ -6751,6 +6853,11 @@ func _resolve_horde(reason: String) -> void:
 	horde_active = false
 	horde_left = 0
 	_horde_banner_t = 12.0
+	_horde_surge_told = false
+	if _horde_surge_spawned > 0:
+		print("HORDESURGE spawned=", _horde_surge_spawned, " reason=", reason,
+			" alive=", zombies.size(), " fps=", Engine.get_frames_per_second())
+	_horde_surge_spawned = 0
 	match reason:
 		"stand":
 			# 迎战：把尸潮清光是这辆车唯一的"零件来源"，代价是车身挨抓
