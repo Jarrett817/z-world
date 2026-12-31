@@ -3,6 +3,8 @@ extends Node3D
 ## 线性驾驶生存：无限公路、丧尸围攻、障碍撞击、物资收集、幸存者招募、昼夜循环。
 
 const RV_SCENE := preload("res://assets/rv/gs_001.glb")
+## 灰白装甲 + 金腰线的车壳重绘贴图（离线烘焙，见 tools/bake_grey_hull.gd）
+const HULL_SKIN := "res://assets/rv/gs001_hull_grey.png"
 const RV_INTERIOR_SCENE := preload("res://assets/rv_interior.glb")
 const ZMB_SCENE := preload("res://assets/props/zmb_stand.glb")
 const ZMB_SCENE_G := preload("res://assets/props/zmb_stand_g.glb")
@@ -365,6 +367,7 @@ var _shot_armor := -1       # --armor=0..3：截帧时强制装甲等级（验�
 var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（验收工事逐段长出来）
 var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
 var _shot_flag_cam := false # --shotflag：截帧专用车尾侧拍（看黑旗与车顶货箱）
+var _shot_bus_cam := false  # --shotbus：3/4 侧前方整车涂装机位（验收灰白装甲 + 金腰线）
 var _shot_storage := false  # --shotstorage：截帧时开物资明细（配 --shotfac）
 var _shot_roof_card := false # --shotroofcard：截帧时打开车顶堡垒升级大卡（配 --shotfac）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
@@ -433,6 +436,8 @@ func _ready() -> void:
 			_shot_roof_cam = true
 		elif a == "--shotflag":
 			_shot_flag_cam = true
+		elif a == "--shotbus":
+			_shot_bus_cam = true
 		elif a == "--shotstorage":
 			_shot_storage = true
 		elif a == "--shotroofcard":
@@ -1439,6 +1444,11 @@ func _process(delta: float) -> void:
 		cam.global_position = rv.to_global(Vector3(0.8, 3.6, 10.4))
 		cam.look_at(rv.to_global(Vector3(-0.8, 2.45, 3.6)), Vector3.UP)
 		cam.fov = 42.0
+	elif _shot_bus_cam:
+		# --shotbus：参考图第 1 格那种 3/4 侧前方机位，整车涂装 + 车顶件一起看
+		cam.global_position = rv.to_global(Vector3(7.6, 3.1, -11.2))
+		cam.look_at(rv.to_global(Vector3(0.0, 1.55, 0.4)), Vector3.UP)
+		cam.fov = 38.0
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -2950,6 +2960,7 @@ func _build_rv() -> void:
 	rv.add_child(col)
 	rv_model = RV_SCENE.instantiate()
 	_style_env_model(rv_model)
+	_apply_hull_skin()
 	rv_model.rotation.y = PI   # GLB 车头朝 +Z，翻转对齐行进方向 -Z
 	# 装甲裙边/后保险杠比车壳宽一圈且颜色不搭，斜上方看像穿模，直接隐藏
 	for n in rv_model.find_children("*skirt*", "Node3D", true, false) + rv_model.find_children("*bumper*", "Node3D", true, false):
@@ -2977,9 +2988,10 @@ func _build_rv() -> void:
 		bar.position = spec[1]
 		rv_model.add_child(bar)
 	# 两块门板故意错开几厘米：像被撞过、没关严的装甲尾门，而不是一块贴纸
+	# 颜色跟车壳新涂装走（灰白装甲），原来的橙黄门板在新车身上会读成一块塑料板
 	var tail_panels := [
-		[Vector3(0.60, 0.96, 0.06), Vector3(0.315, 0.47, -4.79), Color(0.86, 0.62, 0.15)],
-		[Vector3(0.60, 0.96, 0.06), Vector3(-0.318, 0.49, -4.76), Color(0.79, 0.56, 0.13)],
+		[Vector3(0.60, 0.96, 0.06), Vector3(0.315, 0.47, -4.79), Color(0.66, 0.65, 0.62)],
+		[Vector3(0.60, 0.96, 0.06), Vector3(-0.318, 0.49, -4.76), Color(0.58, 0.57, 0.545)],
 	]
 	for tp in tail_panels:
 		var pn := MeshInstance3D.new()
@@ -3360,6 +3372,28 @@ func _build_dust() -> void:
 	# 车尾在 rv 本地 z≈5.38（模型 4.80×RV_SCALE），发射器必须落在车壳外，否则尘片顶在尾门上
 	_dust_cloud.position = Vector3(0, 0.10, 5.90)
 	rv.add_child(_dust_cloud)
+
+## 车壳涂装：原厂贴图是橙黄大巴漆，参考图要求「灰白装甲 + 金腰线」。
+## 新贴图由 tools/bake_grey_hull.gd 从 glb 内嵌贴图离线重绘生成，这里只做材质替换（不动共享资源）
+func _apply_hull_skin() -> void:
+	if not ResourceLoader.exists(HULL_SKIN):
+		return
+	var tex := load(HULL_SKIN) as Texture2D
+	if tex == null:
+		return
+	var mi := rv_model.find_child("Object_16", true, false) as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	for s in mi.mesh.get_surface_count():
+		var base := mi.get_active_material(s) as StandardMaterial3D
+		if base == null:
+			continue
+		var m: StandardMaterial3D = base.duplicate()
+		m.albedo_texture = tex
+		m.albedo_color = Color(1, 1, 1, 1)
+		m.roughness = maxf(m.roughness, 0.84)
+		m.metallic = 0.08
+		mi.set_surface_override_material(s, m)
 
 func _retile_interior(root: Node3D, node_name: String, tex_base: String, tile: float, rough: float, tint := Color(0.88, 0.86, 0.83)) -> void:
 	var mi := root.find_child(node_name, true, false) as MeshInstance3D

@@ -1952,3 +1952,23 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 **验收**：`--check-only` hud/main/player 全 EXIT=0；`--roof=2 --shotfac --shotroofcard` 出 `roofcard3.png`（Lv.2 → Lv.3、+20%→+30% / +12%→+18% / 10%→15%、建材还差 10 按钮置灰）；`--roof=3` 出 `roofcard1.png`（已满级态 + 三行最终值）；`--shotcombat --roof=3` 0 ERROR。
 
 **下一刀**：车壳灰白装甲 + 金条涂装（`docs/art-direction.md` 第四节第 4 条）。
+## 2026-12-31（五）· 车壳涂装：把橙黄大巴漆重绘成灰白装甲 + 金腰线
+
+参考图第 1 格的车是灰白装甲车身、一条金色腰线；我们原来是一辆亮橙黄大巴（glb 自带 "WILKINSON COACH" 涂装），两张图放一起风格完全不是一路。
+
+**做法（离线烘焙 + 运行时只换贴图，不改模型）**：
+- `tools/bake_grey_hull.gd`：加载 `gs_001.glb` → 取 `Object_16` 的 albedo（4096² atlas）→ 解压 → 2048 重采样 → 按 HSV 三分类改色 → 存 `assets/rv/gs001_hull_grey.png`
+  - 橙色车漆 / 锈迹 / 泥点 → 暖灰白 `l = 0.12 + 0.58*v`（封顶 0.62）
+  - 米色腰线（车侧那条通长亮条）→ 金色 `(0.80,0.61,0.26)*k`
+  - 车窗 / 黑胶条 / 镀铬 / 车灯 / 车牌 → 原样不动
+- `main._apply_hull_skin()`：`Object_16` 逐 surface 拿 `get_active_material().duplicate()`，换 albedo 贴图，`roughness≥0.84`、`metallic 0.08`（喷漆板不是镜面钢板）
+- 尾门两块装甲门板从 `Color(0.86,0.62,0.15)` 改成灰白（`0.66,0.65,0.62` / `0.58,0.57,0.545`）——否则新车身上会挂一块黄塑料板
+- 新增 `--shotbus`：3/4 侧前方机位（`rv + (7.6,3.1,-11.2)` 看 `(0,1.55,0.4)`，fov 38），专门验收整车涂装
+
+**踩的两个坑**：
+1. glb 里的贴图是 VRAM 压缩格式，`Image.get_pixel()` 直接报 `Can't get_pixel() on compressed image`；而且这个错是**逐像素**报的，我把 stderr 重定向进文件，几分钟就写出了 **830MB 的 log**，进程还卡在循环里。教训：先 `img.decompress()`；跑这种逐像素脚本时 stderr 直接丢 `$null`，别落盘。
+2. 第一版封顶 0.72，出图偏纯白（黄昏直射下发亮），读成"新校车"。压到 0.62 + 保留原图脏污层次才像废土里跑了两年的车。
+
+**验收**：`--shotbus` 出 `bus2.png`（车头 3/4：灰白车身 + 金色侧腰线 + 金色车头箭头 + 灰色尾门），`--drive --jump=20 --hour=17` 出 `bus3.png`（正常追车镜头），0 ERROR；`--check-only` main.gd EXIT=0。
+
+**下一刀**：尸潮人海密度（只在停车迎战时临时上调），或 TapTap 上架硬缺口——工程至今没有 Android 导出预设。

@@ -57,8 +57,18 @@
 1. ~~车顶黑旗 + 车顶货箱~~：已落地（车尾 `RoofFlag` 黑旗 + 车头车顶货架三箱），见 `--shotflag`
 2. ~~左侧竖排四圆钮~~：已落地（`FacGlyph` + 建造/升级跳卡 + 仓库物资明细 + 任务簿），见 `--shotfac --shotstorage`
 3. ~~车顶堡垒升级大卡~~：已落地（`open_roof_card`，Lv.N→N+1 + 攻击/射速/减伤三行 + 升级钮），见 `--shotroofcard`
-4. **车壳涂装**：现在是亮黄车身，原图是灰白装甲 + 金条。要改需走贴图重绘，属单独一刀，先不动 ← 下一刀
+4. ~~车壳涂装~~：已落地（`tools/bake_grey_hull.gd` 离线把 glb 内嵌的橙黄大巴漆重绘成暖灰白装甲 + 金腰线，`main._apply_hull_skin()` 只做材质替换），见 `--shotbus`
 5. 尸潮密度：原图是上百只的人海，现在单波十几只，受同屏性能约束，只在"停车迎战"时临时上调
+
+### 涂装这一刀的具体做法（可复用）
+
+- glb 里的贴图在导入时是 VRAM 压缩格式，`Image.get_pixel()` 会直接报错，**必须先 `img.decompress()`**
+- 原厂贴图是一张 4096² 的 atlas（车身四面 + 车顶 + 内饰件拼在一起），所以按 HSV 分类改色，而不是整张染色：
+  - 橙色车漆 / 锈迹 / 泥点（`s>=0.26, h∈(0,0.17)`）→ 暖灰白 `l = 0.12+0.58*v`（封顶 0.62，白得干净会读成新校车）
+  - 米色腰线（`v>0.80, s∈(0.10,0.50), h∈(0.06,0.18)`）→ 金色 `(0.80,0.61,0.26)*k`
+  - 车窗、黑胶条、镀铬、车灯、车牌：原样保留（它们是"车"的识别点）
+- 改完立刻要连带改的：尾门两块装甲门板（原来跟着橙漆走 `Color(0.86,0.62,0.15)`，会变成车身上一块黄塑料）
+- 生成物 `assets/rv/gs001_hull_grey.png` 必须跑一次 `--editor --quit` 导入，否则 `ResourceLoader.exists()` 为 false、车身退回橙黄
 
 ---
 
@@ -77,6 +87,8 @@
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --shotfac --shotstorage --shot="...\fac.png"
 # 车顶堡垒升级大卡（Lv.2→Lv.3 的中间态最能看出三行数值）
 & $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=17 --roof=2 --shotfac --shotroofcard --shot="...\roofcard.png"
+# 整车涂装（3/4 侧前方机位，对应参考图第 1 格）
+& $g --path D:\Projects\z-world\godot -- --drive --jump=20 --nostory --hour=16 --shotbus --shot="...\bus.png"
 ```
 
 新增 PNG 素材后必须跑一次导入，否则 `ResourceLoader.exists()` 为 false、立绘直接不显示：
