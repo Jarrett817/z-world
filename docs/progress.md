@@ -1933,3 +1933,22 @@ AGENTS.md 的硬规矩是"升级/收获必须看得见"，但车况一直只是 
 **验收**：`--check-only` hud/main 均 EXIT=0；截帧 `fac1.png`（四圆钮 + 设施面板）、`fac2.png`（再开物资明细：负重 52/160、超重提示），0 ERROR。
 
 **下一刀**：车顶堡垒 Lv.N→N+1 升级大卡（第 5 格）→ 车壳灰白装甲涂装（重绘贴图，单独一刀）。
+
+## 2026-12-31（四）· 车顶堡垒升级大卡（参考图第 5 格）+ 一个三级封顶的老 bug
+
+**大卡**（`hud.open_roof_card` / `_refresh_roof_card`）：
+- 右下角 460×494 暗底金边面板，标题「车顶堡垒 · 哨位掩体·车顶火力」+ 关闭
+- `FacGlyph` 新增 kind 4：机枪塔图标（转台 + 枪管 + 护盾，按控件尺寸等比缩放，不赌字体）
+- Lv.N → Lv.N+1 大字；三行数值全部读真实系数：攻击力 `roof_atk_pct`、射速 `roof_rate_pct`、减伤 `roof_cover_pct`，左边灰色显示当前、右边金色显示升级后
+- 底部橙金升级按钮（买得起才亮），下面一句提示：满级 / 建材还差多少 / 升级后立刻补一段工事
+- 设施列表里「车顶堡垒」那行按钮改成「查看 ·N建材」打开大卡，其余设施仍是一键升级；面板收起时大卡一起收起；升完级 `refresh_roof_card()` 自动刷新
+
+**把"射速""防御"两条真的接进玩法**（否则大卡就是在报假数）：
+- `main.roof_rate_mult()`：+6%/级，`player._try_fire` 里 `fire_cd = fire_interval / rate`，只在 `Mode.SUNROOF` 吃
+- `main.roof_cover_mult()`：-5%/级，`player.take_damage` 里在 `Mode.SUNROOF` 时乘上，等于车顶护板替你挡掉一部分
+
+**顺手修的老 bug**：`data/facilities.json` 里 `roof` / `armor` 的 `max_level` 写的是 3，但 `detail` 有 4 条（未改装 / 一级 / 二级 / 三级）。按 `lv >= max_level-1` 判满级，**三级那档永远升不到**——面板一直显示"已满级"于二级、`+20%` 卡死，而文档写的是三级 +30%。改成 `max_level: 4`（materials 本来就是 [7,10,14] 三档，正好对上）。HUD 等级圆点改画 `max_level-1` 档，未改装时三个空心点。
+
+**验收**：`--check-only` hud/main/player 全 EXIT=0；`--roof=2 --shotfac --shotroofcard` 出 `roofcard3.png`（Lv.2 → Lv.3、+20%→+30% / +12%→+18% / 10%→15%、建材还差 10 按钮置灰）；`--roof=3` 出 `roofcard1.png`（已满级态 + 三行最终值）；`--shotcombat --roof=3` 0 ERROR。
+
+**下一刀**：车壳灰白装甲 + 金条涂装（`docs/art-direction.md` 第四节第 4 条）。

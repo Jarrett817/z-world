@@ -954,7 +954,11 @@ func _try_fire() -> void:
 	if reload_t > 0.0:
 		return
 	_ammo_map[_gun_order[_gun_idx]] -= 1
-	fire_cd = float(cfg["fire_interval"])
+	# 射速：车顶工事让哨位换弹/复位更快（roof_rate_mult 每级 +6%），地面与车内不吃这个加成
+	var rate := 1.0
+	if mode == Mode.SUNROOF:
+		rate = main_node.roof_rate_mult()
+	fire_cd = float(cfg["fire_interval"]) / rate
 	_recoil = float(cfg["recoil"])
 	# 开火上抬累积 + 镜头轻抖 + 抛壳
 	_kick = minf(_kick + float(_anim_cfg.get("kick_pitch", 0.018)), float(_anim_cfg.get("kick_max", 0.10)))
@@ -1025,6 +1029,9 @@ func _finish_reload() -> void:
 		main_node.hud.toast("备弹打光了，回营地复装或搜刮弹药箱")
 
 func take_damage(amount: float, from := Vector3.ZERO) -> void:
+	# 车顶工事护板：站在车顶哨位时挡掉一部分伤害（main.roof_cover_mult，随堡垒等级走）
+	if mode == Mode.SUNROOF:
+		amount *= main_node.roof_cover_mult()
 	hp = maxf(0.0, hp - amount)
 	main_node.sfx.play("player_hurt", 1.0, 0.08, -3.0)
 	main_node.add_trauma(0.35)

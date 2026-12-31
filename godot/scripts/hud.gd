@@ -43,6 +43,14 @@ class FacGlyph:
 				draw_line(c + Vector2(-4, -4), c + Vector2(5, -4), col, 2.0)
 				draw_line(c + Vector2(-4, 2), c + Vector2(5, 2), col, 2.0)
 				draw_line(c + Vector2(-4, 8), c + Vector2(3, 8), col, 2.0)
+			4:  # 车顶堡垒：机枪塔（转台 + 枪管 + 护盾）
+				var k := minf(size.x, size.y)
+				var u := k / 96.0
+				draw_rect(Rect2(c + Vector2(-22, 18) * u, Vector2(44, 14) * u), col, false, 2.5 * u)
+				draw_line(c + Vector2(0, 18) * u, c + Vector2(0, -6) * u, col, 3.0 * u)
+				draw_rect(Rect2(c + Vector2(-14, -12) * u, Vector2(28, 22) * u), col, false, 2.5 * u)
+				draw_line(c + Vector2(10, -8) * u, c + Vector2(38, -14) * u, col, 5.0 * u)
+				draw_line(c + Vector2(38, -14) * u, c + Vector2(44, -14) * u, col, 3.0 * u)
 
 ## 动态虚拟摇杆：手指在 touch_zone 内任意位置按下，底盘就在落点出现；多指按 index 区分
 ## 输出 -1..1 向量（推满自动奔跑由 player 判定）
@@ -122,6 +130,12 @@ var _facility_cards: Array = []         # 每张设施卡的 {node,id,lv,maxlv,c
 var _fac_scroll: ScrollContainer
 var _storage_panel: Panel               # 仓库圆钮打开：物资明细（负重口径同 main.carry_weight）
 var _storage_rows: VBoxContainer
+var _roof_card: Panel                   # 第 5 格：车顶堡垒 Lv.N → Lv.N+1 升级大卡
+var _roof_card_rows: VBoxContainer
+var _roof_card_lv: Label
+var _roof_card_icon: FacGlyph
+var _roof_card_up: Button
+var _roof_card_tip: Label
 var tutorial_panel: PanelContainer   # 开局引导条（驾驶/驻车/搜刮/营地）
 var tutorial_label: Label
 var interact_label: Label            # 步行靠近搜刮点时的 E 提示
@@ -690,6 +704,38 @@ func build(rv_node: Node) -> void:
 	_storage_rows = VBoxContainer.new()
 	_storage_rows.add_theme_constant_override("separation", 8)
 	st_margin.add_child(_storage_rows)
+
+	# 参考图第 5 格：车顶堡垒升级大卡（右下角弹出，Lv.N → Lv.N+1 + 三行数值 + 升级钮）
+	_roof_card = Panel.new()
+	_roof_card.anchor_left = 1.0
+	_roof_card.anchor_right = 1.0
+	_roof_card.anchor_top = 1.0
+	_roof_card.anchor_bottom = 1.0
+	_roof_card.offset_left = -486.0
+	_roof_card.offset_right = -26.0
+	_roof_card.offset_top = -534.0
+	_roof_card.offset_bottom = -40.0
+	var rsb := StyleBoxFlat.new()
+	rsb.bg_color = Color(0.10, 0.085, 0.07, 0.97)
+	rsb.set_border_width_all(2)
+	rsb.border_color = Color(0.91, 0.53, 0.18, 0.8)
+	rsb.set_corner_radius_all(12)
+	rsb.shadow_color = Color(0, 0, 0, 0.45)
+	rsb.shadow_size = 10
+	_roof_card.add_theme_stylebox_override("panel", rsb)
+	_roof_card.visible = false
+	_roof_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_roof_card)
+	var rc_margin := MarginContainer.new()
+	rc_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rc_margin.add_theme_constant_override("margin_left", 18)
+	rc_margin.add_theme_constant_override("margin_right", 18)
+	rc_margin.add_theme_constant_override("margin_top", 14)
+	rc_margin.add_theme_constant_override("margin_bottom", 14)
+	_roof_card.add_child(rc_margin)
+	_roof_card_rows = VBoxContainer.new()
+	_roof_card_rows.add_theme_constant_override("separation", 10)
+	rc_margin.add_child(_roof_card_rows)
 
 	# 交互提示：步行靠近搜刮点时出现（不挡底部操作条）
 	interact_label = _label("", 18, ACCENT)
@@ -2182,6 +2228,8 @@ func set_facilities_visible(v: bool) -> void:
 		facility_dots_root.visible = v
 	if not v and _storage_panel != null:
 		_storage_panel.visible = false
+	if not v and _roof_card != null:
+		_roof_card.visible = false
 	if v:
 		_refresh_facilities()
 
@@ -2287,8 +2335,9 @@ func _refresh_facilities() -> void:
 		var top := HBoxContainer.new()
 		top.add_theme_constant_override("separation", 10)
 		var dots := ""
-		for i in max_lv:
-			dots += "●" if i <= lv else "○"
+		# max_level 含"未改装"这一级，所以圆点只画 max_level-1 档（车顶/装甲都是 3 档）
+		for i in maxi(1, max_lv - 1):
+			dots += "●" if i < lv else "○"
 		var head := _label("%s %s" % [String(f.get("name", "")), dots], 16, ACCENT)
 		head.custom_minimum_size = Vector2(128, 0)
 		top.add_child(head)
@@ -2309,7 +2358,13 @@ func _refresh_facilities() -> void:
 			up_cost = int(costs[lv])
 			var ub := _facility_button("%s ·%d建材" % [String(f.get("upgrade", {}).get("label", "升级")), up_cost], main.materials >= up_cost)
 			ub.custom_minimum_size = Vector2(118, 0)
-			ub.pressed.connect(main.facility_upgrade.bind(id))
+			# 车顶堡垒不走一键升级：打开第 5 格那张 Lv.N → Lv.N+1 大卡，看清楚三行数值再确认
+			if id == "roof":
+				ub.text = "查看 ·%d建材" % up_cost
+				ub.disabled = false
+				ub.pressed.connect(open_roof_card)
+			else:
+				ub.pressed.connect(main.facility_upgrade.bind(id))
 			top.add_child(ub)
 		else:
 			var max_lab := _label("已满级", 13, TEXT_DIM)
@@ -2470,6 +2525,123 @@ func _facility_button(text: String, enabled: bool) -> Button:
 	b.modulate = Color(1, 1, 1, 1 if enabled else 0.7)
 	return b
 
+## 第 5 格：车顶堡垒升级大卡。数值全部读 main 的真实系数（改平衡只改 main 的 roof_*_pct）
+func open_roof_card() -> void:
+	_roof_card.visible = true
+	_refresh_roof_card()
+
+func close_roof_card() -> void:
+	if _roof_card != null:
+		_roof_card.visible = false
+
+func refresh_roof_card() -> void:
+	if _roof_card != null and _roof_card.visible:
+		_refresh_roof_card()
+
+func _refresh_roof_card() -> void:
+	for c in _roof_card_rows.get_children():
+		c.queue_free()
+	var main: Node = rv.main_node
+	var f: Dictionary = {}
+	for it in main.facilities_data.get("facilities", []):
+		if String(it.get("id", "")) == "roof":
+			f = it
+			break
+	if f.is_empty():
+		return
+	var lv := int(main.facility_levels.get("roof", 0))
+	var max_lv := int(f.get("max_level", 4))
+	var full := lv >= max_lv - 1
+	var nx := mini(lv + 1, max_lv - 1)
+	# 标题行 + 关闭
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	var t := _label("车顶堡垒", 20, ACCENT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(t)
+	head.add_child(_label("哨位掩体 · 车顶火力", 12, TEXT_DIM))
+	var cls := _facility_button("关闭", true)
+	cls.pressed.connect(close_roof_card)
+	head.add_child(cls)
+	_roof_card_rows.add_child(head)
+	# 炮塔图标
+	var icon_wrap := CenterContainer.new()
+	_roof_card_icon = FacGlyph.new()
+	_roof_card_icon.kind = 4
+	_roof_card_icon.custom_minimum_size = Vector2(180, 104)
+	_roof_card_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_wrap.add_child(_roof_card_icon)
+	_roof_card_rows.add_child(icon_wrap)
+	# 等级：Lv.N → Lv.N+1
+	var lv_row := HBoxContainer.new()
+	lv_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lv_row.add_theme_constant_override("separation", 10)
+	lv_row.add_child(_label("Lv.%d" % lv, 26, TEXT_MAIN))
+	if full:
+		lv_row.add_child(_label("已满级", 18, TEXT_DIM))
+	else:
+		lv_row.add_child(_label("→", 24, ACCENT))
+		lv_row.add_child(_label("Lv.%d" % (lv + 1), 26, ACCENT))
+	_roof_card_rows.add_child(lv_row)
+	# 三行数值：当前 → 升级后（同一套百分比公式，减伤是负数所以不带 +）
+	var stats := [
+		["攻击力", "+%d%%" % main.roof_atk_pct(lv), "+%d%%" % main.roof_atk_pct(nx)],
+		["射速", "+%d%%" % main.roof_rate_pct(lv), "+%d%%" % main.roof_rate_pct(nx)],
+		["减伤", "%d%%" % main.roof_cover_pct(lv), "%d%%" % main.roof_cover_pct(nx)],
+	]
+	for s in stats:
+		var row := HBoxContainer.new()
+		var k := _label(String(s[0]), 15, TEXT_DIM)
+		k.custom_minimum_size = Vector2(96, 0)
+		row.add_child(k)
+		var cur := _label(String(s[1]), 15, TEXT_DIM)
+		cur.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cur.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(cur)
+		if not full:
+			row.add_child(_label("→", 15, TEXT_DIM))
+			var val2 := _label(String(s[2]), 18, ACCENT)
+			val2.custom_minimum_size = Vector2(72, 0)
+			val2.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			row.add_child(val2)
+		_roof_card_rows.add_child(row)
+	# 说明 + 消耗
+	_roof_card_tip = _label("", 12, TEXT_DIM)
+	_roof_card_tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_roof_card_rows.add_child(_roof_card_tip)
+	# 升级按钮
+	var cost := 0
+	if not full:
+		var costs: Array = f.get("upgrade", {}).get("materials", [])
+		cost = int(costs[lv])
+	var can: bool = (not full) and int(main.materials) >= cost
+	_roof_card_up = Button.new()
+	_roof_card_up.text = "已满级" if full else "升级 · %d 建材" % cost
+	_roof_card_up.custom_minimum_size = Vector2(0, 46)
+	_roof_card_up.add_theme_font_size_override("font_size", 18)
+	var ub := StyleBoxFlat.new()
+	ub.bg_color = Color(0.78, 0.44, 0.14, 0.96) if can else Color(0.24, 0.20, 0.17, 0.9)
+	ub.set_border_width_all(2)
+	ub.border_color = Color(1.0, 0.78, 0.34, 0.95) if can else Color(0.5, 0.44, 0.36, 0.5)
+	ub.set_corner_radius_all(8)
+	_roof_card_up.add_theme_stylebox_override("normal", ub)
+	var ubh := ub.duplicate() as StyleBoxFlat
+	ubh.bg_color = Color(0.88, 0.52, 0.18, 1.0) if can else ub.bg_color
+	_roof_card_up.add_theme_stylebox_override("hover", ubh)
+	_roof_card_up.add_theme_stylebox_override("pressed", ubh)
+	_roof_card_up.add_theme_stylebox_override("disabled", ub)
+	_roof_card_up.add_theme_color_override("font_color", Color(0.09, 0.07, 0.05) if can else TEXT_DIM)
+	_roof_card_up.disabled = not can
+	_roof_card_up.pressed.connect(func() -> void: rv.main_node.facility_upgrade("roof"))
+	_roof_card_rows.add_child(_roof_card_up)
+	# 提示文字：满级 / 建材不够 / 弹药提醒
+	if full:
+		_roof_card_tip.text = "车顶堡垒已升到顶：哨位攻击 +%d%%、射速 +%d%%、减伤 %d%%。" % [main.roof_atk_pct(lv), main.roof_rate_pct(lv), main.roof_cover_pct(lv)]
+	elif not can:
+		_roof_card_tip.text = "建材还差 %d，先去搜刮路边废车。" % maxi(0, cost - int(main.materials))
+	else:
+		_roof_card_tip.text = "升级后工事平台立刻补一段上去，回到车顶（T）就能站进新哨位。"
 func set_crew(members: Array) -> void:
 	for c in crew_rows.get_children():
 		c.queue_free()

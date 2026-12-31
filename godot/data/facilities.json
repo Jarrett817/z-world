@@ -4,7 +4,7 @@
 	  "id": "roof",
 	  "name": "车顶堡垒",
 	  "desc": "把车顶改成防御工事，哨位有掩体，站在车顶开枪更准更稳",
-	  "max_level": 3,
+	  "max_level": 4,
 	  "upgrade": { "label": "加筑工事", "materials": [7, 10, 14] },
 	  "detail": [
 		"未改装：车顶只有护栏和光伏棚，哨位裸奔",
@@ -17,7 +17,7 @@
 	  "id": "armor",
 	  "name": "车身装甲板",
 	  "desc": "焊上钢板，车尾三段装甲逐级长出来，车身更抗打",
-	  "max_level": 3,
+	  "max_level": 4,
 	  "upgrade": { "label": "焊接装甲", "materials": [6, 9, 12] },
 	  "detail": [
 		"未改装：车身承受全部撞击伤害",

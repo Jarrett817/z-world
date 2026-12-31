@@ -366,6 +366,7 @@ var _shot_roof_lv := -1     # --roof=0..3：截帧时强制车顶堡垒等级（
 var _shot_roof_cam := false # --shotroof：截帧专用车顶俯视角（看整片车顶工事）
 var _shot_flag_cam := false # --shotflag：截帧专用车尾侧拍（看黑旗与车顶货箱）
 var _shot_storage := false  # --shotstorage：截帧时开物资明细（配 --shotfac）
+var _shot_roof_card := false # --shotroofcard：截帧时打开车顶堡垒升级大卡（配 --shotfac）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
@@ -434,6 +435,8 @@ func _ready() -> void:
 			_shot_flag_cam = true
 		elif a == "--shotstorage":
 			_shot_storage = true
+		elif a == "--shotroofcard":
+			_shot_roof_card = true
 		elif a.begins_with("--shotstory="):
 			_shot_story_id = a.trim_prefix("--shotstory=")
 		elif a == "--shotquest":
@@ -1129,6 +1132,8 @@ func _process(delta: float) -> void:
 				hud.set_facilities_visible(true)
 				if _shot_storage:
 					hud.show_storage_panel(true)
+				if _shot_roof_card:
+					hud.open_roof_card()
 				_shot_at = 1.5
 				_shot_t = 0.0
 				return
@@ -1864,6 +1869,7 @@ func facility_upgrade(id: String) -> void:
 	hud.toast("%s 已升级" % String(f.get("name", "")))
 	hud.update_stats(self)
 	hud.refresh_facilities()
+	hud.refresh_roof_card()
 
 # ---------- 数值 ----------
 ## 士气系数：50 为中轴，高士气增益、低士气惩罚（0.8 ~ 1.2）
@@ -1877,6 +1883,24 @@ func armor_mult() -> float:
 ## 车顶堡垒火力系数：站在车顶（SUNROOF 卧姿哨位）开枪时每级 +10% 伤害，3 级 +30%
 func roof_combat_mult() -> float:
 	return 1.0 + 0.10 * float(facility_levels.get("roof", 0))
+
+## 车顶堡垒射速系数：哨位每级快 6%，3 级 +18%（只用开火间隔缩小实现，地面/车内不吃）
+func roof_rate_mult() -> float:
+	return 1.0 + 0.06 * float(facility_levels.get("roof", 0))
+
+## 车顶堡垒护板减伤：站在车顶时每级少挨 5% 伤害，3 级 15%（护板把你半挡住）
+func roof_cover_mult() -> float:
+	return 1.0 - 0.05 * float(facility_levels.get("roof", 0))
+
+## 三行升级数值的百分比（HUD 大卡直接显示这三个数，改系数只改这里）
+func roof_atk_pct(lv: int) -> int:
+	return int(round(10.0 * float(lv)))
+
+func roof_rate_pct(lv: int) -> int:
+	return int(round(6.0 * float(lv)))
+
+func roof_cover_pct(lv: int) -> int:
+	return int(round(5.0 * float(lv)))
 
 ## 开局引导：驾驶 → 驻车 → 下车搜刮 → 回营地休整，每步等到玩家动作或超时兜底
 func _update_tutorial(delta: float) -> void:
