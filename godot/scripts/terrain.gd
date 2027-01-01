@@ -13,6 +13,11 @@ const RAIL_SEG := 4.0
 
 var _main: Node3D
 var _mats: Array[Material] = []
+
+func _road_profile(z: float) -> Dictionary:
+	if _main != null and _main.has_method("road_profile_at"):
+		return _main.road_profile_at(z)
+	return {"class": "highway", "half": ROAD_HALF, "urban": 0.0, "mountain": 0.0, "city": 0.0, "town": 0.0}
 var _noise_albedo: NoiseTexture2D   # 细节噪声（三平面）：暗部到亮部的表面斑驳
 var _noise_rough: NoiseTexture2D    # 粗糙度噪声：同一噪声源的不同重映射，干湿颗粒感分层
 var _noise_normal: NoiseTexture2D   # 程序化法线：柏油/碎石/混凝土近景颗粒感
@@ -134,16 +139,16 @@ func _surface_arrays(index: int, start_z: float) -> Array:
 			gxs.append_array(PackedFloat32Array([450.0, 500.0, 600.0]))
 			return _band(start_z, 0.0, 0.0, -0.3, false, 1, gxs)
 		1:
-			return _band(start_z, -ROAD_HALF - 16.0, -ROAD_HALF, -0.05, false, 2)
+			return _band(start_z, -ROAD_HALF - 16.0, -ROAD_HALF, -0.05, false, 2, PackedFloat32Array(), 2)
 		2:
-			return _band(start_z, ROAD_HALF, ROAD_HALF + 16.0, -0.05, false, 2)
+			return _band(start_z, ROAD_HALF, ROAD_HALF + 16.0, -0.05, false, 2, PackedFloat32Array(), 3)
 		3:
-			# 柏油必须连续；横向细分只用于车辙与修补斑块顶点色
-			return _band(start_z, -ROAD_HALF, ROAD_HALF, 0.0, false, 8)
+			# 柏油必须连续；横向细分只用于车辙与修补斑块顶点色；宽度随城/镇/山路段变化
+			return _band(start_z, -ROAD_HALF, ROAD_HALF, 0.0, false, 8, PackedFloat32Array(), 1)
 		4:
-			return _band(start_z, -ROAD_HALF + 0.35, -ROAD_HALF + 0.65, 0.02, false)
+			return _band(start_z, -ROAD_HALF + 0.35, -ROAD_HALF + 0.65, 0.02, false, 1, PackedFloat32Array(), 4)
 		5:
-			return _band(start_z, ROAD_HALF - 0.65, ROAD_HALF - 0.35, 0.02, false)
+			return _band(start_z, ROAD_HALF - 0.65, ROAD_HALF - 0.35, 0.02, false, 1, PackedFloat32Array(), 5)
 		6:
 			return _band(start_z, -0.12, 0.12, 0.02, true)
 		7:
@@ -183,8 +188,9 @@ func _surface_arrays(index: int, start_z: float) -> Array:
 			# 路侧结构细节：路缘石、排水沟、路面接缝、护栏螺栓、轮廓桩，合并单 surface
 			return _road_structure(start_z)
 		23, 24:
-			# 四车道分隔虚线：把 14m 路面切成三条 3.5m 车道，消除"跑马场"空旷感
-			return _band(start_z, -3.62 if index == 23 else 3.38, -3.38 if index == 23 else 3.62, 0.02, true)
+			# 多车道分隔虚线：只在公路/城区主干道保留；乡镇与山路是窄双车道，不画多余车道线
+			return _band(start_z, -3.62 if index == 23 else 3.38, -3.38 if index == 23 else 3.62,
+				0.02, true, 1, PackedFloat32Array(), 6, true)
 		_:
 			return _road_structure(start_z)
 
@@ -305,7 +311,8 @@ func set_atmosphere(cfg: Dictionary) -> void:
 ## 生成一条沿路弯曲的条带（x0/x1 为相对路中心的横向范围，nx 为横向细分数）
 ## 顶点叠加确定性多频噪声色，做出柏油/泥地旧化斑驳，避免纯色塑料感
 ## xs 非空时改用给定 x 断点（大地带用），顶点叠加 side_elev 地势（山坡/海床）
-func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx := 1, xs := PackedFloat32Array()) -> Array:
+func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx := 1,
+		xs := PackedFloat32Array(), road_mode := 0, lane_only := false) -> Array:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -315,10 +322,13 @@ func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx 
 	var enx := xs.size() - 1 if use_xs else nx
 	for i in steps:
 		var za := start_z - i * SEG_LEN
+		var zb := start_z - (i + 1) * SEG_LEN
+		var mid_profile := _road_profile((za + zb) * 0.5)
+		if lane_only and not (String(mid_profile.get("class", "highway")) in ["highway", "city"]):
+			continue
 		# 虚线相位使用世界坐标，流式重建后图案不跳动
 		if dashed and fposmod(za, DASH_PERIOD) > DASH_LEN:
 			continue
-		var zb := start_z - (i + 1) * SEG_LEN
 		var cxa: float = _main.road_x(za)
 		var cxb: float = _main.road_x(zb)
 		var gya: float = _main.ground_y(za)
@@ -327,21 +337,33 @@ func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx 
 		var yb: float = gyb + y_off
 		var zone_a: String = _main.zone_at(za) if use_xs else ""
 		var zone_b: String = _main.zone_at(zb) if use_xs else ""
+		var pa := _road_profile(za)
+		var pb := _road_profile(zb)
+		var ha: float = float(pa.get("half", ROAD_HALF))
+		var hb: float = float(pb.get("half", ROAD_HALF))
 		var row_a: int = verts.size()
 		for j in enx + 1:
-			var xx: float = xs[j] if use_xs else lerpf(x0, x1, float(j) / nx)
+			var t := float(j) / nx
+			var xx: float = xs[j] if use_xs else _road_offset(x0, x1, t, road_mode, ha)
 			var x: float = xx if use_xs else cxa + xx
 			var height: float = _main.ground_height_c(x, za, gya, cxa, zone_a) - 0.02 if use_xs else ya
+			var col := _mottle(x, za, zone_a, use_xs)
+			if road_mode == 2 or road_mode == 3:
+				col = col.lerp(Color(0.56, 0.49, 0.38), float(pa.get("mountain", 0.0)) * 0.58)
 			verts.append(Vector3(x, height, za))
 			normals.append(Vector3.UP)
-			colors.append(_mottle(x, za, zone_a, use_xs))
+			colors.append(col)
 		for j in enx + 1:
-			var xx: float = xs[j] if use_xs else lerpf(x0, x1, float(j) / nx)
+			var t := float(j) / nx
+			var xx: float = xs[j] if use_xs else _road_offset(x0, x1, t, road_mode, hb)
 			var x: float = xx if use_xs else cxb + xx
 			var height: float = _main.ground_height_c(x, zb, gyb, cxb, zone_b) - 0.02 if use_xs else yb
+			var col := _mottle(x, zb, zone_b, use_xs)
+			if road_mode == 2 or road_mode == 3:
+				col = col.lerp(Color(0.56, 0.49, 0.38), float(pb.get("mountain", 0.0)) * 0.58)
 			verts.append(Vector3(x, height, zb))
 			normals.append(Vector3.UP)
-			colors.append(_mottle(x, zb, zone_b, use_xs))
+			colors.append(col)
 		for j in enx:
 			var a := row_a + j
 			var b := row_a + j + 1
@@ -349,6 +371,11 @@ func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx 
 			var d := row_a + (enx + 1) + j
 			indices.append(a); indices.append(c); indices.append(b)
 			indices.append(a); indices.append(d); indices.append(c)
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		colors.append_array([Color.WHITE, Color.WHITE, Color.WHITE])
+		indices.append_array([0, 1, 2])
 	# 按实际三角形累加顶点法线，坡面光照不再沿用固定竖直法线
 	normals.fill(Vector3.ZERO)
 	for k in range(0, indices.size(), 3):
@@ -370,6 +397,24 @@ func _band(start_z: float, x0: float, x1: float, y_off: float, dashed: bool, nx 
 	arr[Mesh.ARRAY_COLOR] = colors
 	arr[Mesh.ARRAY_INDEX] = indices
 	return arr
+
+## 动态道路横断面：mode 1=路面，2/3=左右路肩，4/5=左右边线，6=车道虚线（随路宽缩放）
+func _road_offset(x0: float, x1: float, t: float, mode: int, half_w: float) -> float:
+	match mode:
+		1:
+			return lerpf(-half_w, half_w, t)
+		2:
+			return lerpf(-half_w - 16.0, -half_w, t)
+		3:
+			return lerpf(half_w, half_w + 16.0, t)
+		4:
+			return lerpf(-half_w + 0.35, -half_w + 0.65, t)
+		5:
+			return lerpf(half_w - 0.65, half_w - 0.35, t)
+		6:
+			return lerpf(x0, x1, t) * (half_w / ROAD_HALF)
+		_:
+			return lerpf(x0, x1, t)
 
 ## 低对比多频色块：保留手绘式明暗变化，不让高频脏噪声盖过卡通色板
 ## 公路带内保留轻量轮迹与修补斑块，重建时同位置颜色不变
@@ -578,11 +623,16 @@ func _rail(start_z: float, side: float) -> Array:
 	for i in steps:
 		var za := start_z - i * RAIL_SEG
 		var zb := za - RAIL_SEG
-		# 每 15 段留一处缺口（损毁护栏，末世感）；岔口与回接口的横梁、立柱一起断开
-		var broken: bool = fmod(float(i) + (1.0 if side > 0.0 else 7.0), 15.0) == 0.0 \
-			or _main.junction_gap((za + zb) * 0.5, side)
-		var xa: float = _main.road_x(za) + side * RAIL_OFFSET
-		var xb: float = _main.road_x(zb) + side * RAIL_OFFSET
+		var zmid := (za + zb) * 0.5
+		var prof := _road_profile(zmid)
+		var rail_offset: float = float(prof.get("half", ROAD_HALF)) + 1.9
+		# 城区/乡镇街道不设公路波形护栏；每 15 段留损毁缺口，岔口与回接口也断开
+		var urban_rail_gap := float(prof.get("urban", 0.0)) >= 0.55
+		var broken: bool = urban_rail_gap \
+			or fmod(float(i) + (1.0 if side > 0.0 else 7.0), 15.0) == 0.0 \
+			or _main.junction_gap(zmid, side)
+		var xa: float = _main.road_x(za) + side * rail_offset
+		var xb: float = _main.road_x(zb) + side * rail_offset
 		if not broken:
 			_extrude_box(verts, normals, indices,
 				Vector3(xa, _main.ground_y(za) + 0.72, za),
@@ -591,6 +641,10 @@ func _rail(start_z: float, side: float) -> Array:
 			_extrude_box(verts, normals, indices,
 				Vector3(xa, _main.ground_y(za) + 0.425, za + 0.15),
 				Vector3(xa, _main.ground_y(za) + 0.425, za - 0.15), 0.12, 0.85)
+	if verts.is_empty():
+		verts.append_array([Vector3(0, -500, 0), Vector3(1, -500, 0), Vector3(0, -500, 1)])
+		normals.append_array([Vector3.UP, Vector3.UP, Vector3.UP])
+		indices.append_array([0, 1, 2])
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
@@ -836,6 +890,7 @@ func _road_structure(start_z: float) -> Array:
 	var steps := int(SPAN / SEG_LEN)
 	var curb_col := Color(0.5, 0.49, 0.45)
 	var gutter_col := Color(0.065, 0.07, 0.075)
+	var sidewalk_col := Color(0.43, 0.42, 0.39)
 	for i in steps:
 		var za: float = start_z - float(i) * SEG_LEN
 		var zb: float = za - SEG_LEN
@@ -843,46 +898,70 @@ func _road_structure(start_z: float) -> Array:
 		var rxb: float = _main.road_x(zb)
 		var gya: float = _main.ground_y(za)
 		var gyb: float = _main.ground_y(zb)
+		var pa := _road_profile(za)
+		var pb := _road_profile(zb)
+		var ha: float = float(pa.get("half", ROAD_HALF))
+		var hb: float = float(pb.get("half", ROAD_HALF))
+		var urban_w: float = (float(pa.get("urban", 0.0)) + float(pb.get("urban", 0.0))) * 0.5
+		var mountain_w: float = (float(pa.get("mountain", 0.0)) + float(pb.get("mountain", 0.0))) * 0.5
+		var hmid := (ha + hb) * 0.5
+		var cz := (za + zb) * 0.5
+		var cz_len := absf(za - zb)
 		for side: float in [-1.0, 1.0]:
-			# 排水沟：路沿内侧一条潮湿暗带
-			_append_quad(verts, normals, colors, indices,
-				Vector3(rxa + side * (ROAD_HALF - 0.62), gya + 0.022, za),
-				Vector3(rxb + side * (ROAD_HALF - 0.62), gyb + 0.022, zb), 0.16, gutter_col)
-			# 路缘石：沿路连续的浅色石条，把柏油和路肩分开
-			var cx: float = rxa + side * (ROAD_HALF + 0.17)
-			var cx2: float = rxb + side * (ROAD_HALF + 0.17)
-			var cz := (za + zb) * 0.5
-			var cz_len := absf(za - zb)
-			_append_cuboid(verts, normals, colors, indices,
-				Vector3((cx + cx2) * 0.5, (gya + gyb) * 0.5 + 0.055, cz),
-				Vector3(0.32, 0.22, cz_len), curb_col)
+			if mountain_w < 0.55:
+				# 排水沟：路沿内侧一条潮湿暗带
+				_append_quad(verts, normals, colors, indices,
+					Vector3(rxa + side * (ha - 0.62), gya + 0.022, za),
+					Vector3(rxb + side * (hb - 0.62), gyb + 0.022, zb), 0.16, gutter_col)
+				# 路缘石：沿路连续的浅色石条，把柏油和路肩分开
+				var cx: float = rxa + side * (ha + 0.17)
+				var cx2: float = rxb + side * (hb + 0.17)
+				_append_cuboid(verts, normals, colors, indices,
+					Vector3((cx + cx2) * 0.5, (gya + gyb) * 0.5 + 0.055, cz),
+					Vector3(0.32, 0.22, cz_len), curb_col.lerp(sidewalk_col, urban_w * 0.35))
+			if urban_w > 0.12:
+				# 城镇/城区临街人行道：高出路面的连续混凝土条，宽度随城镇权重过渡
+				var walk_w := 3.0 * urban_w
+				var wx: float = (rxa + rxb) * 0.5 + side * (hmid + 0.34 + walk_w * 0.5)
+				_append_cuboid(verts, normals, colors, indices,
+					Vector3(wx, (gya + gyb) * 0.5 + 0.06, cz),
+					Vector3(walk_w, 0.18, cz_len + 0.05), sidewalk_col)
 	# 伸缩缝：每 6m 一道细暗线，和两侧路缘石形成路面尺度参考
 	for i in int(SPAN / 6.0):
 		var zj: float = start_z - float(i) * 6.0 - 3.0
 		var rx: float = _main.road_x(zj)
 		var y: float = _main.ground_y(zj) + 0.026
+		var hj: float = float(_road_profile(zj).get("half", ROAD_HALF))
 		_append_quad(verts, normals, colors, indices,
-			Vector3(rx - ROAD_HALF + 0.1, y, zj), Vector3(rx + ROAD_HALF - 0.1, y, zj), 0.035,
+			Vector3(rx - hj + 0.1, y, zj), Vector3(rx + hj - 0.1, y, zj), 0.035,
 			Color(0.05, 0.055, 0.06))
-	# 护栏螺栓：立柱位置两侧各两枚，正对路面
+	# 护栏螺栓：立柱位置两侧各两枚，正对路面；城镇街道无波形护栏
 	for i in int(SPAN / RAIL_SEG):
 		var z: float = start_z - float(i) * RAIL_SEG
 		var gy: float = _main.ground_y(z)
+		var rail_profile := _road_profile(z)
+		if float(rail_profile.get("urban", 0.0)) >= 0.55:
+			continue
+		var rail_half: float = float(rail_profile.get("half", ROAD_HALF)) + 1.9
 		for side in [-1.0, 1.0]:
 			var broken: bool = fmod(float(i) + (1.0 if side > 0.0 else 7.0), 15.0) == 0.0 \
 				or _main.junction_gap(z, side)
 			if broken:
 				continue
-			var bx: float = _main.road_x(z) + side * (RAIL_OFFSET - 0.135)
+			var bx: float = _main.road_x(z) + side * (rail_half - 0.135)
 			for by in [0.57, 0.73]:
 				_append_billboard(verts, normals, colors, indices,
 					Vector3(bx, gy + by, z), Vector3(-side, 0, 0), 0.035, 0.035, Color(0.66, 0.68, 0.68))
-	# 轮廓桩：每 24m 一根白柱黑基座，夜间反光条的替代
+	# 轮廓桩：每 24m 一根白柱黑基座；城区由路灯和人行道承担边界，不再插公路桩
 	for i in int(SPAN / 24.0):
 		var z2: float = start_z - float(i) * 24.0 - 12.0
 		var gy2: float = _main.ground_y(z2)
+		var post_profile := _road_profile(z2)
+		if float(post_profile.get("urban", 0.0)) >= 0.55:
+			continue
+		var post_half: float = float(post_profile.get("half", ROAD_HALF))
 		for side in [-1.0, 1.0]:
-			var px: float = _main.road_x(z2) + side * (ROAD_HALF + 0.55)
+			var px: float = _main.road_x(z2) + side * (post_half + 0.55)
 			_append_cuboid(verts, normals, colors, indices,
 				Vector3(px, gy2 + 0.42, z2), Vector3(0.09, 0.84, 0.09), Color(0.68, 0.68, 0.63))
 			_append_cuboid(verts, normals, colors, indices,

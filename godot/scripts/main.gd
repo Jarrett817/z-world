@@ -11222,7 +11222,7 @@ func junctions_in(z0: float, z1: float) -> Array:
 		var pend := _place_branch_end(pj)
 		if pz <= z0 and pz >= z1 and not _in_water(pend.x, pend.z):
 			out.append({
-				"id": "place:%s" % String(p.get("km", "")),
+				"id": "place:%s" % str(p.get("km", "")),
 				"z": pz,
 				"side": pj["side"],
 				"kind": 0,
@@ -11386,6 +11386,54 @@ func zone_weight(z: float) -> float:
 			var len := (end_km - float(zn.get("start_km", 0.0))) * KMH_FACTOR
 			return minf(smoothstep(0.0, 1.0, off / 90.0), smoothstep(0.0, 1.0, (len - off) / 90.0))
 	return 0.0
+
+## 道路横断面类型：城区主干道更宽，乡镇段收窄并贴街，山路为窄双车道。
+## 视觉层（terrain.gd）按 half 重建路面/路缘/护栏；物理路肩仍保留 7m 平段，避免窄路误判成悬崖。
+func road_profile_at(z: float) -> Dictionary:
+	var zw := zone_weight(z)
+	var zn := zone_at(z)
+	var mountain_w: float = zw if zn == "mountain" else zw * 0.32 if zn == "hills" else 0.0
+	var city_w: float = zw if zn == "city" else 0.0
+	var town_w := 0.0
+	var km := -z / KMH_FACTOR
+	for p in _places:
+		if String(p.get("type", "")) != "town":
+			continue
+		var dkm := absf(km - float(p.get("km", -999.0)))
+		town_w = maxf(town_w, 1.0 - smoothstep(0.18, 0.62, dkm))
+	for s in _settlement_centers:
+		var kind := String(s.get("kind", ""))
+		if kind != "town" and kind != "village":
+			continue
+		var dz := absf(z - float(s.get("z", 0.0)))
+		var r := float(s.get("r", 70.0))
+		var w := 1.0 - smoothstep(r * 0.45, r, dz)
+		if kind == "village":
+			w *= 0.72
+		town_w = maxf(town_w, w)
+
+	var half := 7.0
+	half = lerpf(half, 5.35, mountain_w)
+	if city_w > 0.001:
+		half = lerpf(half, 8.35, city_w)
+	else:
+		half = lerpf(half, 6.15, town_w)
+
+	var road_class := "highway"
+	if city_w >= 0.5:
+		road_class = "city"
+	elif town_w >= 0.5:
+		road_class = "town"
+	elif mountain_w >= 0.55:
+		road_class = "mountain"
+	return {
+		"class": road_class,
+		"half": half,
+		"urban": maxf(city_w, town_w),
+		"mountain": mountain_w,
+		"city": city_w,
+		"town": town_w,
+	}
 
 ## 点是否落在水面碟形包络内（与 terrain.gd _water 同一确定性公式，岸边留 2m 干地）；树等景物据此避水
 func _in_water(wx: float, z: float) -> bool:

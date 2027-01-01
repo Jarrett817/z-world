@@ -2288,3 +2288,18 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd --check-only` EXIT=0（`chk_junction_preview_main.log`）。窗口化 `--jump=3.5 --junctiondbg --shotop --nostory` 出 `junction_preview_152747.png`，日志连续输出 `cand=-1020.0 ahead=145.0 settle=false`，画面底部显示 145m 预告；`--jump=4 --junctionpick=1 --shotop` 出 `junction_pick1_152837.png`，日志为 `[JUNCPICK] detour id=grid:6 ... settlement=false risk=1.50 loots=4`，两次运行均无 SCRIPT/PARSE/SHADER/ERROR。
 
 **剩余**：当前 1/2 仍是风险与搜刮结算层的抽象选择，尚未把房车实际拐入土路、沿支路驾驶和离路探索做成完整导航；下一步可做岔口世界标识/小地图标记、选择后的自动引路或支路行驶验收，并继续补支线村镇内容密度。
+
+## 2027-01-01（二十三）· 道路等级第一刀：城区主干道 / 乡镇窄街 / 山路断面
+
+用户进一步明确“不是把路弯一点就够，一直是同一条公路不现实，需要城市道路、乡镇道路、山路”。本轮先做可被车载视角直接读出的道路断面与路侧设施差异，而不是只改里程文案。
+
+**做法**（`scripts/main.gd`、`scripts/terrain.gd`，改前备份 `.backup/main_before_road_hierarchy_20270101_160941.gd`、`terrain_before_road_hierarchy_20270101_160941.gd`）：
+- `main.gd` 新增 `road_profile_at(z)`：`city` 景观段为城市主干道（半宽约 8.35m），固定镇点与程序 `town/village` 聚落场为乡镇窄街（镇约 6.15m、村庄权重更低），`mountain` 段为窄山路（约 5.35m，丘陵只给少量权重）；返回 `class/half/urban/mountain/city/town` 与平滑权重。
+- `terrain.gd` 的路面、左右路肩、白色边线、车道虚线、路缘石、排水沟、伸缩缝、护栏、护栏螺栓和轮廓桩全部改为按当前里程的动态路宽生成；公路多车道虚线只在 `highway/city` 保留，乡镇与山路不再错误保留四车道分隔线。
+- 城镇/城区权重升高时隐藏波形护栏与公路轮廓桩，生成连续混凝土人行道板；山路权重升高时取消城市路缘/排水沟并把路肩顶点色调向碎石土褐，保留护栏和轮廓桩，形成窄山路边界。
+- 物理碰撞仍保留原 7m 平路肩基准，窄路视觉外是缓接路肩而不是悬崖，避免本轮改视觉宽度同时牵动房车/丧尸贴地与岔路坐标。
+- 修掉 `junctions_in()` 在固定聚落岔路使用 `String(float km)` 的运行时构造错误（`--jump=30` 才触发），稳定 id 改为 `str(...)`；城镇段护栏完全隐藏时给护栏 surface 补退化三角形，避免空 `ArrayMesh` 导致后续 25 个 surface 材质索引越界。
+
+**验收**：`main.gd`、`terrain.gd` 最终 `--check-only` 均 EXIT=0（`chk_road_hierarchy_main2.log`、`chk_road_hierarchy_terrain2.log`）。窗口化截帧：`--jump=30 --shotop` 出 `road_class_town_161346.png`，可见窄路面、连续人行道板且无公路护栏；`--jump=180` 出 `road_class_mountain_161436.png`，可见窄双车道、黄色中线、两侧护栏与山地岩石；`--jump=500` 出 `road_class_city_161649.png`，可见更宽城区路面、多车道虚线、人行道与两侧楼群。三次最终运行日志均无 SCRIPT/PARSE/SHADER/ERROR，且有 `SHOTSTAT`。
+
+**剩余**：本轮是道路等级的视觉/断面层，尚未做不同道路的限速、操控、会车/路障密度和导航规则；镇点仍主要是主路过境 + 支路聚落，不是完整可驾驶镇内路网。下一步可把 `road_profile_at()` 接入房车速度/颠簸/油耗与小地图道路样式，并继续做乡镇支路、山路急弯警示和城区路口。
