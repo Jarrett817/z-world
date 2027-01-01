@@ -1796,7 +1796,8 @@ func _spawn_shot_zombie_lineup() -> void:
 	var xs := [-3.85, -2.31, -0.77, 0.77, 2.31, 3.85]
 	var fwd := Basis(Vector3.UP, float(pb.get("aim_yaw"))) * Vector3(0.0, 0.0, -1.0)
 	for i in kinds.size():
-		var pos: Vector3 = pb.global_position + fwd * 7.2 + pb.global_basis.x * float(xs[i])
+		# CHIEF 固定 G 系并放大 1.55 倍后，7.2m 会让头顶钢盔钻进首领血条；阵容统一后退到 8.6m。
+		var pos: Vector3 = pb.global_position + fwd * 8.6 + pb.global_basis.x * float(xs[i])
 		pos.y = ground_height(pos.x, pos.z) + 0.03
 		var kind: String = String(kinds[i])
 		var zb := _make_zombie_body(kind)
@@ -1805,6 +1806,12 @@ func _spawn_shot_zombie_lineup() -> void:
 		zb.setup(self)
 		zb.rotation.y = atan2(pb.global_position.x - pos.x, pb.global_position.z - pos.z)
 		zb.set_physics_process(false)
+		if kind == "CHIEF":
+			# 阵容帧只验收模型/配件；放大后的首领名牌和血条会压住头盔，截帧时隐藏。
+			for label_node in zb.find_children("*", "Label3D", true, false):
+				label_node.visible = false
+			for sprite_node in zb.find_children("*", "Sprite3D", true, false):
+				sprite_node.visible = false
 		zombies.append(zb)
 		var prop_count := 0
 		for n in zb.find_children("*", "MeshInstance3D", true, false):
@@ -7379,7 +7386,8 @@ func _make_zombie_body(kind_name := "") -> RigidBody3D:
 	var model: Node3D
 	if kind_name == "RUNNER":
 		model = ZMB_SCENE_R.instantiate()
-	elif kind_name == "BRUTE" or kind_name == "BLOATER":
+	elif kind_name == "BRUTE" or kind_name == "BLOATER" or kind_name == "CHIEF":
+		# 首领固定用敦实 G 系模型，再由 zombie.gd 放大 1.55 倍，避免随机成瘦长模型后体型差异不稳。
 		model = ZMB_SCENE_G.instantiate()
 	elif kind_name == "SCREAMER":
 		model = ZMB_SCENE_R.instantiate() if roll < 0.5 else ZMB_SCENE_G.instantiate()
@@ -7397,6 +7405,9 @@ func _make_zombie_body(kind_name := "") -> RigidBody3D:
 		"BRUTE", "BLOATER":
 			girth = randf_range(1.02, 1.12)   # 巨尸/爆尸：敦实（kind 还有整体放大）
 			tall = randf_range(0.96, 1.02)
+		"CHIEF":
+			girth = randf_range(1.08, 1.14)
+			tall = randf_range(1.00, 1.05)
 		_:
 			girth = randf_range(0.94, 1.08)   # 蹒跚者混编：有瘦有壮
 			tall = randf_range(0.96, 1.05)

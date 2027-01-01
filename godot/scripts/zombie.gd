@@ -359,8 +359,40 @@ func _add_silhouette_props() -> void:
 			hood.radial_segments = 12
 			hood.rings = 7
 			_add_prop(head, hood, Vector3(0.0, 0.115, -0.01), Color(0.36, 0.34, 0.29), Vector3(1.08, 1.06, 1.05))
+		Kind.BLOATER:
+			# 爆尸不做容易掉到躯干外的鼓腹盒，先在头骨表面加几颗病态脓包，
+			# 近景和阵容截图里能与普通胖尸区分；远距仍靠 1.24 倍体型和黄绿染色。
+			var bloat_fit := 1.18
+			_add_head_growth(head, Vector3(0.145, -0.020, 0.105), 0.060, bloat_fit)
+			_add_head_growth(head, Vector3(-0.132, -0.060, 0.108), 0.052, bloat_fit)
+			_add_head_growth(head, Vector3(0.030, 0.172, 0.030), 0.058, bloat_fit)
+		Kind.CHIEF:
+			# 首领已有 1.55 倍体型、血红染色和名牌；暗色钢盔让它在尸群里再多一层硬轮廓。
+			# 配件按米制作且会逆掉骨骼/模型缩放，因此首领放大要在这里单独补 fit，
+			# 否则钢盔会按普通头颅尺寸嵌进放大后的脑袋里。
+			var chief_fit := 1.38
+			var helm := SphereMesh.new()
+			helm.radius = 0.235
+			helm.height = 0.35
+			helm.radial_segments = 12
+			helm.rings = 7
+			_add_prop(head, helm, Vector3(0.0, 0.132 * chief_fit, -0.006 * chief_fit),
+				Color(0.115, 0.125, 0.132), Vector3(1.12 * chief_fit, 0.82 * chief_fit, 1.14 * chief_fit), 0.52)
+			var helm_lip := BoxMesh.new()
+			helm_lip.size = Vector3(0.35, 0.038, 0.17)
+			_add_prop(head, helm_lip, Vector3(0.0, 0.078 * chief_fit, 0.142 * chief_fit),
+				Color(0.085, 0.092, 0.098), Vector3(chief_fit, chief_fit, chief_fit), 0.48)
 		_:
 			pass
+
+func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0) -> void:
+	var blob := SphereMesh.new()
+	blob.radius = radius
+	blob.height = radius * 1.28
+	blob.radial_segments = 8
+	blob.rings = 5
+	_add_prop(parent, blob, pos * fit, Color(0.58, 0.59, 0.32),
+		Vector3(fit, fit * 0.86, fit * 1.08), 0.96)
 
 func _find_visual_root() -> Node3D:
 	for c in get_children():

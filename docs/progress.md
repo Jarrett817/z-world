@@ -2336,3 +2336,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 最终 `--check-only` 均 EXIT=0（`chk_zombie_props_final.log`、`chk_zombielineup_main_final.log`）。窗口化截帧 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_head_props_175515.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIELINEUP spawned=6` 和 `SHOTSTAT`；放大图可辨认红色头套、黄色安全帽与灰色兜帽。另跑 `--shotzombies=10` 随机尸群帧 `zombie_props_runtime_175356.png`，EXIT=0 且无 ERROR，但该轮包含后来移除的躯干试验盒，仅作问题记录，不作为最终视觉验收。
 
 **剩余**：躯干配件需要先给三套僵尸统一躯干插槽/附件坐标（或在 DCC 里加 socket），再做胸甲、鼓腹、背心和首领肩甲；后续继续增加 3~5 个稳定职业剪影变体，并控制移动端 draw call 与阴影预算。阵容钩子可继续用于队员立绘化和首领体型对比验收。
+
+## 2027-01-01（二十六）· 首领/爆尸剪影补件 + 首领模型固定敦实 G 系
+
+本轮继续优先级 A，在不引入新 glb 和贴图体积的前提下补齐阵容里两个高价值类型识别点。
+
+- `scripts/zombie.gd`：`BLOATER` 头骨表面增加 3 颗低模脓包（左右颊/头顶），用偏黄绿的浅色与霉绿皮肤拉开；`CHIEF` 增加暗色钢盔半球和前檐。配件仍走 `PROP_SHADER`、`BoneAttachment3D` 和 `_meshes` 收集链路。
+- 配件按“米制尺寸 + 父骨骼逆缩放”生成，但首领在 `setup()` 后还有 1.55 倍类型放大；本轮给首领/爆尸配件单独的 `fit`（首领 1.38、爆尸 1.18），位置、Mesh 缩放和前檐同步放大，避免钢盔按普通头颅尺寸嵌进放大脑袋。
+- `scripts/main.gd`：`CHIEF` 从随机 R/G/普通模型改为固定敦实 `zmb_stand_g.glb`，并在基础胖瘦轴额外给 `girth=1.08~1.14`、`tall=1.00~1.05`，让 1.55 倍首领的体型差异稳定，不再随机成瘦长 ripper。
+- `--shotzombiekinds` 阵容钩子从 7.2m 后退到 8.6m；阵容中的首领临时隐藏 `Label3D/Sprite3D`，避免名牌和血条压住放大后的头部，仅影响截帧摆场，不改正式 HUD/名牌。
+
+**验收**：`zombie.gd` 与 `main.gd` 最终 `--check-only` 均 EXIT=0（`chk_zombie_chief_props.log`、`chk_main_lineup_clean.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_bloater_clean_183236.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 配件数为 RUNNER=1、BRUTE=2、CHIEF=2、BLOATER=3、SCREAMER=1、SHAMBLER=0，并输出 `SHOTSTAT`。放大裁剪 `cmp_zombie_chief_head.png` / `cmp_zombie_chief_bloater_clean.png` 可核对暗色盔檐与浅色脓包。
+
+**剩余**：首领肩甲/胸甲和爆尸鼓腹仍需统一躯干 socket 或逐模型校准，不能复用未验证的根节点盒子；SHAMBLER 暂保持基础模型，避免为凑数加与 RUNNER 雷同的帽子。后续应在奔跑/攻击动画中抽查头部 BoneAttachment 跟随，并继续控制尸潮配件 draw call。
