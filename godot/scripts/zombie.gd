@@ -470,7 +470,8 @@ func _add_shambler_vest(skeleton: Skeleton3D) -> void:
 	# G 系躯干骨近似世界朝向；Human/ripper 骨的 X/Y/Z 分别对应上/前/侧，偏移轴要换序。
 	var pos := Vector3(0.08, 0.18, 0.0) if human_rig else Vector3(0.0, -0.18, 0.218)
 	var fit := Vector3.ONE if human_rig else Vector3(1.12, 1.04, 1.0)
-	var mi := _add_prop(chest, _make_shambler_vest_mesh(), pos, Color(0.16, 0.29, 0.32), fit, 1.0)
+	# 动态截帧里旧青灰在正午光下偏亮蓝，压低饱和与明度，避免像高亮护甲/挂牌。
+	var mi := _add_prop(chest, _make_shambler_vest_mesh(), pos, Color(0.18, 0.245, 0.25), fit, 1.0)
 	if human_rig:
 		# 盒体宽/高/厚从 mesh X/Y/Z 重映射到 Human 骨的侧/上/前轴，并保留 _add_prop 的逆缩放。
 		var orient := Basis(Vector3(0.0, 0.0, 1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))

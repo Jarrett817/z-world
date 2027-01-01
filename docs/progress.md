@@ -2438,3 +2438,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：最终 `zombie.gd` `--check-only` EXIT=0（`chk_shambler_vest_final_233934.log`）。恢复随机模型后的阵容命令 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_shambler_vest_final_233934.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `SHAMBLER props=1`，`SHOTSTAT draw_calls=2310 fps=60.0 prims=2666621`。放大裁剪 `cmp_shambler_vest_shape_g.png` / `cmp_shambler_vest_shape_r.png` 可核对分片前襟与躯干位置。
 
 **剩余**：背心目前主要在冻结阵容帧和三种基础模型上验收，仍需在 SHAMBLER 蹒跚、扑近、啃咬动画中抽查脊柱 BoneAttachment 跟随、袖管/手臂遮挡与穿模；标准模型的胸腔较薄，后续若动态帧显示前片外飘，应继续下调前向偏移或在 DCC 中做贴合布料。尸群变体仍可继续补下装/背包等低模识别件，但应坚持单类型少 draw call 和骨骼挂载，不回到根节点挂牌方案。
+
+## 2027-01-02（三十四）· 蹒跚者背心动态抽查：阵容姿势/模型钩子与压色
+
+本轮承接上一节剩余项，不新增玩法系统，只把 SHAMBLER 背心从静态站姿推进到攻击/行走姿势验收，并补齐可复现的截帧参数。
+
+- `scripts/main.gd` 新增阵容截帧参数：`--zombiepose=Attack|Walk` 会在 `_spawn_shot_zombie_lineup()` 完成 `setup()` 后把动画 seek 到片段 45% 并将 `speed_scale` 置 0；此时 AI 物理帧已停，但 `AnimationPlayer`、骨骼和 `BoneAttachment3D` 仍按该姿势求值，可稳定检查挂骨配件。
+- 新增 `--zombiemodel=r|g|std`，仅在阵容帧强制 SHAMBLER 使用 ripper/Human、G 系或标准模型，避免随机模型池导致同一参数无法复现；其他五类僵尸仍走原有固定/随机分配。`_make_zombie_body()` 增加可选 `force_model` 参数，默认调用路径不变。
+- 动态放大帧里旧背心色 `Color(0.16, 0.29, 0.32)` 在正午光下仍偏亮蓝，容易被读成高亮胸牌；`scripts/zombie.gd` 将其压为更低饱和的旧青灰 `Color(0.18, 0.245, 0.25)`，保持 rough=1.0 和单合并 mesh。
+
+**验收**：`zombie.gd`、`main.gd` 分别 `--check-only` EXIT=0（`chk_pose_zombie_002826.log`、`chk_pose_main_002826.log`）。随后用 `--shotcombat --shotzombiekinds --zombiepose=Attack --zombiemodel=g|r|std --hour=11 --nostory` 生成 `zombie_pose_attack_g_002838.png`、`zombie_pose_attack_r_002838.png`、`zombie_pose_attack_std_002838.png`，三次进程均 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，且 `SHAMBLER props=1`；对应 `SHOTSTAT` 约 2262–2354 draw calls、53–60fps。另生成 ripper 行走帧 `zombie_pose_walk_r_003154.png`（EXIT=0、`props=1`、2354 draw calls、59fps）和恢复随机模型的攻击阵容帧 `zombie_shambler_attack_final_003101.png`（EXIT=0、2262 draw calls、60fps）。放大裁剪为 `cmp_pose_attack_g.png`、`cmp_pose_attack_r.png`、`cmp_pose_attack_std.png`、`cmp_pose_walk_r.png`。
+
+**观察与剩余**：抽样的 Attack/Walk 姿势中，背心随胸腔骨骼移动，未见明显离骨、悬浮或整体轴向错误；ripper/Human 抬臂时前片仍在胸腹前，G 系和标准模型因前倾、手臂与胸腔遮挡，正面识别面积明显更小。冻结姿势不能完全替代连续啃咬/扑击动画，也尚未覆盖死亡倒地；下一轮可用真实 `--hordetest`/战斗录帧或连续 seek 抽查动画极值。几何分片仍是低模硬表面，若要达到 key art 的旧布料精度，仍需 DCC 贴合背心模型、布料褶皱/法线贴图或骨骼兼容的商用服装资产。
