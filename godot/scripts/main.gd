@@ -1916,9 +1916,9 @@ func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 	ap.play(anim_name)
 	ap.seek(seek_t, true)
 	ap.speed_scale = 0.0
-	if pose_name == "Death" and zb.has_method("_hide_death_props"):
-		# 与真实 _die() 一致：死亡动画中的非变形前襟配件直接隐藏，避免冻结帧放大穿模。
-		zb.call("_hide_death_props")
+	if pose_name == "Death" and zb.has_method("_update_death_prop_hide"):
+		# 与真实死亡推进一致：越过倒地中段才隐藏刚性前襟，早段冻结帧仍保留配件。
+		zb.call("_update_death_prop_hide")
 	print("ZOMBIEPOSE kind=", zb.get("kind_name"), " anim=", pose_name, " phase=", snappedf(phase, 0.01), " t=", snappedf(seek_t, 0.01))
 
 ## 截帧：把玩家站到最近的目标类型搜刮点前，保留 E 搜刮提示（不弹面板挡陈设）

@@ -2462,3 +2462,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_death_hide_zombie_012854.log`、`chk_death_hide_main_012854.log`）。修复前复现帧为 `zombie_death_focus_r_012701.png` 与放大图 `zoom_death_focus_r_012701.png`；修复后 `--zombiekind=SHAMBLER --zombiepose=Death --zombiemodel=r --zombiedist=5.2` 生成 `zombie_death_hidden_r_012905.png`，EXIT=0、日志无 ERROR、`SHAMBLER props=1`、2137 draw calls / 60fps，放大图 `zoom_death_hidden_r.png` 中横置背心片已消失且保留原模型上衣。攻击回归帧 `zombie_attack_vest_visible_r_012949.png` 同样 EXIT=0、`props=1`、2126 draw calls / 61fps，放大图 `zoom_attack_vest_visible_r.png` 中背心仍在胸腹前。
 
 **剩余**：死亡瞬间隐藏是低模配件的折中方案，快速击杀时可能有一次可见切换；后续若做 DCC 贴合布料/骨骼变形服装，应改为跟随死亡动画或短淡出，而不是直接隐藏。本轮只近景抽样 ripper/Human 的 Death 后段，G 系/标准模型、连续死亡过程和真实撞击死亡仍未逐帧覆盖；首领胸甲/肩甲若在死亡极值出现同类硬片离骨，再按单件标记死亡策略。
+
+## 2027-01-02（三十六）· 死亡配件隐藏时序：按动画相位延后，避免起手凭空消失
+
+本轮承接上一节剩余项，先补齐 G 系/标准模型的死亡后段抽查，再把“死亡瞬间直接隐藏背心”改为按死亡动画相位触发，不扩展新玩法。
+
+- `--zombiekind=SHAMBLER --zombiepose=Death --zombiemodel=g|std --zombiedist=5.2` 的近景帧 `zombie_death_check_g_022433.png`、`zombie_death_check_std_022433.png` 中，背心均已沿用上一轮死亡隐藏，未再出现 ripper 后段那种横置青灰硬片；对应放大图为 `zoom_death_check_g_022433.png`、`zoom_death_check_std_022433.png`。
+- 直接在 `_die()` 开头隐藏会让背心在死亡动画刚起手、身体仍接近站姿时消失，快速击杀下容易形成可见 pop。`scripts/zombie.gd` 新增 `DEATH_PROP_HIDE_PHASE=0.58`、`_death_props_hidden` 和 `_update_death_prop_hide()`：普通死亡先播放 Death，死亡物理帧推进到动画 58% 后才隐藏标记配件；`_detonate()` 仍立即隐藏，避免爆尸鼓腹/附件在爆炸后继续残留。`_hide_death_props()` 加幂等保护。
+- 阵容冻结钩子不再无条件调用立即隐藏，而是在 seek 后调用同一个 `_update_death_prop_hide()`：相位低于阈值时保留配件，高于阈值时隐藏，使截帧参数与真实死亡相位逻辑一致。
+
+**验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_death_phase_zombie_022751.log`、`chk_death_phase_main_022751.log`）。随后生成三组近景死亡帧：`zombie_phase_early_r_022807.png`（ripper/Human，Death 0.45，背心仍在且未到横置极值）、`zombie_phase_late_r_022807.png`（Death 0.82，背心已隐藏）、`zombie_phase_late_g_022807.png`（G 系 Death 0.82，背心已隐藏），三次均 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，`SHAMBLER props=1`，约 2093–2141 draw calls、59–60fps；放大图为 `zoom_phase_early_r_022807.png`、`zoom_phase_late_r_022807.png`、`zoom_phase_late_g_022807.png`。
+
+**剩余**：0.58 阈值来自当前 ripper/Human 死亡动画的抽样观察，G 系/标准模型虽按归一化相位触发，但仍需连续死亡录帧或真实击杀确认切换点是否自然；当前是“延后硬隐藏”，不是布料折叠或透明淡出。真实撞击/碾压死亡、爆尸路径和首领甲片死亡极值仍未覆盖。后续若有 DCC 变形服装或骨骼兼容资产，应替换为死亡跟随/短淡出。

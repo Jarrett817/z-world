@@ -19,6 +19,7 @@ const RENDER_DISTANCE := 100.0
 const RVO_DISTANCE := 26.0        # 仅近身丧尸参与 RVO 局部避让，远处游荡丧尸关闭以降尸群开销
 const GROUND_SNAP_TOL := 0.35     # 活体离地超过该高度则拉回地形面（修浮空）
 const FLASH_TIME := 0.14          # 受击红闪时长
+const DEATH_PROP_HIDE_PHASE := 0.58 # 刚性前襟配件等到倒地中段再隐藏，避免死亡开始时凭空消失
 const HP_BAR_HEIGHT := 2.35       # 头顶血条离地高度
 const ROOF_SAFE_DY := 2.2         # 玩家高出丧尸该米数时处于车顶/够不到的位置，免疫啃咬
 const PLAYER_SUNROOF := 1         # player.Mode.SUNROOF 枚举值（避免跨脚本类型依赖）
@@ -132,6 +133,7 @@ var _agent: NavigationAgent3D
 var _ai_accum := 0.0
 var _meshes: Array[MeshInstance3D] = []
 var _death_hide_props: Array[MeshInstance3D] = []
+var _death_props_hidden := false
 var _shadows_on := true
 var _flash_t := 0.0                       # 受击红闪剩余时间
 var _flash_mats: Array[ShaderMaterial] = []  # 本只僵尸各表面的尸皮 shader 实例（写 hit_flash 用）
@@ -610,9 +612,24 @@ func _add_prop(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color,
 	_meshes.append(mi)
 	return mi
 
-## 低模硬表面配件不随死亡动画变形；背心在倒地极值会像横置盒片穿在胸前，
-## 死亡瞬间隐藏这类前襟配件。头盔/肩甲等近刚性配件仍保留。
+## 低模硬表面配件不随死亡动画变形；背心在倒地后段会像横置盒片穿在胸前。
+## 死亡刚开始时仍保留，避免站立倒地前凭空消失；动画越过中段阈值后再隐藏。
+func _update_death_prop_hide() -> void:
+	if _death_props_hidden or _death_hide_props.is_empty():
+		return
+	if anim == null or not anim.has_animation(DEATH):
+		_hide_death_props()
+		return
+	if anim.current_animation != DEATH:
+		return
+	var length := maxf(anim.current_animation_length, 0.001)
+	if anim.current_animation_position / length >= DEATH_PROP_HIDE_PHASE:
+		_hide_death_props()
+
 func _hide_death_props() -> void:
+	if _death_props_hidden:
+		return
+	_death_props_hidden = true
 	for mi in _death_hide_props:
 		if is_instance_valid(mi):
 			mi.visible = false
@@ -632,6 +649,7 @@ func _physics_process(delta: float) -> void:
 	_update_hit_flash(delta)
 	if dead:
 		death_t -= delta
+		_update_death_prop_hide()
 		if death_t <= 0.0:
 			should_free = true
 		return
@@ -1005,7 +1023,7 @@ func _die() -> bool:
 	if _hp_bar != null:
 		_hp_bar.visible = false
 		_hp_bar_bg.visible = false
-	_hide_death_props()
+	# 普通死亡不在起手瞬间隐藏背心，交给 _physics_process 按死亡动画相位处理。
 	main_node.sfx.play3d("zombie_die", global_position, 1.0, 0.12)
 	_play_once(DEATH)
 	if kind == Kind.CHIEF:
