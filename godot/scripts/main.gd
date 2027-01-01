@@ -399,8 +399,11 @@ var _shot_keyart_pose := false
 var _keyart_hold := false     # 摆场之后让车顶射手持续开火，保证静帧里有枪口焰
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_zombie_lineup := false  # --shotzombiekinds：六种丧尸各摆一只，验收体型与剪影配件
-var _shot_zombie_pose := ""       # --zombiepose=Attack：阵容帧冻结到指定动画中段，验收配件动态跟随
+var _shot_zombie_pose := ""       # --zombiepose=Attack|Walk|Death：阵容帧冻结到指定动画相位，验收配件动态跟随
+var _shot_zombie_phase := -1.0    # --zombiephase=0.0..1.0：未指定时 Attack/Walk=0.45、Death=0.82
 var _shot_zombie_model := ""      # --zombiemodel=r|g|std：阵容帧强制 SHAMBLER 基础模型，覆盖随机池
+var _shot_zombie_kind := ""       # --zombiekind=SHAMBLER：阵容只摆指定类型，便于近景抽查
+var _shot_zombie_dist := 8.6      # --zombiedist=N：阵容距离玩家的米数
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
 var _shot_dur := -1.0            # --dur=NN：强制车况，验收车身战损档位
@@ -554,8 +557,14 @@ func _ready() -> void:
 			_shot_zombie_lineup = true
 		elif a.begins_with("--zombiepose="):
 			_shot_zombie_pose = a.trim_prefix("--zombiepose=")
+		elif a.begins_with("--zombiephase="):
+			_shot_zombie_phase = float(a.trim_prefix("--zombiephase="))
 		elif a.begins_with("--zombiemodel="):
 			_shot_zombie_model = a.trim_prefix("--zombiemodel=")
+		elif a.begins_with("--zombiekind="):
+			_shot_zombie_kind = a.trim_prefix("--zombiekind=")
+		elif a.begins_with("--zombiedist="):
+			_shot_zombie_dist = float(a.trim_prefix("--zombiedist="))
 		elif a.begins_with("--lootbar="):
 			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
 		elif a.begins_with("--armor="):
@@ -1848,12 +1857,20 @@ func _spawn_shot_zombie_lineup() -> void:
 	zombies.clear()
 	horde_active = false
 	_horde_banner_t = 0.0
-	var kinds := ["RUNNER", "BRUTE", "CHIEF", "BLOATER", "SCREAMER", "SHAMBLER"]
-	var xs := [-3.85, -2.31, -0.77, 0.77, 2.31, 3.85]
+	var all_kinds := ["RUNNER", "BRUTE", "CHIEF", "BLOATER", "SCREAMER", "SHAMBLER"]
+	var kinds := []
+	if _shot_zombie_kind != "":
+		for only_kind in all_kinds:
+			if only_kind == _shot_zombie_kind:
+				kinds.append(only_kind)
+	if kinds.is_empty():
+		kinds = all_kinds
+	var spacing := 1.54
 	var fwd := Basis(Vector3.UP, float(pb.get("aim_yaw"))) * Vector3(0.0, 0.0, -1.0)
 	for i in kinds.size():
-		# CHIEF 固定 G 系并放大 1.55 倍后，7.2m 会让头顶钢盔钻进首领血条；阵容统一后退到 8.6m。
-		var pos: Vector3 = pb.global_position + fwd * 8.6 + pb.global_basis.x * float(xs[i])
+		# 六类横排时间距 1.54m；单类型近景抽查可用 --zombiekind + --zombiedist。
+		var x_offset := (float(i) - float(kinds.size() - 1) * 0.5) * spacing
+		var pos: Vector3 = pb.global_position + fwd * _shot_zombie_dist + pb.global_basis.x * x_offset
 		pos.y = ground_height(pos.x, pos.z) + 0.03
 		var kind: String = String(kinds[i])
 		var force_model := _shot_zombie_model if kind == "SHAMBLER" else ""
@@ -1877,10 +1894,10 @@ func _spawn_shot_zombie_lineup() -> void:
 			if n.has_meta("silhouette_prop"):
 				prop_count += 1
 		print("ZOMBIELINEUP kind=", kind, " props=", prop_count, " pos=", pos)
-	print("ZOMBIELINEUP spawned=6")
+	print("ZOMBIELINEUP spawned=", kinds.size())
 
-## 阵容帧冻结到指定动画中段：AI 已停，但 BoneAttachment/骨骼仍按该姿势求值，
-## 用来验收背心、肩甲、鼓腹等挂骨配件在攻击/行走姿态下是否漂移或穿模。
+## 阵容帧冻结到指定动画相位：AI 已停，但 BoneAttachment/骨骼仍按该姿势求值，
+## 用来验收背心、肩甲、鼓腹等挂骨配件在攻击/行走/倒地姿态下是否漂移或穿模。
 func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 	var ap: AnimationPlayer = zb.get("anim")
 	if ap == null:
@@ -1889,12 +1906,20 @@ func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 	if not ap.has_animation(anim_name):
 		print("ZOMBIEPOSE missing=", pose_name, " kind=", zb.get("kind_name"))
 		return
-	var length := ap.get_animation(anim_name).length
-	var seek_t := length * 0.45
+	var anim := ap.get_animation(anim_name)
+	var phase := _shot_zombie_phase
+	if phase < 0.0:
+		# 死亡动画通常最后才完全倒地；默认 0.82，避免停在刚开始屈膝的站姿。
+		phase = 0.82 if pose_name == "Death" else 0.45
+	phase = clampf(phase, 0.01, 0.99)
+	var seek_t := anim.length * phase
 	ap.play(anim_name)
 	ap.seek(seek_t, true)
 	ap.speed_scale = 0.0
-	print("ZOMBIEPOSE kind=", zb.get("kind_name"), " anim=", pose_name, " t=", snappedf(seek_t, 0.01))
+	if pose_name == "Death" and zb.has_method("_hide_death_props"):
+		# 与真实 _die() 一致：死亡动画中的非变形前襟配件直接隐藏，避免冻结帧放大穿模。
+		zb.call("_hide_death_props")
+	print("ZOMBIEPOSE kind=", zb.get("kind_name"), " anim=", pose_name, " phase=", snappedf(phase, 0.01), " t=", snappedf(seek_t, 0.01))
 
 ## 截帧：把玩家站到最近的目标类型搜刮点前，保留 E 搜刮提示（不弹面板挡陈设）
 func _setup_shot_loot(kind: String) -> void:

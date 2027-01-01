@@ -2450,3 +2450,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 分别 `--check-only` EXIT=0（`chk_pose_zombie_002826.log`、`chk_pose_main_002826.log`）。随后用 `--shotcombat --shotzombiekinds --zombiepose=Attack --zombiemodel=g|r|std --hour=11 --nostory` 生成 `zombie_pose_attack_g_002838.png`、`zombie_pose_attack_r_002838.png`、`zombie_pose_attack_std_002838.png`，三次进程均 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，且 `SHAMBLER props=1`；对应 `SHOTSTAT` 约 2262–2354 draw calls、53–60fps。另生成 ripper 行走帧 `zombie_pose_walk_r_003154.png`（EXIT=0、`props=1`、2354 draw calls、59fps）和恢复随机模型的攻击阵容帧 `zombie_shambler_attack_final_003101.png`（EXIT=0、2262 draw calls、60fps）。放大裁剪为 `cmp_pose_attack_g.png`、`cmp_pose_attack_r.png`、`cmp_pose_attack_std.png`、`cmp_pose_walk_r.png`。
 
 **观察与剩余**：抽样的 Attack/Walk 姿势中，背心随胸腔骨骼移动，未见明显离骨、悬浮或整体轴向错误；ripper/Human 抬臂时前片仍在胸腹前，G 系和标准模型因前倾、手臂与胸腔遮挡，正面识别面积明显更小。冻结姿势不能完全替代连续啃咬/扑击动画，也尚未覆盖死亡倒地；下一轮可用真实 `--hordetest`/战斗录帧或连续 seek 抽查动画极值。几何分片仍是低模硬表面，若要达到 key art 的旧布料精度，仍需 DCC 贴合背心模型、布料褶皱/法线贴图或骨骼兼容的商用服装资产。
+
+## 2027-01-02（三十五）· 蹒跚者死亡极值：前襟配件死亡隐藏与近景阵容钩子
+
+本轮继续上一节的死亡动画抽查，只处理 SHAMBLER 背心在倒地极值下的穿模/悬浮，不扩展新玩法。
+
+- `scripts/main.gd` 补强阵容截帧参数：`--zombiephase=0.01..0.99` 可指定动画相位；未指定时 Attack/Walk 仍取 0.45，Death 默认取 0.82。新增 `--zombiekind=SHAMBLER` 只生成指定类型，`--zombiedist=N` 调整阵容距离；横排 x 偏移改为按实际生成数量居中计算，`ZOMBIELINEUP spawned=N` 也改为输出真实数量。
+- 近景死亡帧确认：ripper/Human 模型在 Death 0.82 相位时，刚性背心会随胸腔翻成一块横置青灰片，边缘离开躯干轮廓，低模硬表面无法像布料一样折叠。`scripts/zombie.gd` 新增 `_death_hide_props` 与 `_hide_death_props()`；`_add_prop()` 增加 `hide_on_death` 选项，目前只把 SHAMBLER 分片背心标记为死亡隐藏。`_die()` 与爆尸 `_detonate()` 在播放 Death 前调用隐藏；头盔、肩甲、胸甲等仍属于近刚性挂载件，暂不统一隐藏。
+- 阵容冻结 Death 时也调用同一个 `_hide_death_props()`，保证截帧钩子与真实死亡路径一致；Attack/Walk 不调用，活着的类型识别件保持显示。
+
+**验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_death_hide_zombie_012854.log`、`chk_death_hide_main_012854.log`）。修复前复现帧为 `zombie_death_focus_r_012701.png` 与放大图 `zoom_death_focus_r_012701.png`；修复后 `--zombiekind=SHAMBLER --zombiepose=Death --zombiemodel=r --zombiedist=5.2` 生成 `zombie_death_hidden_r_012905.png`，EXIT=0、日志无 ERROR、`SHAMBLER props=1`、2137 draw calls / 60fps，放大图 `zoom_death_hidden_r.png` 中横置背心片已消失且保留原模型上衣。攻击回归帧 `zombie_attack_vest_visible_r_012949.png` 同样 EXIT=0、`props=1`、2126 draw calls / 61fps，放大图 `zoom_attack_vest_visible_r.png` 中背心仍在胸腹前。
+
+**剩余**：死亡瞬间隐藏是低模配件的折中方案，快速击杀时可能有一次可见切换；后续若做 DCC 贴合布料/骨骼变形服装，应改为跟随死亡动画或短淡出，而不是直接隐藏。本轮只近景抽样 ripper/Human 的 Death 后段，G 系/标准模型、连续死亡过程和真实撞击死亡仍未逐帧覆盖；首领胸甲/肩甲若在死亡极值出现同类硬片离骨，再按单件标记死亡策略。

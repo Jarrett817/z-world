@@ -131,6 +131,7 @@ var anim: AnimationPlayer
 var _agent: NavigationAgent3D
 var _ai_accum := 0.0
 var _meshes: Array[MeshInstance3D] = []
+var _death_hide_props: Array[MeshInstance3D] = []
 var _shadows_on := true
 var _flash_t := 0.0                       # 受击红闪剩余时间
 var _flash_mats: Array[ShaderMaterial] = []  # 本只僵尸各表面的尸皮 shader 实例（写 hit_flash 用）
@@ -471,7 +472,7 @@ func _add_shambler_vest(skeleton: Skeleton3D) -> void:
 	var pos := Vector3(0.08, 0.18, 0.0) if human_rig else Vector3(0.0, -0.18, 0.218)
 	var fit := Vector3.ONE if human_rig else Vector3(1.12, 1.04, 1.0)
 	# 动态截帧里旧青灰在正午光下偏亮蓝，压低饱和与明度，避免像高亮护甲/挂牌。
-	var mi := _add_prop(chest, _make_shambler_vest_mesh(), pos, Color(0.18, 0.245, 0.25), fit, 1.0)
+	var mi := _add_prop(chest, _make_shambler_vest_mesh(), pos, Color(0.18, 0.245, 0.25), fit, 1.0, true)
 	if human_rig:
 		# 盒体宽/高/厚从 mesh X/Y/Z 重映射到 Human 骨的侧/上/前轴，并保留 _add_prop 的逆缩放。
 		var orient := Basis(Vector3(0.0, 0.0, 1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
@@ -585,7 +586,7 @@ func _prop_parent_axis_scale(parent: Node3D) -> Vector3:
 	return Vector3(maxf(absf(s.x), 0.0001), maxf(absf(s.y), 0.0001), maxf(absf(s.z), 0.0001))
 
 func _add_prop(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color,
-		prop_scale := Vector3.ONE, rough := 0.88) -> MeshInstance3D:
+		prop_scale := Vector3.ONE, rough := 0.88, hide_on_death := false) -> MeshInstance3D:
 	if _prop_shader == null:
 		_prop_shader = Shader.new()
 		_prop_shader.code = PROP_SHADER
@@ -602,9 +603,19 @@ func _add_prop(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color,
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _shadows_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = RENDER_DISTANCE
 	mi.set_meta("silhouette_prop", true)
+	if hide_on_death:
+		mi.set_meta("death_hide", true)
+		_death_hide_props.append(mi)
 	parent.add_child(mi)
 	_meshes.append(mi)
 	return mi
+
+## 低模硬表面配件不随死亡动画变形；背心在倒地极值会像横置盒片穿在胸前，
+## 死亡瞬间隐藏这类前襟配件。头盔/肩甲等近刚性配件仍保留。
+func _hide_death_props() -> void:
+	for mi in _death_hide_props:
+		if is_instance_valid(mi):
+			mi.visible = false
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():
@@ -994,6 +1005,7 @@ func _die() -> bool:
 	if _hp_bar != null:
 		_hp_bar.visible = false
 		_hp_bar_bg.visible = false
+	_hide_death_props()
 	main_node.sfx.play3d("zombie_die", global_position, 1.0, 0.12)
 	_play_once(DEATH)
 	if kind == Kind.CHIEF:
@@ -1012,6 +1024,7 @@ func _detonate() -> void:
 	if _hp_bar != null:
 		_hp_bar.visible = false
 		_hp_bar_bg.visible = false
+	_hide_death_props()
 	main_node.sfx.play3d("zombie_die", global_position, 1.2, 0.08)
 	main_node.zombie_explode(global_position, BLOATER_RADIUS, BLOATER_DMG)
 	_play_once(DEATH)
