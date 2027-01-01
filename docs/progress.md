@@ -2187,3 +2187,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` / `loot_point.gd` `--check-only` 均 EXIT=0、0 ERROR；`--shotkeyart --crew=5 --hour=11` 出 `stain_flat.png`，EXIT=0、日志 0 ERROR；裁剪 `cmp_flat_crop.png` 复核左侧蓝拱/黑墙消失、车道虚线与路缘正常，污渍回到贴地弱色差。
 
 **剩余**：art-direction 第四节旧欠——车顶钢构整体仍偏高 0.3–0.5m（需同步 `_build_roof_works` 三段 y 与车顶站位）、前景尸停 1.28、高架桥体量；ShaderMaterial 僵尸受击红闪不生效；终点营地地坪朝向虽已改但尚未跑到 680km 实拍复核。下一刀优先 A（尸群姿态/配饰/首领差异）或 C 车顶降高。
+
+## 2027-01-01（十六）· 修复换皮后失效的僵尸受击红闪：改为 shader `hit_flash` 衰减
+
+优先级 A 衍生的命中反馈缺口（十五“剩余”里的 ShaderMaterial 红闪欠账）。`f958217` 把僵尸各表面从 StandardMaterial3D 换成 `SKIN_SHADER` 的 ShaderMaterial 后，`zombie.gd _trigger_flash()` 仍只处理 `StandardMaterial3D`：`src is StandardMaterial3D` 全部不成立，`_flash_mats` 永远为空，`_update_hit_flash()` 又以 `_flash_mats.is_empty()` 提前返回——中弹没有任何红闪，且旧的“复制材质→换红自发光→定时还原”路径即使命中也会用一份红材质覆盖掉衣/皮分色与首领 tint。
+
+**做法**（仅 `scripts/zombie.gd`）：
+- `SKIN_SHADER` 新增 `uniform float hit_flash`，在衣/皮最终混色之后 `mix` 向血红 `(1.0,0.16,0.12)`（系数 0.82），并给 `EMISSION = (1.0,0.07,0.03)*hit_flash*0.55`，避免红闪被暗部吃掉。
+- 新增 `_flash_mats: Array[ShaderMaterial]`，首次受击时从 `_meshes` 各表面收集 override 材质；`_trigger_flash()` 把 `hit_flash` 直接置 1（重复中弹只刷新 `FLASH_TIME`，不重复收集/换材质），`_update_hit_flash()` 按剩余时间线性衰减回 0。删除 `_origin_mats/_flash_slots` 与整段材质替换/还原逻辑。
+
+**验收**：`zombie.gd --check-only` EXIT=0；临时 `ZWORLD_FLASH=1` 持续触发钩子跑 `--shotkeyart --crew=5 --hour=11` 出 `zflash.png`，尸群整体压红并带自发光、日志 0 SHADER/SCRIPT ERROR（钩子仅用于静态截图，提交前已删除并 Grep 确认 0 残留）；去钩子后 `--shotcombat --shotzombies=14` 出 `zflash_combat.png`，尸群恢复灰褐衣/皮染色、无卡红，EXIT=0、0 ERROR。
+
+**剩余**：红闪时长仍为 `FLASH_TIME=0.14s`，真机手感后续可按命中顿帧一起调；art-direction 第四节旧欠不变（车顶降高需太阳能棚 `_build_roof_props` 与 `roof_works_rig` 同步下移并复核趴姿哨位净空、前景尸 1.28、高架桥体量）；A 类下一硬步是带头骨挂点的配饰/姿态变体或 Tripo/Blender 写实 glb（受 APK 体积约束）。

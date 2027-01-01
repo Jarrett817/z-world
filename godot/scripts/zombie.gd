@@ -47,6 +47,7 @@ uniform vec4 cloth_tint : source_color = vec4(0.42, 0.44, 0.46, 1.0); // 旧衣�
 uniform float desat : hint_range(0.0, 1.0) = 0.9;
 uniform float skin_gain : hint_range(0.5, 1.8) = 1.18;  // 源尸皮偏暗绿，压饱和后再提亮，和深色衣料拉开
 uniform float skin_rough : hint_range(0.0, 1.0) = 0.92;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;   // 受击红闪强度（zombie.gd 按 FLASH_TIME 衰减写入）
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
@@ -61,7 +62,10 @@ void fragment() {
 	// 衣料只压一部分饱和以保留布纹明暗，再染成该只丧尸的衣服色
 	vec3 cloth_col = mix(c.rgb, vec3(lum), 0.35) * cloth_tint.rgb;
 	vec3 col = mix(skin_col, cloth_col, cloth_mask * 0.88);
+	// 受击红闪：在最终衣/皮混色之后整体压向血红，并给一点自发光，避免被暗部吃掉
+	col = mix(col, vec3(1.0, 0.16, 0.12), hit_flash * 0.82);
 	ALBEDO = col;
+	EMISSION = vec3(1.0, 0.07, 0.03) * hit_flash * 0.55;
 	ROUGHNESS = skin_rough;
 	SPECULAR = 0.18;
 }
@@ -109,9 +113,7 @@ var _ai_accum := 0.0
 var _meshes: Array[MeshInstance3D] = []
 var _shadows_on := true
 var _flash_t := 0.0                       # 受击红闪剩余时间
-var _flash_mats: Array[StandardMaterial3D] = []  # 各网格当前的红闪材质（还原用）
-var _origin_mats: Array[Material] = []    # 与 _flash_mats 对应的原始材质
-var _flash_slots: Array = []              # 与 _flash_mats 平行的 [MeshInstance3D, surface_index] 还原位置
+var _flash_mats: Array[ShaderMaterial] = []  # 本只僵尸各表面的尸皮 shader 实例（写 hit_flash 用）
 var _hp_bar: Sprite3D                     # 头顶世界空间血条（仅受损后出现）
 var _hp_bar_bg: Sprite3D
 var _hp_bar_w := 0.9
@@ -711,41 +713,34 @@ func _kind_from_name(n: String) -> int:
 
 # ---------- 命中反馈 ----------
 
-## 受击红闪：各网格材质临时换为自发光红色，FLASH_TIME 后由 _update_hit_flash 还原
+## 受击红闪：尸群统一走 SKIN_SHADER（f958217 起不再是 StandardMaterial3D），
+## 直接把各表面的 hit_flash uniform 拉满，由 _update_hit_flash 在 FLASH_TIME 内衰减回 0。
+## 不替换材质，因此衣/皮分色、tint、首领血红等参数都不会被一份红材质覆盖丢失。
 func _trigger_flash() -> void:
 	_flash_t = FLASH_TIME
-	if not _flash_mats.is_empty():
-		return
-	for mi in _meshes:
-		if mi.mesh == null:
-			continue
-		for si in mi.mesh.get_surface_count():
-			var src: Material = mi.get_surface_override_material(si)
-			if src == null or not (src is StandardMaterial3D):
+	if _flash_mats.is_empty():
+		for mi in _meshes:
+			if mi.mesh == null:
 				continue
-			_origin_mats.append(src)
-			var fm: StandardMaterial3D = (src as StandardMaterial3D).duplicate()
-			fm.albedo_color = Color(1.0, 0.15, 0.12)
-			fm.emission_enabled = true
-			fm.emission = Color(1.0, 0.08, 0.05)
-			fm.emission_energy_multiplier = 1.6
-			mi.set_surface_override_material(si, fm)
-			_flash_mats.append(fm)
-			_flash_slots.append([mi, si])
+			for si in mi.mesh.get_surface_count():
+				var m: Material = mi.get_surface_override_material(si)
+				if m is ShaderMaterial:
+					_flash_mats.append(m)
+	_set_flash(1.0)
+
+func _set_flash(amount: float) -> void:
+	for m in _flash_mats:
+		if is_instance_valid(m):
+			(m as ShaderMaterial).set_shader_parameter("hit_flash", amount)
 
 func _update_hit_flash(delta: float) -> void:
-	if _flash_t <= 0.0 or _flash_mats.is_empty():
+	if _flash_t <= 0.0:
 		return
 	_flash_t -= delta
-	if _flash_t > 0.0:
-		return
-	# 倒计时结束：按记录的 (网格, 表面) 配对还原原始材质
-	for i in _flash_slots.size():
-		var slot: Array = _flash_slots[i]
-		(slot[0] as MeshInstance3D).set_surface_override_material(int(slot[1]), _origin_mats[i])
-	_flash_mats.clear()
-	_origin_mats.clear()
-	_flash_slots.clear()
+	var amount := clampf(maxf(_flash_t, 0.0) / FLASH_TIME, 0.0, 1.0)
+	_set_flash(amount)
+	if _flash_t <= 0.0:
+		_set_flash(0.0)
 
 ## 头顶血条：受损后才懒构建，Sprite3D 自带 billboard 始终面向相机
 func _build_hp_bar() -> void:
