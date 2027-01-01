@@ -2155,3 +2155,17 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`--shotkeyart --crew=5 --hour=11` 出 `zvar_day3.png`，EXIT=0、日志 0 ERROR；放大 `zvar_day3_crop.png` 可见苍白臃肿型、深紫巨尸、红褐疾行等差异，舌头/五官/牙齿未被衣色掩码染花。中途一版在 GLSL 里误写 `#` 注释（应为 `//`）报 2 条 SHADER ERROR，修复后复跑通过；`--headless --quit-after 120` 同为 0 ERROR。
 
 **剩余**：掩码对 `zmb_ripper` 那种棕衣与灰皮饱和度/亮度接近的 atlas 分离有限；体型差异仍只是缩放，没有姿态/配饰/发型变化；真正贴近设计图中期还是要走带骨写实僵尸 glb 或 Tripo/Blender 按格生成 + 自动绑骨（先做一只验证再替换）。另：截帧发现开局路中有一块纯黑长方体（`keyart10.png` 同时期已存在，非本刀回归），下一刀排查是否为缺贴图的障碍/货箱网格。
+
+## 2027-01-01（十四）· 开局路中"黑黑板"根因：不透明硬边污渍贴片改径向软边
+
+优先级 C（art-direction 第四节画面穿帮）的一刀。上一节怀疑的"纯黑长方体"定位完成：不是障碍/货箱，而是 `_spawn_initial_scenery()` 里 26 块路面油污/修补斑。
+
+**根因**：旧实现每块是 `PlaneMesh`（最大 5.0×9.0m）+ `_mat(Color(0.06,0.055,0.05))` 的**不透明**材质，仅靠 y+0.012 贴地，边缘是模型的硬直角。`--shotkeyart` 低机位（机高 1.6m、距贴片十几米）以掠射角看过去，大块近黑均匀填充 + 一条锐利远边，被读成戳在路中央的黑色竖墙/长方体；`keyart10.png` 黄昏帧同位置的"黑墙"也是它。排查用的 `ZWORLD_DUMP_NEAR / ZWORLD_DUMP_BLUE / ZWORLD_PICK` 临时环境变量打印均已回退，未入库。
+
+**做法**（`main.gd _spawn_initial_scenery`）：
+- 运行时生成一张 128² 径向 `GradientTexture2D`（中心 alpha 0.50 → 0.62 处 0.24 → 边缘 0），26 块共用一个 `TRANSPARENCY_ALPHA`、roughness 0.96、`CULL_DISABLED` 材质；颜色仍是低饱和暖黑 `(0.045,0.042,0.038)`。
+- 尺寸收到 1.6–4.2 × 2.6–7.0m，贴地高度 0.012→0.02 防 z-fight，关闭投影；复用原有 `on_road` meta（路段回收时仍按路面重布）。
+
+**验收**：`--shotkeyart --crew=5 --hour=11` 出 `stain_final.png`，EXIT=0、日志 0 ERROR；同机位裁剪对比 `cmp_before/after.png`，原大块硬黑消失，路面只剩柔和色差。高空 `--shotop` 出 `stain_top1.png` 复核贴片为贴地椭圆、无竖立异常。
+
+**剩余**：同一开局补给簇（黄色废车 + 弹药箱附近）低机位仍可见一个白色拱顶片状物（高空帧 `cmp_gate_top.png` 呈白拱门形，疑似废车掀起的尾门/车门或便利店冰柜部件，冷色天光下偏蓝；不是本刀污渍），下一刀按节点路径定位具体 GLB 部件并修材质/姿态。art-direction 第四节旧欠不变：车顶钢构整体仍偏高 0.3–0.5m、前景尸停在 1.28。

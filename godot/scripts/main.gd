@@ -9890,16 +9890,35 @@ func _spawn_initial_scenery() -> void:
 	for i in range(100):
 		var zz := -650.0 + randf() * 710.0
 		props.append(_make_scenery(zz))
-	# 路面裂缝污渍
+	# 路面油污/修补斑：径向软边 + 半透明。旧版是不透明近黑硬边 PlaneMesh（最大 5×9m），
+	# 低机位参考图机位下会被看成戳在路中央的黑黑板（--shotkeyart 照妖镜暴露）。
+	var stain_grad := Gradient.new()
+	stain_grad.set_color(0, Color(0.045, 0.042, 0.038, 0.50))
+	stain_grad.add_point(0.62, Color(0.045, 0.042, 0.038, 0.24))
+	stain_grad.set_color(1, Color(0.045, 0.042, 0.038, 0.0))
+	var stain_tex := GradientTexture2D.new()
+	stain_tex.gradient = stain_grad
+	stain_tex.fill = GradientTexture2D.FILL_RADIAL
+	stain_tex.fill_from = Vector2(0.5, 0.5)
+	stain_tex.fill_to = Vector2(1.0, 0.5)
+	stain_tex.width = 128
+	stain_tex.height = 128
+	var stain_mat := StandardMaterial3D.new()
+	stain_mat.albedo_texture = stain_tex
+	stain_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	stain_mat.roughness = 0.96
+	stain_mat.metallic = 0.0
+	stain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for i in range(26):
 		var zz := -650.0 + randf() * 710.0
 		var q := MeshInstance3D.new()
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(randf_range(1.8, 5.0), randf_range(3.0, 9.0))
+		pm.size = Vector2(randf_range(1.6, 4.2), randf_range(2.6, 7.0))
 		q.mesh = pm
 		q.rotation.x = -PI * 0.5
-		q.position = Vector3(road_x(zz) + randf_range(-5.5, 5.5), ground_y(zz) + 0.012, zz)
-		q.material_override = _mat(Color(0.06, 0.055, 0.05))
+		q.position = Vector3(road_x(zz) + randf_range(-5.5, 5.5), ground_y(zz) + 0.02, zz)
+		q.material_override = stain_mat
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		q.set_meta("on_road", true)
 		add_child(q)
 		props.append(q)
