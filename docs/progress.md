@@ -2522,3 +2522,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_road_stain_gradient_062420.log`）。行驶截帧 `road_stain_gradient_fixed_062512.png` EXIT=0、日志无 SCRIPT/PARSE/SHADER/ERROR，`SHOTSTAT draw_calls=1023 fps=56`；该帧 3s 时撞上路边障碍并有玩法碰撞提示，因此另生成无驾驶碰撞的驻车回归帧 `road_stain_gradient_parked_062646.png`，EXIT=0、日志无 ERROR，`SHOTSTAT draw_calls=1008 fps=60`。放大图 `zoom_road_stain_parked_062646.png` 中路面油污为低对比暗褐椭圆软边，未见白色硬边或方形贴片。
 
 **剩余**：当前油污仍是初始路段的规则椭圆径向贴片，缺少不规则裂纹、修补块、油渍粗糙度差异和夜间/雨天反射验收；后续可做地形条带化或合并到路面材质，但不影响本次白边修复。下一轮可回到 B 类支路村镇/离路搜刮闭环，或动态验收 BLOATER 真实引信与爆炸伤害。
+
+## 2027-01-02（四十一）· 土路支路步行引导桩：岔口到 POI 的边缘标识
+
+本轮回到 B 类开放公路网的可读性。已有土路条带、护栏缺口、岔路预告牌和尽头 POI，但玩家驻车下车后，支路在草地与阴影中的边界仍不够连续；尤其荒野支路长 60–120m，步行折返时不容易快速确认路线。
+
+- `scripts/main.gd` 新增 `_branch_trails_marked` 去重表与 `_update_branch_trails()`：世界流扫描前方 260m 窗口内的 `kind=0` 土路岔口，避水并按稳定 id 只生成一次；十字路口不生成。
+- `_spawn_branch_trail()` 沿 `org -> branch_end` 直线段每 14m 在土路两侧布置旧木桩和琥珀反光片，末端桩加高；木桩/反光片分别合并为单个 `MultiMeshInstance3D`，每条支路仅 2 个 draw call，关闭投影并加入 `consumable` 组，车后随既有清理逻辑回收。
+- 引导桩不带碰撞，避免挡住在支路步行搜刮的玩家；它只强化土路边缘，不改变房车仍以铺装主路行驶、玩家下车探索的分工。
+
+**验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_branch_trails_075402.log`）。headless `--jump=0.55 --junctiondbg` 正常输出 `[BRANCHTRAIL] id=grid:1 z=-170.0 side=-1 posts=12 len=76.6`，EXIT=0 且无 SCRIPT/PARSE/ERROR（`run_branch_trails_final_075629.log`）。窗口化驻车截帧 `branch_trail_final_075412.png` EXIT=0、日志无 ERROR，`SHOTSTAT draw_calls=984 fps=61`；顶视回归帧 `branch_trail_top_final_075500.png` EXIT=0、`draw_calls=3356 fps=42`，放大图 `zoom_branch_trail_top_final_075500.png` 可核对土路两侧反光点与末端收口。
+
+**剩余**：当前只覆盖直线入口段，未沿 loop 回接贝塞尔段布桩；桩体在低角度车外视角仍偏细，后续可加岔口地面箭头、末端搜刮灯杆或小地图支路高亮。尚未做“驻车后提示按 G 下车沿桩搜刮”的上下文引导，也未把玩家步行到支路尽头的完整耗时/风险做成自动验收。下一轮可继续补这个下车引导闭环，或回到 A 类动态战斗验收。

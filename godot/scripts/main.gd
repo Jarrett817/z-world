@@ -287,6 +287,7 @@ var _over_carry := false             # 短片：是否超重（缓存给 HUD 与
 var risk_mult := 1.0                 # 遇袭风险倍率（抄近路升高、走主路回落），作用于丧尸密度与掠夺者间隔
 var _risk_t := 0.0                   # 风险倍率剩余时间
 var _junction_done: Dictionary = {}  # 已抉择过的岔口 z（避免同一岔口反复弹提示）
+var _branch_trails_marked: Dictionary = {}  # 已生成步行引导桩的土路岔口 id
 var _junction_cur := 0.0             # 当前待抉择岔口的 z（0 = 无）
 var _j_down := false                 # 数字键边沿检测
 var _junction_dbg := false           # --junctiondbg：打印岔口探测结果（无头验收用）
@@ -8416,6 +8417,7 @@ func _update_frontier() -> void:
 		if dn >= 1 and _jh(dn) <= 0.75 and _jh(dn + 2000) >= 0.28 and _jh(dn + 5000) < 0.35:
 			_spawn_detour(dn, _detour_z)
 		_detour_z -= JUNCTION_EVERY
+	_update_branch_trails()
 	# 聚落预告牌：town/gas 地点前 1.5km 路右立"前方 X 出口"绿牌（高速惯例，提前减速）
 	while _place_sign_idx < _places.size():
 		var sp: Dictionary = _places[_place_sign_idx]
@@ -11615,6 +11617,95 @@ func _place_detour_sign(pname: String, z: float, side: float, face_col := Color(
 	lb.position = Vector3(0, 2.0, 0.06)
 	root.add_child(lb)
 	add_child(root)
+
+const BRANCH_TRAIL_STEP := 14.0
+const BRANCH_TRAIL_EDGE := 2.75
+
+## 扫描进入视野的土路岔口，给步行探索段补低矮反光桩；只做引导，不做碰撞，避免挡住在支路步行搜刮的玩家。
+func _update_branch_trails() -> void:
+	if rv == null:
+		return
+	var rvz := rv.global_position.z
+	for j in junctions_in(rvz + 24.0, rvz - VIEW_AHEAD):
+		if int(j.get("kind", 1)) == 1:
+			continue
+		var jid := String(j.get("id", ""))
+		if jid == "" or _branch_trails_marked.has(jid):
+			continue
+		var end_pos: Vector3 = j.get("end", Vector3.INF)
+		if is_inf(end_pos.x) or _in_water(end_pos.x, end_pos.z):
+			continue
+		_branch_trails_marked[jid] = true
+		_spawn_branch_trail(j)
+
+## 沿土路两侧等距布置旧木桩 + 琥珀反光片；末端桩略高，给离路搜刮点一个远距离收口。
+func _spawn_branch_trail(j: Dictionary) -> void:
+	var zj := float(j["z"])
+	var side := float(j["side"])
+	var ang := float(j["ang"])
+	var length := float(j["len"])
+	var dir := Vector3(side * sin(ang), 0.0, -cos(ang)).normalized()
+	var org := Vector3(road_x(zj) + side * (ROAD_HALF - 0.8), 0.0, zj)
+	var perp := Vector3(-dir.z, 0.0, dir.x)
+	var stations := maxi(3, int(length / BRANCH_TRAIL_STEP) + 1)
+	var count := stations * 2
+
+	var post_mesh := CylinderMesh.new()
+	post_mesh.top_radius = 0.06
+	post_mesh.bottom_radius = 0.085
+	post_mesh.height = 1.15
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color(0.46, 0.39, 0.27)
+	wood_mat.roughness = 0.96
+	post_mesh.material = wood_mat
+
+	var reflector_mesh := BoxMesh.new()
+	reflector_mesh.size = Vector3(0.28, 0.13, 0.055)
+	var reflector_mat := StandardMaterial3D.new()
+	reflector_mat.albedo_color = Color(0.96, 0.68, 0.28)
+	reflector_mat.roughness = 0.42
+	reflector_mat.emission_enabled = true
+	reflector_mat.emission = Color(1.0, 0.46, 0.12)
+	reflector_mat.emission_energy_multiplier = 1.05
+	reflector_mesh.material = reflector_mat
+
+	var posts := MultiMesh.new()
+	posts.transform_format = MultiMesh.TRANSFORM_3D
+	posts.mesh = post_mesh
+	posts.instance_count = count
+	var reflectors := MultiMesh.new()
+	reflectors.transform_format = MultiMesh.TRANSFORM_3D
+	reflectors.mesh = reflector_mesh
+	reflectors.instance_count = count
+
+	var yaw := atan2(dir.x, dir.z)
+	var idx := 0
+	for i in stations:
+		var t := float(i) / float(stations - 1)
+		var center := org + dir * (length * t)
+		var endpoint := i == stations - 1
+		var height_scale := 1.38 if endpoint else 1.0
+		for edge_idx in 2:
+			var edge_side := -1.0 if edge_idx == 0 else 1.0
+			var edge: Vector3 = center + perp * (edge_side * BRANCH_TRAIL_EDGE)
+			var gy := ground_height(edge.x, edge.z)
+			var post_basis := Basis(Vector3.UP, yaw).scaled(Vector3(1.0, height_scale, 1.0))
+			posts.set_instance_transform(idx, Transform3D(post_basis,
+				Vector3(edge.x, gy + 0.575 * height_scale, edge.z)))
+			var reflector_y := gy + (1.52 if endpoint else 1.02)
+			reflectors.set_instance_transform(idx, Transform3D(Basis(Vector3.UP, yaw),
+				Vector3(edge.x, reflector_y, edge.z)))
+			idx += 1
+
+	for mm in [posts, reflectors]:
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.add_to_group("consumable")
+		add_child(mmi)
+	if _junction_dbg:
+		print("[BRANCHTRAIL] id=%s z=%.1f side=%.0f posts=%d len=%.1f" % [
+			String(j.get("id", "")), zj, side, count, length])
 
 ## 定位固定里程所属的景观带（向 -Z 前进，不循环）
 func zone_at(z: float) -> String:
