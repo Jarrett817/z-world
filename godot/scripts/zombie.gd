@@ -42,14 +42,25 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform vec4 tint : source_color = vec4(1.0, 1.0, 1.0, 1.0);        // 皮肉染色
+uniform vec4 cloth_tint : source_color = vec4(0.42, 0.44, 0.46, 1.0); // 旧衣染色（乘在灰白衣料上）
 uniform float desat : hint_range(0.0, 1.0) = 0.9;
+uniform float skin_gain : hint_range(0.5, 1.8) = 1.18;  // 源尸皮偏暗绿，压饱和后再提亮，和深色衣料拉开
 uniform float skin_rough : hint_range(0.0, 1.0) = 0.92;
 
 void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-	vec3 col = mix(c.rgb, vec3(lum), desat) * tint.rgb;
+	float mx = max(c.r, max(c.g, c.b));
+	float mn = min(c.r, min(c.g, c.b));
+	float chroma = mx - mn;
+	// 衣料掩码：源贴图里的旧衬衫/灰布是低饱和、中高亮的灰；绿皮、粉脸、红血渍、
+	// 黄牙都有明确色彩倾向或更暗，被阈值挡在外面。软过渡避免 UV 接缝处硬边。
+	float cloth_mask = smoothstep(0.17, 0.07, chroma) * smoothstep(0.33, 0.52, lum);
+	vec3 skin_col = mix(c.rgb, vec3(lum), desat) * tint.rgb * skin_gain;
+	// 衣料只压一部分饱和以保留布纹明暗，再染成该只丧尸的衣服色
+	vec3 cloth_col = mix(c.rgb, vec3(lum), 0.35) * cloth_tint.rgb;
+	vec3 col = mix(skin_col, cloth_col, cloth_mask * 0.88);
 	ALBEDO = col;
 	ROUGHNESS = skin_rough;
 	SPECULAR = 0.18;
@@ -231,16 +242,39 @@ func _vary_materials(node: Node) -> void:
 		tint = Color(0.74, 0.26, 0.22)   # 尸潮首领：静脉血红，尸群里第一眼认出来
 	else:
 		tint = tints.pick_random()
+	# 衣料色：参考图尸群是一件件脏旧外套而不是统一肉色。源 atlas 的灰布区由 shader
+	# 按低饱和+中高亮自动识别，这里只给染色倍率（乘在灰白布料上，数值不宜高）。
+	var cloth_palette: Array[Color] = [
+		Color(0.32, 0.40, 0.48),   # 褪色工装蓝灰
+		Color(0.46, 0.33, 0.24),   # 旧褐夹克
+		Color(0.33, 0.37, 0.25),   # 暗橄榄工装
+		Color(0.22, 0.22, 0.25),   # 炭黑外套
+		Color(0.44, 0.41, 0.33),   # 卡其旧衫
+	]
+	var cloth: Color
+	match kind:
+		Kind.RUNNER:
+			cloth = Color(0.42, 0.28, 0.22)   # 脏锈红褐衫
+		Kind.BRUTE:
+			cloth = Color(0.27, 0.30, 0.23)   # 暗橄榄厚工装
+		Kind.SCREAMER:
+			cloth = Color(0.40, 0.38, 0.30)   # 灰黄破衫
+		Kind.BLOATER:
+			cloth = Color(0.30, 0.30, 0.21)   # 霉黄绿围裙
+		Kind.CHIEF:
+			cloth = Color(0.17, 0.16, 0.19)   # 焦黑长外套，和血红皮肉拉开
+		_:
+			cloth = cloth_palette.pick_random()
 	var brightness := randf_range(0.85, 1.05)
 	for c in node.get_children():
 		if c is MeshInstance3D:
 			var mi := c as MeshInstance3D
-			_tint_mesh(mi, tint * brightness)
+			_tint_mesh(mi, tint * brightness, cloth * brightness)
 			mi.visibility_range_end = RENDER_DISTANCE
 			_meshes.append(mi)
 		_vary_materials(c)
 
-func _tint_mesh(mi: MeshInstance3D, tint: Color) -> void:
+func _tint_mesh(mi: MeshInstance3D, tint: Color, cloth_tint: Color) -> void:
 	if mi.mesh == null:
 		return
 	if _skin_shader == null:
@@ -261,6 +295,7 @@ func _tint_mesh(mi: MeshInstance3D, tint: Color) -> void:
 		m.shader = _skin_shader
 		m.set_shader_parameter("albedo_tex", tex)
 		m.set_shader_parameter("tint", tint)
+		m.set_shader_parameter("cloth_tint", cloth_tint)
 		m.set_shader_parameter("desat", 0.9)
 		mi.set_surface_override_material(si, m)
 

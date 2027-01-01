@@ -7298,8 +7298,22 @@ func _make_zombie_body(kind_name := "") -> RigidBody3D:
 		model = ZMB_SCENE_R.instantiate() if roll < 0.5 else ZMB_SCENE_G.instantiate()
 	else:
 		model = (ZMB_SCENE_R if roll < 0.3 else (ZMB_SCENE_G if roll < 0.58 else ZMB_SCENE)).instantiate()
-	# Quaternius 模型按真实米数建模（站立约 2m），随机缩放保持体型差异
-	model.scale = Vector3.ONE * randf_range(0.75, 0.9)
+	# Quaternius 模型按真实米数建模（站立约 2m）。基础缩放之外再做胖瘦/高矮两轴
+	# 抖动，避免尸群全是一个模子；只缩可视模型，碰撞胶囊保持统一（zombie.gd 约定）。
+	var base_s := randf_range(0.75, 0.9)
+	var girth := 1.0
+	var tall := 1.0
+	match kind_name:
+		"RUNNER", "SCREAMER":
+			girth = randf_range(0.88, 0.98)   # 疾行/尖叫：精瘦
+			tall = randf_range(1.00, 1.07)
+		"BRUTE", "BLOATER":
+			girth = randf_range(1.02, 1.12)   # 巨尸/爆尸：敦实（kind 还有整体放大）
+			tall = randf_range(0.96, 1.02)
+		_:
+			girth = randf_range(0.94, 1.08)   # 蹒跚者混编：有瘦有壮
+			tall = randf_range(0.96, 1.05)
+	model.scale = Vector3(base_s * girth, base_s * tall, base_s * girth)
 	body.add_child(model)
 	return body
 
