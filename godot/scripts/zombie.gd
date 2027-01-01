@@ -382,6 +382,7 @@ func _add_silhouette_props() -> void:
 			helm_lip.size = Vector3(0.35, 0.038, 0.17)
 			_add_prop(head, helm_lip, Vector3(0.0, 0.078 * chief_fit, 0.142 * chief_fit),
 				Color(0.085, 0.092, 0.098), Vector3(chief_fit, chief_fit, chief_fit), 0.48)
+			_add_chief_shoulder_guards(skeleton, chief_fit)
 		_:
 			pass
 
@@ -393,6 +394,45 @@ func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0) -
 	blob.rings = 5
 	_add_prop(parent, blob, pos * fit, Color(0.58, 0.59, 0.32),
 		Vector3(fit, fit * 0.86, fit * 1.08), 0.96)
+
+## 首领肩甲挂在上臂根骨骼，而不是模型根节点：三套模型的躯干原点/缩放不一致，
+## 但肩、头骨这类关节骨骼的 BoneAttachment 已在头部配件上验证可跟随。
+func _add_chief_shoulder_guards(skeleton: Skeleton3D, fit: float) -> void:
+	for left_side in [true, false]:
+		var arm_idx := _find_upper_arm_bone(skeleton, left_side)
+		if arm_idx < 0:
+			continue
+		var shoulder := _attachment_for_bone(skeleton, arm_idx, null)
+		if shoulder == null:
+			continue
+		var pad := SphereMesh.new()
+		pad.radius = 0.165
+		pad.height = 0.15
+		pad.radial_segments = 10
+		pad.rings = 5
+		_add_prop(shoulder, pad, Vector3(0.0, 0.025 * fit, 0.0),
+			Color(0.105, 0.115, 0.122), Vector3(1.32 * fit, 0.72 * fit, 1.12 * fit), 0.50)
+
+func _find_upper_arm_bone(skeleton: Skeleton3D, left_side: bool) -> int:
+	if skeleton == null:
+		return -1
+	skeleton.force_update_transform()
+	if skeleton.has_method("force_update_all_dirty_bones"):
+		skeleton.force_update_all_dirty_bones()
+	for i in skeleton.get_bone_count():
+		var raw := skeleton.get_bone_name(i).to_lower()
+		if not ("upperarm" in raw or "armupper" in raw):
+			continue
+		var compact := raw.replace(".", "").replace("_", "").replace("-", "").replace(" ", "")
+		# 不能用裸 "larm"/"rarm"：upperarm 末尾的 r + arm 本身就包含 "rarm"。
+		# ripper 骨骼是 HumanLArmUpperarm/HumanRArmUpperarm，普通模型是 UpperArm.L/R。
+		var is_left := "left" in compact or "larmupper" in compact or compact.ends_with("l")
+		var is_right := "right" in compact or "rarmupper" in compact or compact.ends_with("r")
+		if left_side and is_left and not is_right:
+			return i
+		if not left_side and is_right and not is_left:
+			return i
+	return -1
 
 func _find_visual_root() -> Node3D:
 	for c in get_children():

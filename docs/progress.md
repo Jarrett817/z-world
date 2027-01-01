@@ -2349,3 +2349,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd` 与 `main.gd` 最终 `--check-only` 均 EXIT=0（`chk_zombie_chief_props.log`、`chk_main_lineup_clean.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_bloater_clean_183236.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 配件数为 RUNNER=1、BRUTE=2、CHIEF=2、BLOATER=3、SCREAMER=1、SHAMBLER=0，并输出 `SHOTSTAT`。放大裁剪 `cmp_zombie_chief_head.png` / `cmp_zombie_chief_bloater_clean.png` 可核对暗色盔檐与浅色脓包。
 
 **剩余**：首领肩甲/胸甲和爆尸鼓腹仍需统一躯干 socket 或逐模型校准，不能复用未验证的根节点盒子；SHAMBLER 暂保持基础模型，避免为凑数加与 RUNNER 雷同的帽子。后续应在奔跑/攻击动画中抽查头部 BoneAttachment 跟随，并继续控制尸潮配件 draw call。
+
+## 2027-01-01（二十七）· 首领肩甲：上臂骨骼插槽与左右侧匹配
+
+本轮继续优先级 A，先处理上一节剩余项中比胸甲/鼓腹更可验证的肩甲：肩、头骨同属关节插槽，避免把盒子挂到模型根节点后掉到躯干外。
+
+- `scripts/zombie.gd` 新增 `_add_chief_shoulder_guards()`：仅给固定 G 系模型的 `CHIEF` 在左右上臂根骨骼各挂一个压扁低模半球肩甲，材质/红闪/阴影仍复用 `PROP_SHADER` 与 `_meshes` 链路；尺寸和位置乘首领 `fit=1.38`。
+- 新增 `_find_upper_arm_bone()`，兼容 G 系 `UpperArm.L/R` 与 ripper 系 `HumanLArmUpperarm_*` / `HumanRArmUpperarm_*` 命名。
+- 修掉第一版左右匹配误判：`upperarm` 末尾的 `r` 与 `arm` 会组成子串 `rarm`，裸搜 `"rarm"` 会把所有上臂误判成右臂；最终改用 `left/right`、`larmupper/rarmupper` 和压缩命名后的 `.l/.r` 后缀判定。
+
+**验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_zombie_shoulder_final.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_shoulders_final_184115.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 中 CHIEF 配件数由钢盔 2 件增加到 4 件（盔体、帽檐、左右肩甲），六类阵容与 `SHOTSTAT` 正常。放大图 `cmp_chief_shoulders_zoom.png` / `cmp_chief_shoulders_final.png` 用于核对肩甲位于上臂根部且无单侧缺失。
+
+**剩余**：胸甲、鼓腹和背心仍需要脊柱/躯干 socket 或逐模型校准；肩甲目前只在冻结阵容帧验收，后续应在首领奔跑、挥臂和撞车动画中抽查 BoneAttachment 跟随与穿模。尸潮大规模生成时首领数量低，额外 2 个 draw call 可接受，但普通小怪不应复制这套多配件。
