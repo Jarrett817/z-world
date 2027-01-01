@@ -380,6 +380,7 @@ var _horde_surge_forced := false   # --hordesurge：强制人海（性能与人�
 var _horde_surge_told := false     # 本次尸潮有没有已经提示过"涌上来了"
 var _horde_surge_spawned := 0      # 本次尸潮人海一共刷出多少只（日志口径）
 var _shot_horde_cam := false       # --shothorde：车后上方俯拍人海
+var _shot_op := false              # --shotop：摆场后切高空视角（验收参考图第 2 格）
 var _shot_horde_pose := false      # --shothorde 的一次性摆场（驻车 + 刷满人海）
 var _shot_pets: Array = []  # --pets=dog,cat,rabbit：截帧时按空格塞入宠物（验收宠物角/食盆/项圈）
 var _debug_touch_ui := false  # --touchui：桌面按手机版排布跑（触屏键 + 安全区 + 人海上限）
@@ -474,6 +475,10 @@ func _ready() -> void:
 			_shot_at = 12.0   # 留够时间让读条跑完，日志里能看到结算结果
 		elif a == "--shothorde":
 			_shot_horde_cam = true
+			_shot_horde_pose = true
+		elif a == "--shotop":
+			# 对齐 key art 第 2 格：同样的驻车迎战摆场，但走高空视角（游戏内 V 也能切到）
+			_shot_op = true
 			_shot_horde_pose = true
 		elif a == "--shotkeyart":
 			# 对齐 key art 第 1 格：驻车迎战 + 人海 + 低位 3/4 车前机位 + 车顶持续开火
@@ -1265,6 +1270,8 @@ func _process(delta: float) -> void:
 					_spawn_surge_cluster()
 					if zombies.size() > 400:
 						break
+				if _shot_op:
+					view_mode = 3
 				_shot_at = 3.0
 				_shot_t = 0.0
 				return
@@ -1404,7 +1411,7 @@ func _process(delta: float) -> void:
 	_update_music(delta)
 	sfx.set_engine(clampf(rv.speed_kmh / 55.0, 0.0, 1.0))
 	# 驾驶舱/车厢/车内行走隔音；下车与车顶战斗保持原音量
-	sfx.set_rv_interior(view_mode != 0 and not combat_active)
+	sfx.set_rv_interior(_inside_view() and not combat_active)
 	# G：驻车时下车战斗 / 战斗中回到驾驶座或车内走动（player.gd 内部也处理结束）
 	var gk := is_key("combat")
 	if gk and not _g_down and not game_over and not story_active:
@@ -1504,18 +1511,18 @@ func _process(delta: float) -> void:
 		return
 	var pressed := is_key("crouch")
 	if pressed and not _c_down:
-		view_mode = (view_mode + 1) % 3
+		view_mode = (view_mode + 1) % 4
 		_fv_yaw = 0.0
 		_fv_pitch = 0.0
-		hud.toast(["车外视角", "驾驶位视角 · 第一人称", "车厢视角 · 按住右键环顾"][view_mode])
+		hud.toast(["车外视角", "驾驶位视角 · 第一人称", "车厢视角 · 按住右键环顾", "高空视角 · 看整车与绕车尸潮"][view_mode])
 	_c_down = pressed
-	# 追尾视角只看 GLB 车壳；车内/驾驶舱视角隐藏车壳、显示程序化内饰与队友
-	rv_model.visible = view_mode == 0
-	interior.visible = view_mode != 0
+	# 追尾/高空视角只看 GLB 车壳；车内/驾驶舱视角隐藏车壳、显示程序化内饰与队友
+	rv_model.visible = _ext_view()
+	interior.visible = _inside_view()
 	for i in crew_figures.size():
-		# 车顶哨随外露车壳一起可见（追尾视角）；舱内槽位在驾驶舱/车厢视角可见
+		# 车顶哨随外露车壳一起可见（外部视角）；舱内槽位在驾驶舱/车厢视角可见
 		var on_roof: bool = crew_figures[i].get_meta("exterior", false)
-		crew_figures[i].visible = i < crew_members.size() and ((on_roof and view_mode == 0) or (not on_roof and view_mode != 0))
+		crew_figures[i].visible = i < crew_members.size() and ((on_roof and _ext_view()) or (not on_roof and _inside_view()))
 	if driver_figure != null:
 		driver_figure.visible = view_mode == 2 and not combat_active and not crew_driving
 	# 内饰前挡比车壳碰撞盒更靠前：车内视角隐藏贴在这一带之外的丧尸，避免看起来钻进驾驶室
@@ -1523,7 +1530,7 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(zb):
 			continue
 		var lz := rv.to_local((zb as Node3D).global_position).z
-		(zb as Node3D).visible = view_mode == 0 or lz <= -6.6 or lz >= -4.5
+		(zb as Node3D).visible = _ext_view() or lz <= -6.6 or lz >= -4.5
 	_update_banter(delta)
 	_update_crew_wander(delta)
 	_update_idle_motions(delta)
@@ -1588,6 +1595,14 @@ func _process(delta: float) -> void:
 		cam.global_position = rv.to_global(Vector3(0.0, 13.0, 7.0))
 		cam.look_at(rv.to_global(Vector3(0.0, 0.4, -14.0)), Vector3.UP)
 		cam.fov = 62.0
+	elif view_mode == 3:
+		# 高空视角（V 键第四档）：吊在车后上方俯视，整车 + 绕车尸潮 + 路面一起看（参考图第 2 格的取景）
+		var aerial := rv.to_global(Vector3(0.0, 11.0, 13.5))
+		aerial.y = maxf(aerial.y, ground_height(aerial.x, aerial.z) + 5.0)
+		cam_pos = cam_pos.lerp(aerial, 1.0 - exp(-4.5 * delta))
+		cam.global_position = cam_pos
+		cam.look_at(rv.to_global(Vector3(0.0, 0.4, -8.0)), Vector3.UP)
+		cam.fov = 62.0 + (rv.speed_kmh / MAX_KMH) * 8.0
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -1600,6 +1615,14 @@ func _process(delta: float) -> void:
 		cam.look_at(rv.global_position + Vector3(0, 1.3, -12.0))
 		cam.fov = 58.0 + (rv.speed_kmh / MAX_KMH) * 12.0
 	trauma = maxf(0.0, trauma - delta * 1.4)
+
+## 外部视角（追尾 0 / 高空 3）：车壳与外露构件可见、内饰隐藏
+func _ext_view() -> bool:
+	return view_mode == 0 or view_mode == 3
+
+## 舱内视角（驾驶位 1 / 车厢 2）：内饰可见、车壳隐藏
+func _inside_view() -> bool:
+	return view_mode == 1 or view_mode == 2
 
 func add_trauma(amount: float) -> void:
 	trauma = minf(1.0, trauma + amount)
@@ -4298,12 +4321,12 @@ func _build_roof_works() -> void:
 		for zz in [2.44, 3.50]:
 			var post := MeshInstance3D.new()
 			post.mesh = BoxMesh.new()
-			(post.mesh as BoxMesh).size = Vector3(0.055, 0.70, 0.055)
+			(post.mesh as BoxMesh).size = Vector3(0.09, 0.70, 0.09)
 			post.material_override = steel
 			post.position = Vector3(side * 0.94, 3.30, zz)
 			seg0.add_child(post)
-	for rail in [[Vector3(1.92, 0.04, 0.05), 3.64, 2.44], [Vector3(1.92, 0.04, 0.05), 3.64, 3.50],
-			[Vector3(1.92, 0.035, 0.04), 3.30, 2.44], [Vector3(1.92, 0.035, 0.04), 3.30, 3.50]]:
+	for rail in [[Vector3(1.96, 0.075, 0.08), 3.64, 2.44], [Vector3(1.96, 0.075, 0.08), 3.64, 3.50],
+			[Vector3(1.96, 0.065, 0.07), 3.30, 2.44], [Vector3(1.96, 0.065, 0.07), 3.30, 3.50]]:
 		var bar := MeshInstance3D.new()
 		bar.mesh = BoxMesh.new()
 		(bar.mesh as BoxMesh).size = rail[0]
@@ -4313,7 +4336,7 @@ func _build_roof_works() -> void:
 	for side in [-1.0, 1.0]:
 		var srail := MeshInstance3D.new()
 		srail.mesh = BoxMesh.new()
-		(srail.mesh as BoxMesh).size = Vector3(0.05, 0.04, 1.10)
+		(srail.mesh as BoxMesh).size = Vector3(0.08, 0.075, 1.10)
 		srail.material_override = rim
 		srail.position = Vector3(side * 0.94, 3.64, 2.97)
 		seg0.add_child(srail)
@@ -4536,36 +4559,36 @@ func _build_roof_props() -> void:
 	pad_mat.albedo_color = Color(0.16, 0.17, 0.16)
 	pad_mat.roughness = 0.9
 	var solar_mat := StandardMaterial3D.new()
-	solar_mat.albedo_color = Color(0.035, 0.09, 0.16)
-	solar_mat.metallic = 0.35
-	solar_mat.roughness = 0.42
-	# 两侧护栏：立柱 + 两道横杆（仅后舱生活段，车头驾驶舱留空不挡视线）；挂 roof_rig 随车壳倾斜
-	# 实测车顶半宽约 1.19：x=±1.10 落在顶面内；立柱底 y=1.20 插入车壳，顶端 y=2.80 托住棚架
+	solar_mat.albedo_color = Color(0.055, 0.115, 0.155)
+	solar_mat.metallic = 0.40
+	solar_mat.roughness = 0.38
+	# 两侧护栏：立柱 + 一道厚横杆（仅后舱生活段，车头驾驶舱留空不挡视线）；挂 roof_rig 随车壳倾斜
+	# 实测车顶半宽约 1.19：x=±1.10 落在顶面内；立柱短而粗（0.10 方钢），读成焊接护笼而不是细杆脚手架
 	for side in [-1.0, 1.0]:
 		for zz in [-1.6, -0.2, 1.2, 2.6]:
 			var post := MeshInstance3D.new()
 			post.mesh = BoxMesh.new()
-			post.mesh.size = Vector3(0.07, 1.60, 0.07)
+			post.mesh.size = Vector3(0.10, 1.26, 0.10)
 			post.material_override = rail_mat
-			post.position = Vector3(side * 1.10, RV_ROOF_Y + 0.49, zz)
+			post.position = Vector3(side * 1.10, RV_ROOF_Y + 0.36, zz)
 			roof_rig.add_child(post)
-		for hy in [0.54, 0.79]:
+		for hy in [0.60]:
 			var bar := MeshInstance3D.new()
 			bar.mesh = BoxMesh.new()
-			bar.mesh.size = Vector3(0.05, 0.05, 4.25)
+			bar.mesh.size = Vector3(0.09, 0.09, 4.25)
 			bar.material_override = rail_mat
 			bar.position = Vector3(side * 1.10, RV_ROOF_Y + hy, 0.5)
 			roof_rig.add_child(bar)
 		var top_beam := MeshInstance3D.new()
 		top_beam.mesh = BoxMesh.new()
-		top_beam.mesh.size = Vector3(0.06, 0.06, 5.15)
+		top_beam.mesh.size = Vector3(0.10, 0.08, 5.15)
 		top_beam.material_override = rail_mat
 		top_beam.position = Vector3(side * 1.10, 2.77, 0.95)
 		roof_rig.add_child(top_beam)
 	for zz in [-1.04, -0.02, 1.0, 2.02, 3.04]:
 		var cross_beam := MeshInstance3D.new()
 		cross_beam.mesh = BoxMesh.new()
-		cross_beam.mesh.size = Vector3(2.25, 0.06, 0.07)
+		cross_beam.mesh.size = Vector3(2.25, 0.08, 0.09)
 		cross_beam.material_override = rail_mat
 		cross_beam.position = Vector3(0.0, 2.77, zz)
 		roof_rig.add_child(cross_beam)
@@ -4573,7 +4596,8 @@ func _build_roof_props() -> void:
 	for i in 5:
 		var panel := SOLAR_PANEL_SCENE.instantiate() as Node3D
 		panel.name = "SolarPanel%d" % i
-		panel.scale = Vector3(1.30, 1.0, 1.0)
+		# z 方向收 12%，五块板之间留出可见缝，从高空俯视才读成"一排板"而不是一整块黑板
+		panel.scale = Vector3(1.30, 1.0, 0.88)
 		panel.rotation.x = deg_to_rad(-24.0)
 		panel.position = Vector3(0.0, 2.86, -1.04 + i * 1.02)
 		# 每块板由两根短支座落在横梁上，支座上下均与板/梁相交，不留视觉悬浮缝
@@ -4591,18 +4615,22 @@ func _build_roof_props() -> void:
 		cells.material_override = solar_mat
 		roof_rig.add_child(panel)
 	# 棚侧围裙：低角度看过去不再是"细杆撑着一块悬空板"，而是一副装到车上的太阳能罩壳
+	var skirt_mat := StandardMaterial3D.new()
+	skirt_mat.albedo_color = Color(0.21, 0.22, 0.21)
+	skirt_mat.metallic = 0.25
+	skirt_mat.roughness = 0.78
 	for side in [-1.0, 1.0]:
 		var skirt := MeshInstance3D.new()
 		skirt.mesh = BoxMesh.new()
 		(skirt.mesh as BoxMesh).size = Vector3(0.03, 0.58, 4.92)
-		skirt.material_override = solar_mat
+		skirt.material_override = skirt_mat
 		skirt.position = Vector3(side * 1.12, 2.58, 1.0)
 		roof_rig.add_child(skirt)
 	for zz in [-1.52, 3.34]:
 		var cap := MeshInstance3D.new()
 		cap.mesh = BoxMesh.new()
 		(cap.mesh as BoxMesh).size = Vector3(2.26, 0.58, 0.03)
-		cap.material_override = solar_mat
+		cap.material_override = skirt_mat
 		cap.position = Vector3(0.0, 2.58, zz)
 		roof_rig.add_child(cap)
 	# 尾部登顶舱口：下沉暗面、钢框与向后掀开的盖板组成可见开口，避开最后一块太阳能板
@@ -6564,8 +6592,8 @@ func _update_weather(delta: float) -> void:
 
 ## 行驶细节：车尾扬尘/水雾、急刹胎痕淡出、路边鸟群惊飞
 func _update_drive_fx(delta: float) -> void:
-	# 扬尘只在追尾视角发射：车内看不见，省掉整条粒子拖尾
-	var moving: bool = rv.speed_kmh > 18.0 and not parked and view_mode == 0
+	# 扬尘只在外部视角发射：车内看不见，省掉整条粒子拖尾（高空视角反过来最需要，扬尘正好铺在车后）
+	var moving: bool = rv.speed_kmh > 18.0 and not parked and _ext_view()
 	if dust.emitting != moving:
 		dust.emitting = moving
 	if _dust_cloud.emitting != moving:
@@ -6909,7 +6937,7 @@ func _update_cabin_fx(delta: float) -> void:
 	_pend_ang += _pend_vel * delta
 	_pendant.rotation.x = _pend_ang.x
 	_pendant.rotation.z = _pend_ang.y
-	var inside := view_mode != 0
+	var inside := _inside_view()
 	if cabin_motes.emitting != inside:
 		cabin_motes.emitting = inside
 		cabin_motes.visible = inside
@@ -7483,11 +7511,11 @@ func end_combat() -> void:
 		hud.toast("已回到车内" if not crew_driving else "%s 代驾中 · 自己开可接管 · F 刹车驻车" % crew_members[0].get("name", ""))
 		return
 	# 恢复当前视图模式下的车壳/内饰/队友显隐
-	rv_model.visible = view_mode == 0
-	interior.visible = view_mode != 0
+	rv_model.visible = _ext_view()
+	interior.visible = _inside_view()
 	for i in crew_figures.size():
 		var on_roof2: bool = crew_figures[i].get_meta("exterior", false)
-		crew_figures[i].visible = i < crew_members.size() and ((on_roof2 and view_mode == 0) or (not on_roof2 and view_mode != 0))
+		crew_figures[i].visible = i < crew_members.size() and ((on_roof2 and _ext_view()) or (not on_roof2 and _inside_view()))
 	if driver_figure != null:
 		driver_figure.visible = view_mode == 2 and not crew_driving
 	# 驻车状态下恢复设施面板（start_combat 时收起了）
@@ -7586,11 +7614,11 @@ func end_rv_walk() -> void:
 	cam.make_current()
 	# 回座：驻车回车内视角，行驶回追尾视角
 	view_mode = 2 if parked else 0
-	rv_model.visible = view_mode == 0
-	interior.visible = view_mode != 0
+	rv_model.visible = _ext_view()
+	interior.visible = _inside_view()
 	for i in crew_figures.size():
 		var on_roof: bool = crew_figures[i].get_meta("exterior", false)
-		crew_figures[i].visible = i < crew_members.size() and ((on_roof and view_mode == 0) or (not on_roof and view_mode != 0))
+		crew_figures[i].visible = i < crew_members.size() and ((on_roof and _ext_view()) or (not on_roof and _inside_view()))
 	if driver_figure != null:
 		driver_figure.visible = view_mode == 2 and not crew_driving
 	hud.set_drive_buttons_visible(not parked and not crew_driving)
