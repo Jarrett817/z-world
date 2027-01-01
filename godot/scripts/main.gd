@@ -10248,9 +10248,14 @@ func _spawn_initial_scenery() -> void:
 	# （get_aabb().size=(w,0,l)），不能再 rotate_x(-90°)——否则贴片被竖成 2~4m 宽、
 	# 3~7m 高的“墙”：不透明时是黑黑板、alpha 软边时是半透明蓝拱（--shotkeyart 照妖镜）。
 	var stain_grad := Gradient.new()
-	stain_grad.set_color(0, Color(0.045, 0.042, 0.038, 0.50))
-	stain_grad.add_point(0.62, Color(0.045, 0.042, 0.038, 0.24))
-	stain_grad.set_color(1, Color(0.045, 0.042, 0.038, 0.0))
+	# 直接按 offset 写入全部色标：add_point() 会重排索引，插入中间点后再 set_color(1)
+	# 会改到 0.62 色标，并把默认白色末端留在边缘，使路面油污变成硬白片。
+	stain_grad.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+	stain_grad.colors = PackedColorArray([
+		Color(0.045, 0.042, 0.038, 0.50),
+		Color(0.045, 0.042, 0.038, 0.24),
+		Color(0.045, 0.042, 0.038, 0.0),
+	])
 	var stain_tex := GradientTexture2D.new()
 	stain_tex.gradient = stain_grad
 	stain_tex.fill = GradientTexture2D.FILL_RADIAL

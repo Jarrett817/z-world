@@ -2510,3 +2510,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_blast_scorch_final_053303.log`）。`--zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=5.2` 生成 `zombie_bloater_blast_scorch_final_053303.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEDETONATE hidden=4 visible=0`、`SHOTSTAT draw_calls=2094 fps=61`；放大图 `zoom_blast_scorch_final_053303.png` 可见尸体下方暖褐径向焦痕，不再是白片。调参过程图 `zombie_bloater_blast_scorch_fixed_053007.png` 证明修正渐变索引后白边消失，`tuned_053131.png` 用于提高暗沥青上的暖褐边缘可读性。
 
 **剩余**：焦痕是定时淡出的世界空间子节点，不进入 `props` 地形回收数组；因最长仅保留约 19s，暂不需要随 700m 地形条带复用。尚未加爆炸碎屑、焦黑 decal 不规则边缘、弹坑或烟尘粒子，也未动态验收手雷连锁/真实引信伤害。另发现既有路面油污渐变也采用“`add_point()` 后再 `set_color(1)`”的同型写法，可能存在末端白色色标未透明的问题，需单独截帧核对后修复。
+
+## 2027-01-02（四十）· 路面油污色标修复：消除径向贴片末端白边
+
+本轮承接上一节剩余项，只修路面油污/修补斑的渐变构造，不扩展玩法。`_spawn_initial_scenery()` 原先设置中心色后插入 0.62 中间色标，再调用 `set_color(1, transparent)`；Godot 的 `Gradient.add_point()` 按 offset 排序插入，0.62 色标会成为索引 1，导致这次“末端透明”实际改在中间色上，而 offset=1 的初始白色不透明色标仍保留。
+
+- `scripts/main.gd` 将油污渐变改为一次性写入 `offsets=[0, 0.62, 1]` 与对应 `PackedColorArray`，中心 alpha 0.50、0.62 处 alpha 0.24、外缘 alpha 0，避免插入后索引重排。
+- 用临时 headless `SceneTree` 脚本直接采样新旧构造：旧写法三个色标为 `0=(0.045,...,0.5)`、`0.62=(...,0)`、`1=(1,1,1,1)`，`sample(1.0)` 为不透明白；新写法外缘为 `(0.045,0.042,0.038,0)`。验证脚本验收后已删除，不进入提交。
+- 顺带审计 `main.gd` 其他 `Gradient`：烟雾、柔光、噪声 ramp 等要么直接赋值完整 `offsets/colors`，要么按升序 `add_point()` 后不再按旧索引改末端；上一轮爆炸焦痕也已先固定首尾，未发现第二处同型写法。
+
+**验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_road_stain_gradient_062420.log`）。行驶截帧 `road_stain_gradient_fixed_062512.png` EXIT=0、日志无 SCRIPT/PARSE/SHADER/ERROR，`SHOTSTAT draw_calls=1023 fps=56`；该帧 3s 时撞上路边障碍并有玩法碰撞提示，因此另生成无驾驶碰撞的驻车回归帧 `road_stain_gradient_parked_062646.png`，EXIT=0、日志无 ERROR，`SHOTSTAT draw_calls=1008 fps=60`。放大图 `zoom_road_stain_parked_062646.png` 中路面油污为低对比暗褐椭圆软边，未见白色硬边或方形贴片。
+
+**剩余**：当前油污仍是初始路段的规则椭圆径向贴片，缺少不规则裂纹、修补块、油渍粗糙度差异和夜间/雨天反射验收；后续可做地形条带化或合并到路面材质，但不影响本次白边修复。下一轮可回到 B 类支路村镇/离路搜刮闭环，或动态验收 BLOATER 真实引信与爆炸伤害。
