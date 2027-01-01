@@ -2169,3 +2169,21 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`--shotkeyart --crew=5 --hour=11` 出 `stain_final.png`，EXIT=0、日志 0 ERROR；同机位裁剪对比 `cmp_before/after.png`，原大块硬黑消失，路面只剩柔和色差。高空 `--shotop` 出 `stain_top1.png` 复核贴片为贴地椭圆、无竖立异常。
 
 **剩余**：同一开局补给簇（黄色废车 + 弹药箱附近）低机位仍可见一个白色拱顶片状物（高空帧 `cmp_gate_top.png` 呈白拱门形，疑似废车掀起的尾门/车门或便利店冰柜部件，冷色天光下偏蓝；不是本刀污渍），下一刀按节点路径定位具体 GLB 部件并修材质/姿态。art-direction 第四节旧欠不变：车顶钢构整体仍偏高 0.3–0.5m、前景尸停在 1.28。
+
+## 2027-01-01（十五）· 蓝拱/黑墙真根因：PlaneMesh 原生水平，被多转的 -90° X 旋转竖成了墙
+
+优先级 C 续（十四）。十四把不透明硬边改成径向软边后，`stain_final.png` 左侧仍有三个半透明蓝色拱顶竖片；本轮用窗口化（非 headless）屏幕投影反查 + 引擎最小 AABB 探针定位，结论是**贴片朝向错误**，并非此前猜测的废车门/冰柜 GLB 部件。
+
+**定位证据**：
+- 临时探针实测 Godot 4.7.2：`PlaneMesh.size=(2,5)` 的 `get_aabb().size=(2,0,5)`——PlaneMesh 原生就在 XZ 水平面、法线 +Y；而 `QuadMesh` 才是 XY 竖直面 `(2,5,0)`。
+- 路面污渍（`_spawn_initial_scenery()`）用的是 PlaneMesh，却套用了 QuadMesh 的贴地写法 `rotation.x=-PI/2`，把 1.6–4.2×2.6–7.0m 的贴片竖成 2~4m 宽、3~7m 高且半截埋地的竖板：不透明时即（十四）看到的“黑黑板”，径向 alpha 软边 + `CULL_DISABLED` 双面 + 冷色天光透叠后呈“蓝/白拱门”，车道线能透过也符合半透明竖片特征。
+- `ZWORLD_PICK` 屏幕投影命中蓝拱矩形内的两块污渍（AABB 中心 `w=(2,-2,12)/(2,-2,16)`，屏幕 492,647 / 430,631）；再加 `ZWORLD_NO_STAIN` 开关在**不跳过随机数**（保持后续景物 RNG 不变）的前提下仅 `hide()` 污渍，同机位蓝拱消失，双向坐实。所有 `ZWORLD_PICK/ZWORLD_NO_STAIN` 临时块与探针脚本均已删除，未入库。
+
+**做法**：
+- `main.gd _spawn_initial_scenery()`：删除污渍的 `rotation.x=-PI/2`，y 仍为 `ground_y(zz)+0.02`（路面 `d≤ROAD_HALF` 时 `ground_height==ground_y`），`on_road` 回收重布逻辑不变。
+- 同根因一并修：`loot_point.gd` 车底油渍（1.7×1.1 PlaneMesh，旧为竖立小黑板）、`_spawn_ark_camp()` 终点营地 90×120 硬化地坪（旧代码会竖成巨型墙；营地在 680km 终点，此前截帧未覆盖所以没暴露），均删除多余 X 旋转。
+- 保留：`_clutter_contact_shadow()` 用的是 **QuadMesh** + `rotate_x(-90°)`，探针证明 QuadMesh 原生竖直、该旋转是正确贴地，未动。
+
+**验收**：`main.gd` / `loot_point.gd` `--check-only` 均 EXIT=0、0 ERROR；`--shotkeyart --crew=5 --hour=11` 出 `stain_flat.png`，EXIT=0、日志 0 ERROR；裁剪 `cmp_flat_crop.png` 复核左侧蓝拱/黑墙消失、车道虚线与路缘正常，污渍回到贴地弱色差。
+
+**剩余**：art-direction 第四节旧欠——车顶钢构整体仍偏高 0.3–0.5m（需同步 `_build_roof_works` 三段 y 与车顶站位）、前景尸停 1.28、高架桥体量；ShaderMaterial 僵尸受击红闪不生效；终点营地地坪朝向虽已改但尚未跑到 680km 实拍复核。下一刀优先 A（尸群姿态/配饰/首领差异）或 C 车顶降高。

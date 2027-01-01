@@ -9890,8 +9890,9 @@ func _spawn_initial_scenery() -> void:
 	for i in range(100):
 		var zz := -650.0 + randf() * 710.0
 		props.append(_make_scenery(zz))
-	# 路面油污/修补斑：径向软边 + 半透明。旧版是不透明近黑硬边 PlaneMesh（最大 5×9m），
-	# 低机位参考图机位下会被看成戳在路中央的黑黑板（--shotkeyart 照妖镜暴露）。
+	# 路面油污/修补斑：径向软边 + 半透明。注意 Godot4 的 PlaneMesh 原生就在 XZ 水平面
+	# （get_aabb().size=(w,0,l)），不能再 rotate_x(-90°)——否则贴片被竖成 2~4m 宽、
+	# 3~7m 高的“墙”：不透明时是黑黑板、alpha 软边时是半透明蓝拱（--shotkeyart 照妖镜）。
 	var stain_grad := Gradient.new()
 	stain_grad.set_color(0, Color(0.045, 0.042, 0.038, 0.50))
 	stain_grad.add_point(0.62, Color(0.045, 0.042, 0.038, 0.24))
@@ -9915,7 +9916,6 @@ func _spawn_initial_scenery() -> void:
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(randf_range(1.6, 4.2), randf_range(2.6, 7.0))
 		q.mesh = pm
-		q.rotation.x = -PI * 0.5
 		q.position = Vector3(road_x(zz) + randf_range(-5.5, 5.5), ground_y(zz) + 0.02, zz)
 		q.material_override = stain_mat
 		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -10006,7 +10006,7 @@ func _spawn_ark_camp() -> void:
 	var padm := PlaneMesh.new()
 	padm.size = Vector2(90.0, 120.0)
 	pad_mi.mesh = padm
-	pad_mi.rotation.x = -PI * 0.5
+	# PlaneMesh 原生水平（XZ），无需 rotate_x；旧代码多转 -90° 会把营地地坪竖成巨墙
 	pad_mi.position = Vector3(0.0, ground_y(gate_z - 60.0) + 0.02, -60.0)
 	pad_mi.material_override = _mat(Color(0.22, 0.21, 0.19))
 	camp.add_child(pad_mi)

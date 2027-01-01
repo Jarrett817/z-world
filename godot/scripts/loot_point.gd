@@ -150,7 +150,7 @@ func _dress_wreck() -> void:
 	var q := PlaneMesh.new()
 	q.size = Vector2(1.7, 1.1)
 	stain.mesh = q
-	stain.rotation.x = -PI * 0.5
+	# PlaneMesh 原生 XZ 水平，勿再 rotate_x(-90°)，否则油渍竖成小黑板
 	stain.position = Vector3(0, 0.012, 1.6)
 	stain.material_override = _mat(Color(0.08, 0.07, 0.06))
 	add_child(stain)
