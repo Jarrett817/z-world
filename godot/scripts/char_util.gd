@@ -8,6 +8,7 @@ const ROLE_SCENES := {
 	"role2": "res://assets/roles_glb/role2.glb",
 }
 const AK_SCENE := preload("res://assets/guns/ak.glb")
+const ERIN_HAIR_TINT := Color(0.26, 0.135, 0.070, 1.0)
 
 ## 卡通三阶明暗：纹理保底，NdotL 切三段色阶，暖色轮廓光只落在受光侧
 const TOON_SHADER_CODE := """
@@ -118,6 +119,7 @@ static var _drive_anim: Animation
 static func instantiate(cid: String, anim_name := "idle", expr: Dictionary = {}, lively := true) -> Dictionary:
 	var packed: PackedScene = _get_scene(cid)
 	var char: Node3D = packed.instantiate()
+	_apply_identity_overrides(char, cid)
 	var anim: AnimationPlayer = char.find_child("AnimationPlayer", true, false)
 	# 核心骨架同源：队友直接复用 hero 的现成卧姿轨道，避免跨骨架重定向扭曲
 	if anim != null and anim_name == "prone" and _role_key(cid) != "hero":
@@ -223,11 +225,29 @@ static func _make_outline(sm: StandardMaterial3D) -> StandardMaterial3D:
 	om.disable_receive_shadows = true
 	return om
 
+## 命名角色的低成本辨识度修正：不新增模型包，只在同一骨骼上改专属发色。
+static func _apply_identity_overrides(root: Node3D, cid: String) -> void:
+	if cid != "erin":
+		return
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not mi.name.to_upper().contains("HAIR"):
+			continue
+		# 复制 mesh/material，避免改到 hero 共享资源后污染主角和其他复用者。
+		mi.mesh = mi.mesh.duplicate()
+		for i in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(i)
+			if mat is ShaderMaterial:
+				var hair_mat := (mat as ShaderMaterial).duplicate() as ShaderMaterial
+				hair_mat.set_shader_parameter("albedo_color", ERIN_HAIR_TINT)
+				mi.mesh.surface_set_material(i, hair_mat)
+
 static func _role_key(cid: String) -> String:
 	if ROLE_SCENES.has(cid):
 		return cid
-	# role1 写实：医生/司机/教练；role2 洋装：记者/外贸跟单（优雅都市人设）
-	var roles := {"lin_wan": "role1", "shen_man": "role1", "tang_tang": "role1", "ye_lan": "role2", "ivory": "role2"}
+	# Erin 是前线医疗兵：复用最贴近末日战术装的 hero 基底，再把发色压成棕发；
+	# 其余 role1 给医生/司机/教练，role2 给记者/外贸跟单（优雅都市人设）。
+	var roles := {"erin": "hero", "lin_wan": "role1", "shen_man": "role1", "tang_tang": "role1", "ye_lan": "role2", "ivory": "role2"}
 	if roles.has(cid):
 		return roles[cid]
 	# 泛型幸存者 gen<序号>：两基底按序号奇偶轮换，车厢里外观有区分

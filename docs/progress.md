@@ -2411,3 +2411,17 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_bloater_belly3_222744.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_bloater_belly3_222744.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `BLOATER props=4`、`spawned=6` 与 `SHOTSTAT draw_calls=2306 fps=60`。放大裁剪 `cmp_bloater_belly3_222744.png` 可核对鼓腹位于腰腹前侧并加宽 BLOATER 剪影。
 
 **剩余**：鼓腹仍只在冻结阵容帧验收，后续应在 BLOATER 蹒跚、扑近和引爆动画中抽查 Abdomen BoneAttachment 跟随与穿模；SHAMBLER 背心仍缺稳定躯干配件，队员 3D 立绘化也仍受 glb 体积和移动端预算约束。下一轮可做僵尸动态战斗截帧，或回到 B 类真实支路驾驶/离路搜刮点。
+
+## 2027-01-01（三十二）· 艾琳表现第一刀：战术基底、专属棕发与换模边界确认
+
+针对“整体画风和人物精细度未达到 `docs/art/core-ref-2026-12-31.png`、先做艾琳且不购买模型包”的反馈，本轮先量化现有角色资产，再做不引入外部包体的单角色垂直调整。
+
+- 解析现有 GLB：`hero.glb` 约 81.6k 三角面 / 22 个材质，`role1.glb` 约 32.7k 面 / 16 个材质，`role2.glb` 约 81.3k 面 / 23 个材质；队员模型并非低面数方块，和写实 key art 的主要差距是二次元 VRM 脸型/肤质、服装选型、灯光色调、镜头距离与动画细节，而不是单纯堆三角面。
+- 免费可商用角色调研只得到 KayKit / Quaternius 等卡通低模方向，和当前末日写实参考不一致；Mixamo 可用于自有角色动画/自动绑骨，但原始模型与动画文件的再分发、中国区账号服务均有限制，因此本轮不下载、不混入来源不清的模型。
+- `godot/scripts/char_util.gd` 将 `erin` 从默认 `role1` 浅色日常开衫基底改为 `hero` 战术外套/腰带/腿挂/靴子基底，更贴近前线医疗兵与末日长途生存设定；艾琳发色在实例化后复制 Hair mesh 与 ShaderMaterial，再写入暖棕 `albedo_color`，避免直接改共享材质污染主角和其他 `hero` 复用者。
+- 试验过 `role2` 长发与 `hero` 服装/身体跨模型拼接：三套模型主骨骼同名，但 `hero` 约 202 骨、`role2` 约 278 骨，次级头发/衣袖弹簧骨和 Skin bind 不一致；直接复制 SkinnedMesh 会出现缺骨、黑发条垂地、衣摆拉伸和兽耳残留。结论是不能靠运行时换网格完成发型/服装混搭，后续若要做必须在 Blender 中合并骨架、重建权重并导出新 GLB。
+- 医疗臂章原型先后尝试胸章与上臂红十字圆柱：胸章在宽松外套与手臂间隙前像悬浮牌，臂章半径小于袖管时被袖子遮挡、放大后又像白色套筒；该几何配件未达到提交质量，已从最终代码移除，避免留下穿模和廉价方块件。
+
+**验收**：独立角色预览脚本（临时文件，验收后删除）多轮生成 `charprev_erin_230027.png`、`charprev_hero_230027.png`、`erin_identity2_230656.png` 等对比帧；最终真实车内镜头使用临时空存档并把艾琳临时调到首位瞭望槽，生成 `erin_seat_only_231400.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR 且输出 `SHOTSTAT draw_calls=726 fps=60`。验收后已恢复原 `CREW_ORDER` 与原 `save.json`，未改动玩家存档。
+
+**剩余**：本轮只解决艾琳的服装气质、发色辨识度和换模技术边界，不能宣称已达到 key art 的写实脸部/布料/发丝精度。近景脸部继续由 `assets/portraits/erin.png` 与招募/HUD 头像承担；若要提升游戏内 3D 精度，下一步应在 Blender/DCC 中做艾琳专属发型与医疗腰包/袖章贴图、合并材质和烘焙 AO/法线，或提供可商用且骨骼兼容的角色包。坐姿、战斗、车顶卧姿下的 BoneAttachment 与服装穿模也仍需动态抽查。
