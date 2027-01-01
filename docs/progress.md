@@ -2374,3 +2374,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only` EXIT=0（`chk_road_bump3.log`）。窗口化 `--jump=180 --drive --perf --hour=11 --nostory --shot=road_bump_mountain_tuned_193141.png` 进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ROADFEEL` 在山路高速段达到 `energy≈1.16`、`pos_y≈-0.048`、`roll≈-0.007`，截图 `road_bump_mountain_tuned_193141.png` 路面、护栏、高架桥与 HUD 无新增异常。
 
 **剩余**：本轮只做相机姿态，尚未驱动房车车壳/内饰摆件的物理颠簸，也未补胎噪、悬架噪声、抓地侧滑和油耗/车况损耗。`--jump=350` 行驶时另发现既有死树干生成报错：`_spawn_dead_trunk → _place_scenery` 给渲染层传了空 material（本轮未改该链路，最终验收避开该里程），下一轮若继续道路反馈可先修这个 ERROR。
+
+## 2027-01-01（二十九）· 修复 350km 枯树干贴路回收时的空材质 ERROR
+
+承接（二十八）剩余的 `--jump=350` 阻塞日志。临时打点确认枯树干 GLB 的 mesh material、active material 与 RID 在实例化、卡通材质处理和 tint 后均有效；4 条渲染层 `Parameter "material" is null` 只出现在贴路距离判定失败后的 `node.free()` 与 `return` 之间，此时节点已完成材质复制但尚未进入 SceneTree。
+
+- `scripts/main.gd::_place_scenery()` 将缩放系数、贴地偏移、楼/集装箱碰撞半径和 `loop_road_distance()` 走廊判定提前到第二次 `scene.instantiate()` 与材质处理之前；不满足间距时直接返回，不再“实例化 → 改材质 → 立即 free 未进树节点”。
+- 用 `scale_factor` / `ground_offset_y` 保留原 AABB 缩放、底面抬升、建筑/集装箱最大水平半径和最终世界坐标；通过走廊判定后再实例化、调色、加碰撞、加入 `consumable` 组并入树。
+- 临时材质诊断脚本和 `TRUNKDBG` 输出均已删除，不把调试代码提交。
+
+**验收**：`main.gd` `--check-only` EXIT=0（`chk_trunk_material_203117.log`）。窗口化 `--jump=350 --drive --perf --hour=11 --nostory --shot=deadtrunk_fixed_203128.png` 进程 EXIT=0，日志无 `ERROR` / SCRIPT / PARSE / SHADER，`SHOTSTAT draw_calls=3191 prims=2958886`，高速山路 `ROADFEEL` 数值正常；截图中路面、护栏、高架桥、尸群与 HUD 无新增异常。
+
+**剩余**：道路差异反馈仍只到相机姿态，车身/车内摆件物理颠簸、胎噪/悬架噪声、抓地侧滑、油耗和车况损耗尚未实现；350km 无人值守行驶的材质 ERROR 已清除。下一刀可回到 B 类真实支路驾驶/离路搜刮点，或继续 A 类稳定躯干 socket。

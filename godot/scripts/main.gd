@@ -12534,30 +12534,34 @@ func _place_scenery(scene: PackedScene, x: float, z: float, target_h: float, by_
 		aabb = _merged_aabb(source)
 		source.free()
 		_scene_aabbs[scene] = aabb
+	var basis_len: float = maxf(aabb.size.x, aabb.size.z) if by_width else aabb.size.y
+	var scale_factor := 1.0
+	var ground_offset_y := 0.0
+	if basis_len > 0.01:
+		scale_factor = target_h / basis_len
+		if scene == BUILDING_SCENE or scene == JUNK_SCENE:
+			# 随机旋转后最大水平半径 = 底面半对角线：封顶，保证主路/支路走廊永远可通行
+			var hd := Vector2(aabb.size.x, aabb.size.z).length() * 0.5 * scale_factor
+			var max_hd := 9.5 if scene == BUILDING_SCENE else 3.0
+			if hd > max_hd:
+				scale_factor *= max_hd / hd
+		ground_offset_y = -aabb.position.y * scale_factor
+	var radius := 0.0
+	if scene == BUILDING_SCENE or scene == JUNK_SCENE:
+		radius = Vector2(aabb.size.x * scale_factor, aabb.size.z * scale_factor).length() * 0.5
+	# 旧判定只留半径+3m：主路景物由专门的车道占位逻辑负责，这里保持原强度，避免误删支路旁的手工点位。
+	# 必须在实例化和材质处理之前舍弃：旧路径先做材质复制，再 free 未进树的 GLB 实例，
+	# 枯树干贴近道路生成时会稳定刷渲染层 material 空 RID。
+	if loop_road_distance(x, z) < radius + 3.0:
+		return
 	var node: Node3D = scene.instantiate()
+	node.scale = Vector3.ONE * scale_factor
+	node.position.y = ground_offset_y
 	_style_env_model(node)
 	var tint := _scene_tint(scene)
 	if tint != Color.WHITE:
 		_tint_model(node, tint)
-	var basis_len: float = maxf(aabb.size.x, aabb.size.z) if by_width else aabb.size.y
-	if basis_len > 0.01:
-		var s := target_h / basis_len
-		if scene == BUILDING_SCENE or scene == JUNK_SCENE:
-			# 随机旋转后最大水平半径 = 底面半对角线：封顶，保证主路/支路走廊永远可通行
-			var hd := Vector2(aabb.size.x, aabb.size.z).length() * 0.5 * s
-			var max_hd := 9.5 if scene == BUILDING_SCENE else 3.0
-			if hd > max_hd:
-				s *= max_hd / hd
-		node.scale = Vector3.ONE * s
-		node.position.y = -aabb.position.y * s
-	var radius := 0.0
-	if scene == BUILDING_SCENE or scene == JUNK_SCENE:
-		radius = Vector2(aabb.size.x * node.scale.x, aabb.size.z * node.scale.z).length() * 0.5
-	# 旧判定只留半径+3m：主路景物由专门的车道占位逻辑负责，这里保持原强度，避免误删支路旁的手工点位
-	if loop_road_distance(x, z) < radius + 3.0:
-		node.free()
-		return
-	node.position = Vector3(x, ground_height(x, z) + node.position.y, z)
+	node.position = Vector3(x, ground_height(x, z) + ground_offset_y, z)
 	node.rotation.y = randf() * TAU
 	if scene == BUILDING_SCENE or scene == JUNK_SCENE:
 		# 楼/集装箱：整体实心（本地坐标，随 node.scale 自动缩放）
