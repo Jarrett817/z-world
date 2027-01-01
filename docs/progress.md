@@ -2199,3 +2199,17 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd --check-only` EXIT=0；临时 `ZWORLD_FLASH=1` 持续触发钩子跑 `--shotkeyart --crew=5 --hour=11` 出 `zflash.png`，尸群整体压红并带自发光、日志 0 SHADER/SCRIPT ERROR（钩子仅用于静态截图，提交前已删除并 Grep 确认 0 残留）；去钩子后 `--shotcombat --shotzombies=14` 出 `zflash_combat.png`，尸群恢复灰褐衣/皮染色、无卡红，EXIT=0、0 ERROR。
 
 **剩余**：红闪时长仍为 `FLASH_TIME=0.14s`，真机手感后续可按命中顿帧一起调；art-direction 第四节旧欠不变（车顶降高需太阳能棚 `_build_roof_props` 与 `roof_works_rig` 同步下移并复核趴姿哨位净空、前景尸 1.28、高架桥体量）；A 类下一硬步是带头骨挂点的配饰/姿态变体或 Tripo/Blender 写实 glb（受 APK 体积约束）。
+
+## 2027-01-01（十七）· C 类高架桥体量补强：厚箱梁/纵梁/大盖梁/粗墩，横向 56m 收到 44m
+
+承接 art-direction 第四节“高架桥体量”旧欠。旧桥在 1600×900 追尾帧里只是一条 0.9m 薄板 + 两排半径 1m 的细圆柱，且挂在路侧 56m 外，黄昏雾中剪影分量不足；参考图第 1 格右上是厚重混凝土高架横贯背景。
+
+**做法**（仅 `scripts/main.gd` 的 `_build_viaduct/_update_viaduct`，新增 `VIADUCT_OFFSET=44.0`）：
+- 主梁：桥面箱体 `11.0×0.9` → `11.6×1.7`，顶面加 `10.9×0.08` 深色沥青层；两侧加 `0.24×1.34` 封板，护墙加大到 `0.42×1.25` 并随梁顶重新对位。
+- 梁底：新增 x=-3.6/0/3.6 三道 `0.8×0.7` 纵向腹板梁；每跨边界加一道 `10.8×0.024×0.22` 伸缩缝，保留 32m 跨长量化锚点与顺路切线旋转。
+- 下部：圆柱墩 `0.85→1.05` 加大到 `1.25→1.55`、12 边（移动端省三角面），盖梁 `9.6×0.8×2.4` 加大到 `10.6×1.15×3.0`，并重新计算梁/纵梁/盖梁/墩顶的叠交关系，避免旧版盖梁与梁底之间约 0.35m 的视觉断缝。
+- 横向偏移 56m → 44m；桥面近侧边仍距主路边缘约 31m，不侵入 `ROAD_HALF` 与路侧护栏/电线杆生成带。
+
+**验收**：`main.gd --check-only` EXIT=0；`--shotkeyart --crew=5 --hour=17` 出 `via_mass_keyart.png`（EXIT=0、日志 0 SCRIPT/PARSE/SHADER ERROR），右上高架裁剪 `cmp_via_crop.png` 复核为厚梁+粗墩+大盖梁的连续混凝土剪影，未与路侧树木/护栏穿插。art-direction 第四节世界层的旧尺寸同步更新。
+
+**剩余**：高架桥仍无桥面附属（路灯/隔音屏/废车）与桥墩碰撞（玩家在铺装主路、偏移 44m，暂不需要）；黄昏雾中桥体偏暖偏亮，后续若要更贴近参考图剪影可再压暗混凝土材质或加远景雾衰减。C 类下一欠账是车顶钢构整体降 0.3–0.5m（必须同步 `_build_roof_props`、`roof_works_rig` 三段 y 与 z≈0.55 趴姿哨位净空）；A 类仍是配饰/姿态变体或写实 glb。

@@ -77,6 +77,7 @@ const RV_RAISED_ROOF_Y := 2.04 # 车顶中部凸起舱顶（rv z≈0.55）实测
 const INTERIOR_SCALE := Vector3(1.18, 1.0, 1.55)  # 10 米车壳内约 8.4 米有效舱长，30 人编制
 const INTERIOR_COLLISION_LAYER := 8  # 仅供车内玩家碰撞，避免与房车外壳互相推挤
 const ROOF_ACCESS_POS := Vector3(-0.53, RV_ROOF_Y, 3.95)  # 尾舱左侧实体舱口，位于太阳能棚尾端之后
+const VIADUCT_OFFSET := 44.0  # 右侧高架桥距路中线横向偏移（art-direction 第四节体量对齐，原 56m 过远显细）
 const ROOF_RETURN_POS := Vector3(-0.45, -0.4, 2.22) * INTERIOR_SCALE
 const CREW_ORDER := ["lin_wan", "erin", "shen_man", "ye_lan", "tang_tang", "ivory"]
 const CREW_MAX := 30
@@ -2804,7 +2805,7 @@ func _update_city_backdrop(delta: float) -> void:
 	_skyline_mat.set_shader_parameter("amount", _skyline_amt)
 
 # ---------- 参考图第 1 格的"世界层"：右侧高架桥 + 天空直升机 ----------
-## 高架桥：一跨 32m、共 15 跨 ≈ 480m，挂在路右侧 46m 外。锚点按跨长量化，
+## 高架桥：一跨 32m、共 10 跨 ≈ 320m，挂在路右侧 VIADUCT_OFFSET 外。锚点按跨长量化，
 ## 玩家前进时接缝始终对齐（看起来是桥在等距后退，而不是跟着车整体平移）。
 func _build_viaduct() -> void:
 	if _viaduct != null:
@@ -2818,39 +2819,77 @@ func _build_viaduct() -> void:
 	pier_mat.roughness = 0.95
 	var rail_mat := _mat(Color(0.23, 0.23, 0.24))
 	rail_mat.roughness = 0.9
+	var fascia_mat := _mat(Color(0.25, 0.25, 0.26))
+	fascia_mat.roughness = 0.95
+	var girder_mat := _mat(Color(0.27, 0.27, 0.28))
+	girder_mat.roughness = 0.96
+	var asphalt_mat := _mat(Color(0.16, 0.16, 0.17))
+	asphalt_mat.roughness = 1.0
+	var joint_mat := _mat(Color(0.10, 0.10, 0.11))
+	joint_mat.roughness = 1.0
 	var seg_len := 32.0
 	var n := 10
 	var deck_y := 14.0
 	var total := seg_len * float(n)
+	# 厚箱梁：1.7m 梁高 + 两侧封板 + 三道下腹纵梁，远景不再是一条薄纸片
 	var deck := MeshInstance3D.new()
 	deck.mesh = BoxMesh.new()
-	(deck.mesh as BoxMesh).size = Vector3(11.0, 0.9, total)
+	(deck.mesh as BoxMesh).size = Vector3(11.6, 1.7, total)
 	deck.material_override = deck_mat
 	deck.position = Vector3(0.0, deck_y, total * 0.5)
 	_viaduct.add_child(deck)
+	var asphalt := MeshInstance3D.new()
+	asphalt.mesh = BoxMesh.new()
+	(asphalt.mesh as BoxMesh).size = Vector3(10.9, 0.08, total)
+	asphalt.material_override = asphalt_mat
+	asphalt.position = Vector3(0.0, deck_y + 0.89, total * 0.5)
+	_viaduct.add_child(asphalt)
 	for side in [-1.0, 1.0]:
+		var fascia := MeshInstance3D.new()
+		fascia.mesh = BoxMesh.new()
+		(fascia.mesh as BoxMesh).size = Vector3(0.24, 1.34, total)
+		fascia.material_override = fascia_mat
+		fascia.position = Vector3(side * 5.72, deck_y - 0.18, total * 0.5)
+		_viaduct.add_child(fascia)
 		var par := MeshInstance3D.new()
 		par.mesh = BoxMesh.new()
-		(par.mesh as BoxMesh).size = Vector3(0.36, 1.15, total)
+		(par.mesh as BoxMesh).size = Vector3(0.42, 1.25, total)
 		par.material_override = rail_mat
-		par.position = Vector3(side * 5.35, deck_y + 1.02, total * 0.5)
+		par.position = Vector3(side * 5.45, deck_y + 1.22, total * 0.5)
 		_viaduct.add_child(par)
+	for gx in [-3.6, 0.0, 3.6]:
+		var girder := MeshInstance3D.new()
+		girder.mesh = BoxMesh.new()
+		(girder.mesh as BoxMesh).size = Vector3(0.8, 0.7, total)
+		girder.material_override = girder_mat
+		girder.position = Vector3(gx, deck_y - 1.05, total * 0.5)
+		_viaduct.add_child(girder)
+	# 跨间伸缩缝：桥面每隔一跨一道深色横线，高空/追尾视角能读出桥跨节奏
+	for ji in range(1, n):
+		var joint := MeshInstance3D.new()
+		joint.mesh = BoxMesh.new()
+		(joint.mesh as BoxMesh).size = Vector3(10.8, 0.024, 0.22)
+		joint.material_override = joint_mat
+		joint.position = Vector3(0.0, deck_y + 0.94, seg_len * float(ji))
+		_viaduct.add_child(joint)
 	for i in n:
 		var zz := seg_len * (float(i) + 0.5)
+		# 双柱式桥墩加粗到 1.25~1.55m，配大尺寸盖梁，支撑关系与厚箱梁对齐
 		for side in [-1.0, 1.0]:
 			var pier := MeshInstance3D.new()
 			pier.mesh = CylinderMesh.new()
-			(pier.mesh as CylinderMesh).top_radius = 0.85
-			(pier.mesh as CylinderMesh).bottom_radius = 1.05
-			(pier.mesh as CylinderMesh).height = 26.0
+			(pier.mesh as CylinderMesh).top_radius = 1.25
+			(pier.mesh as CylinderMesh).bottom_radius = 1.55
+			(pier.mesh as CylinderMesh).height = 24.0
+			(pier.mesh as CylinderMesh).radial_segments = 12
 			pier.material_override = pier_mat
-			pier.position = Vector3(side * 3.4, deck_y - 13.0, zz)
+			pier.position = Vector3(side * 3.5, 0.5, zz)
 			_viaduct.add_child(pier)
 		var cap := MeshInstance3D.new()
 		cap.mesh = BoxMesh.new()
-		(cap.mesh as BoxMesh).size = Vector3(9.6, 0.8, 2.4)
+		(cap.mesh as BoxMesh).size = Vector3(10.6, 1.15, 3.0)
 		cap.material_override = pier_mat
-		cap.position = Vector3(0.0, deck_y - 1.2, zz)
+		cap.position = Vector3(0.0, deck_y - 1.75, zz)
 		_viaduct.add_child(cap)
 
 func _update_viaduct() -> void:
@@ -2859,7 +2898,7 @@ func _update_viaduct() -> void:
 	var seg_len := 32.0
 	var total := seg_len * 10.0
 	var az: float = floorf((rv.global_position.z - total * 0.5) / seg_len) * seg_len
-	var ax: float = road_x(az) + 56.0
+	var ax: float = road_x(az) + VIADUCT_OFFSET
 	_viaduct.global_position = Vector3(ax, ground_height(ax, az), az)
 	# 桥轴顺着路的切线，不顺着世界 Z，弯道上桥才不会斜插进路面
 	var ahead: float = az + 64.0
