@@ -832,30 +832,82 @@ func _road_decals(start_z: float) -> Array:
 		var rxb: float = _main.road_x(zb)
 		var gya: float = _main.ground_y(za) + 0.02
 		var gyb: float = _main.ground_y(zb) + 0.02
+		var pa_w := _road_profile(za)
+		var pb_w := _road_profile(zb)
+		var track_scale := clampf(
+			((float(pa_w.get("half", ROAD_HALF)) + float(pb_w.get("half", ROAD_HALF))) * 0.5) / ROAD_HALF,
+			0.72, 1.18)
 		var wear_seed := _dh(za * 0.37, 41)
 		if wear_seed < 0.12:
 			continue
 		var tone := 0.075 + wear_seed * 0.035
 		var col := Color(tone, tone * 1.12, tone * 1.28)
 		for off in [-4.9, -1.6, 1.6, 4.9]:
+			var track_off: float = float(off) * track_scale
 			_append_quad(verts, normals, colors, indices,
-				Vector3(rxa + off, gya, za), Vector3(rxb + off, gyb, zb), 0.19, col)
-	# 油污 / 修补块 / 井盖：按里程确定性分布，密度不均匀
-	var cell := 21.0
+				Vector3(rxa + track_off, gya, za), Vector3(rxb + track_off, gyb, zb), 0.19, col)
+	# 油污 / 修补块 / 井盖 / 山路剥落：按道路等级改变路面“病害”构成，不做任何限速
+	var cell := 18.0
 	for i in int(SPAN / cell):
 		var z0: float = start_z - (float(i) + 0.37) * cell
 		var h := _dh(z0, 42)
 		var rx: float = _main.road_x(z0)
 		var gy: float = _main.ground_y(z0)
+		var prof := _road_profile(z0)
+		var road_half := float(prof.get("half", ROAD_HALF))
+		var urban_w: float = maxf(float(prof.get("city", 0.0)), float(prof.get("town", 0.0)))
+		var mountain_w: float = float(prof.get("mountain", 0.0))
+		var lateral_span := maxf(1.0, road_half - 1.15) * 2.0
+		if mountain_w >= 0.45:
+			if h < 0.56:
+				# 山路表层剥落/碎石带：低饱和灰褐不规则斑块，集中在轮迹和路缘
+				var edge_bias := -1.0 if _dh(z0, 43) < 0.5 else 1.0
+				var off := edge_bias * (0.35 + _dh(z0, 44) * maxf(0.8, road_half - 1.7))
+				var y := gy + 0.026
+				var gravel := Color(0.145 + _dh(z0, 48) * 0.035, 0.140 + _dh(z0, 48) * 0.03, 0.125 + _dh(z0, 48) * 0.025)
+				_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0),
+					0.55 + _dh(z0, 45) * 1.15, 0.9 + _dh(z0, 46) * 2.4, 10, gravel)
+			elif h < 0.74:
+				# 坑槽/冷补块：比普通公路补丁更碎、更窄
+				var off := (_dh(z0, 46) - 0.5) * lateral_span
+				var l := 1.2 + _dh(z0, 47) * 2.6
+				var y := gy + 0.014
+				_append_quad(verts, normals, colors, indices,
+					Vector3(rx + off, y, z0), Vector3(rx + off, y, z0 - l), 0.48 + _dh(z0, 49) * 0.42,
+					Color(0.052, 0.055, 0.058))
+			continue
+		if urban_w >= 0.45:
+			if h < 0.22:
+				# 城镇油污更集中在路口/车道中央，但密度低于公路补丁
+				var off := (_dh(z0, 43) - 0.5) * lateral_span
+				var y := gy + 0.03
+				_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0),
+					0.42 + _dh(z0, 44) * 1.0, 0.75 + _dh(z0, 45) * 1.7, 11, Color(0.045, 0.05, 0.058))
+			elif h < 0.72:
+				# 城区/乡镇反复开挖后的大方量冷补块
+				var off := (_dh(z0, 46) - 0.5) * lateral_span
+				var l := 2.6 + _dh(z0, 47) * 4.6
+				var tone := 0.108 if _dh(z0, 48) > 0.5 else 0.083
+				var y := gy + 0.012
+				_append_quad(verts, normals, colors, indices,
+					Vector3(rx + off, y, z0), Vector3(rx + off, y, z0 - l), 1.05 + _dh(z0, 49) * 0.62,
+					Color(tone * 0.90, tone, tone * 1.15))
+			elif h < 0.90:
+				# 井盖：城镇道路密度明显更高
+				var off := (_dh(z0, 50) - 0.5) * lateral_span
+				var y := gy + 0.028
+				_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0), 0.38, 0.38, 12, Color(0.075, 0.078, 0.082))
+				_append_blob(verts, normals, colors, indices, Vector3(rx + off, y + 0.004, z0), 0.30, 0.30, 12, Color(0.115, 0.118, 0.12))
+			continue
 		if h < 0.5:
 			# 油污：深色不规则斑块，靠路肩或车道中央
-			var off := (_dh(z0, 43) - 0.5) * 11.0
+			var off := (_dh(z0, 43) - 0.5) * lateral_span
 			var y := gy + 0.03
 			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0),
 				0.45 + _dh(z0, 44) * 1.3, 0.8 + _dh(z0, 45) * 2.1, 11, Color(0.045, 0.05, 0.058))
 		elif h < 0.72:
 			# 沥青修补块：比原路面略深的冷灰补丁，避免暖光下发黄像土块
-			var off := (_dh(z0, 46) - 0.5) * 8.0
+			var off := (_dh(z0, 46) - 0.5) * lateral_span
 			var l := 2.2 + _dh(z0, 47) * 4.0
 			var tone := 0.100 if _dh(z0, 48) > 0.5 else 0.078
 			var y := gy + 0.012
@@ -864,7 +916,7 @@ func _road_decals(start_z: float) -> Array:
 				Color(tone * 0.90, tone, tone * 1.16))
 		elif h < 0.82:
 			# 井盖：深色圆盘 + 外圈微亮边
-			var off := (_dh(z0, 50) - 0.5) * 9.0
+			var off := (_dh(z0, 50) - 0.5) * lateral_span
 			var y := gy + 0.028
 			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y, z0), 0.38, 0.38, 12, Color(0.075, 0.078, 0.082))
 			_append_blob(verts, normals, colors, indices, Vector3(rx + off, y + 0.004, z0), 0.30, 0.30, 12, Color(0.115, 0.118, 0.12))
