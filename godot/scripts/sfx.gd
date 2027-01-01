@@ -17,6 +17,7 @@ var _i2d := 0
 var _pool3d: Array[AudioStreamPlayer3D] = []
 var _i3d := 0
 var _last_horde_sound: Dictionary = {}
+var _missing_warned: Dictionary = {}
 var _engine: AudioStreamPlayer
 var _ambient: AudioStreamPlayer
 var rv_growl_attenuation_db := 0.0
@@ -53,7 +54,7 @@ func _ready() -> void:
 
 ## 2D 播放：pitch 基准 + var_ 随机浮动，避免重复感
 func play(key: String, pitch := 1.0, var_ := 0.07, vol := 0.0) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or not _has_stream(key):
 		return
 	var p := _pool2d[_i2d]
 	_i2d = (_i2d + 1) % POOL_2D
@@ -65,7 +66,7 @@ func play(key: String, pitch := 1.0, var_ := 0.07, vol := 0.0) -> void:
 
 ## 3D 播放：按世界坐标衰减（Sfx 父链无 3D 变换，global 即世界坐标）
 func play3d(key: String, pos: Vector3, pitch := 1.0, var_ := 0.07, vol := 0.0) -> void:
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" or not _has_stream(key):
 		return
 	# 尸群声音按整体限流；单只仍保留 3D 方位，几十只围车时不会同帧叠满音池
 	if HORDE_INTERVAL.has(key):
@@ -89,13 +90,25 @@ func play3d(key: String, pos: Vector3, pitch := 1.0, var_ := 0.07, vol := 0.0) -
 	p.volume_db = vol - (rv_growl_attenuation_db if _rv_interior and key == "zombie_growl" else 0.0)
 	p.play()
 
+## 单个音效缺失时只警告一次并静音，不能让音效资源问题中断碰撞/战斗结算
+func _has_stream(key: String) -> bool:
+	if _streams.get(key) != null:
+		return true
+	if not _missing_warned.has(key):
+		_missing_warned[key] = true
+		push_warning("Missing SFX stream: " + key)
+	return false
+
 ## 房车隔音只压叫声；切换视角时已播放的叫声也立即调整，拍打等反馈不变
 func set_rv_interior(active: bool) -> void:
 	if _rv_interior == active:
 		return
 	_rv_interior = active
+	var growl_stream: AudioStream = _streams.get("zombie_growl")
+	if growl_stream == null:
+		return
 	for p in _pool3d:
-		if p.stream == _streams["zombie_growl"]:
+		if p.stream == growl_stream:
 			p.volume_db = float(p.get_meta("base_vol", 0.0)) - (rv_growl_attenuation_db if active else 0.0)
 
 ## 引擎音随车速：speed01 = speed_kmh / 极速
@@ -140,6 +153,7 @@ func _build_synth() -> void:
 	_streams["hit_flesh"] = _make_hit("flesh")
 	_streams["hit_head"] = _make_hit("head")
 	_streams["player_hurt"] = _make_hit("hurt")
+	_streams["rv_crash"] = _make_rv_crash()
 
 ## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
 func _make_step(kind: String) -> AudioStreamWAV:
@@ -215,6 +229,31 @@ func _make_hit(kind: String) -> AudioStreamWAV:
 				v = low2 * 2.2 + sin(TAU * (118.0 - 26.0 * t) * t) * 0.32
 				env = exp(-t * 5.5)
 		out[i] = clampf(v * env * 0.7, -1.0, 1.0)
+	return _make_wav(out)
+
+## 首领撞车：低频车体轰击 + 破碎噪声 + 非谐金属残响，纯合成避免缺 wav 时打断结算
+func _make_rv_crash() -> AudioStreamWAV:
+	var dur := 0.72
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("rv_crash")
+	var low := 0.0
+	var crunch := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		low += 0.10 * (white - low)
+		crunch += 0.42 * (white - crunch)
+		var attack := minf(t * 420.0, 1.0)
+		var thump := sin(TAU * (68.0 - 22.0 * t) * t) * exp(-t * 9.5)
+		var metal := (sin(TAU * 430.0 * t) + 0.50 * sin(TAU * 647.0 * t) \
+			+ 0.28 * sin(TAU * 1180.0 * t)) * exp(-t * 7.0)
+		var noise_hit := crunch * exp(-t * 20.0)
+		var debris := 0.22 * low * exp(-pow((t - 0.18) * 11.0, 2.0))
+		var v := (thump * 0.82 + metal * 0.20 + noise_hit * 0.42 + debris) * attack
+		out[i] = clampf(tanh(v * 1.35) * 0.82, -1.0, 1.0)
 	return _make_wav(out)
 
 ## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝

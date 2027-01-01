@@ -2228,3 +2228,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd --check-only` 三次迭代均 EXIT=0；`--shotroof --roof=3 --crew=5 --hour=11` 出 `roof_drop_day.png`（0 ERROR）与裁剪 `cmp_roof_after_top.png`，确认太阳能板、工事平台、沙袋和指挥塔没有分离悬空；最终 `--shotkeyart --roof=3 --crew=5 --hour=17` 出 `roof_drop_final.png`（EXIT=0、0 SCRIPT/PARSE/SHADER ERROR），同机位裁剪 `cmp_roof_final_crop.png` 与降高前 `cmp_roof_before.png` 对比，车顶外轮廓下降、车侧黑柱消失，未发现新增穿模。
 
 **剩余**：本轮是保守的第一轮（棚架 0.26、货架 0.22），art-direction 原估总高差 0.3–0.5m，若再降 0.1–0.2m 必须先核对 z≈0.55 两个趴姿哨位（`RV_RAISED_ROOF_Y=2.04`）与倾斜太阳能板低边净空；车顶队员模型的长外套/姿态穿模是独立 A 类问题。`--roof=0/1/2` 各等级与夜间车顶灯未逐档截图；A 类配饰/姿态变体、B 类支线公路网仍按优先级排队。
+
+## 2027-01-01（十九）· 修复首领撞车 `rv_crash` 音效键缺失导致的 Dictionary 报错
+
+用户运行时反馈 `Invalid access to property or key 'rv_crash' on a base object of type 'Dictionary'`。定位到 `main.on_chief_ram()` 在首领撞车时调用 `sfx.play3d("rv_crash", ...)`，但 `sfx.gd` 的文件音效 `KEYS` 与程序化合成表都没有注册 `rv_crash`，`play3d()` 直接访问 `_streams[key]` 因而中断撞车反馈之后的音效逻辑。
+
+**做法**（仅 `scripts/sfx.gd`）：
+- 新增程序化 `_make_rv_crash()`：0.72s 单声道 22050Hz，低频车体轰击（68→46Hz 下滑正弦）+ 破碎噪声 + 430/647/1180Hz 非谐金属残响 + 0.18s 二次碎片噪声，`tanh` 软限幅，避免新增 wav 体积与版权素材。
+- `_build_synth()` 注册 `_streams["rv_crash"]`。
+- `play()` / `play3d()` 统一先过 `_has_stream(key)`：缺音效时只对该键 `push_warning` 一次并静音返回，不再让资源缺键中断战斗/碰撞结算；`set_rv_interior()` 也改为先取 `zombie_growl` 流并判空。
+
+**验收**：`sfx.gd --check-only` 首次因 `_streams.get()` 推断 Variant 被“警告即错误”拦下，改为显式 `AudioStream` 类型后 EXIT=0（日志 `chk_rvcrash_sfx2.log`）。窗口化执行 `--shot=rvcrash_chief_135203.png --chieftest --hordesurge --nostory`，正常退出并打印 `CHIEFRAM dmg=4 dur=95`、`CHIEFROAR spawned=2`、`CHIEFDBG end dur=93`、`SHOTSTAT`；stderr 为空，输出无 `rv_crash` 缺键、SCRIPT/PARSE/SHADER/ERROR。截帧 `rvcrash_chief_135203.png` 中尸群围车、首领名牌与高架/车顶场景正常。
+
+**剩余**：碰撞音目前是合成兜底，后续若找合适 CC0 金属撞击 wav 可替换为素材键；`--chieftest` 仍不会在 `CHIEFDBG` 后自动退出，本轮靠 `--hordesurge --shot` 的 8s 截帧退出收尾。A/B/C 主线优先级不变。
