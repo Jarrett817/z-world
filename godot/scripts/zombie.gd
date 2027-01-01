@@ -323,7 +323,7 @@ func _tint_mesh(mi: MeshInstance3D, tint: Color, cloth_tint: Color) -> void:
 		mi.set_surface_override_material(si, m)
 
 ## 类型剪影配件：不依赖外部 glb，用少量低模把行为差异延伸到远距轮廓上。
-## 目前只做经过三套模型骨骼验证的头部配件；胸甲/鼓腹/背心需要独立躯干插槽，
+## 头部、肩甲和首领胸甲均挂到对应骨骼；爆尸鼓腹/普通背心仍需逐模型校准躯干插槽，
 ## 在统一骨骼规范前用根节点盒子会像掉在腿边的箱子，暂不硬塞。
 func _add_silhouette_props() -> void:
 	var visual := _find_visual_root()
@@ -383,6 +383,7 @@ func _add_silhouette_props() -> void:
 			_add_prop(head, helm_lip, Vector3(0.0, 0.078 * chief_fit, 0.142 * chief_fit),
 				Color(0.085, 0.092, 0.098), Vector3(chief_fit, chief_fit, chief_fit), 0.48)
 			_add_chief_shoulder_guards(skeleton, chief_fit)
+			_add_chief_chest_armor(skeleton, chief_fit)
 		_:
 			pass
 
@@ -412,6 +413,28 @@ func _add_chief_shoulder_guards(skeleton: Skeleton3D, fit: float) -> void:
 		pad.rings = 5
 		_add_prop(shoulder, pad, Vector3(0.0, 0.025 * fit, 0.0),
 			Color(0.105, 0.115, 0.122), Vector3(1.32 * fit, 0.72 * fit, 1.12 * fit), 0.50)
+
+## 首领胸甲挂在 Torso/Chest 脊柱骨骼上：肩甲已经验证关节 BoneAttachment 能跟随挥臂，
+## 胸甲不能挂模型根节点，否则尸群奔跑/转身时会与脊柱错位。
+func _add_chief_chest_armor(skeleton: Skeleton3D, fit: float) -> void:
+	var chest_idx := _find_bone_index(skeleton, ["torso", "chest", "spine2", "upperchest"])
+	if chest_idx < 0:
+		return
+	var chest := _attachment_for_bone(skeleton, chest_idx, null)
+	if chest == null:
+		return
+	# G 系胸腔宽且前倾，整块盒甲会像挂在身前的货箱；左右两片折角胸甲顺着胸腔摆放，
+	# 中间留缝给压条，远距阵容里读成护甲结构而不是额外箱子。
+	for side in [-1.0, 1.0]:
+		var plate := BoxMesh.new()
+		plate.size = Vector3(0.235, 0.205, 0.07)
+		var plate_mi := _add_prop(chest, plate, Vector3(0.15 * fit * side, -0.075 * fit, 0.325 * fit),
+			Color(0.25, 0.255, 0.24), Vector3(fit, fit, fit), 0.58)
+		plate_mi.rotation.y = side * 0.16
+	var ridge := BoxMesh.new()
+	ridge.size = Vector3(0.052, 0.22, 0.035)
+	_add_prop(chest, ridge, Vector3(0.0, -0.075 * fit, 0.382 * fit),
+		Color(0.15, 0.155, 0.15), Vector3(fit, fit, fit), 0.52)
 
 func _find_upper_arm_bone(skeleton: Skeleton3D, left_side: bool) -> int:
 	if skeleton == null:

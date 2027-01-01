@@ -2386,3 +2386,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only` EXIT=0（`chk_trunk_material_203117.log`）。窗口化 `--jump=350 --drive --perf --hour=11 --nostory --shot=deadtrunk_fixed_203128.png` 进程 EXIT=0，日志无 `ERROR` / SCRIPT / PARSE / SHADER，`SHOTSTAT draw_calls=3191 prims=2958886`，高速山路 `ROADFEEL` 数值正常；截图中路面、护栏、高架桥、尸群与 HUD 无新增异常。
 
 **剩余**：道路差异反馈仍只到相机姿态，车身/车内摆件物理颠簸、胎噪/悬架噪声、抓地侧滑、油耗和车况损耗尚未实现；350km 无人值守行驶的材质 ERROR 已清除。下一刀可回到 B 类真实支路驾驶/离路搜刮点，或继续 A 类稳定躯干 socket。
+
+## 2027-01-01（三十）· 首领胸甲：Torso 脊柱插槽与左右折角甲片
+
+本轮继续优先级 A，补上（二十七）后剩余的 CHIEF 躯干识别件。先导出固定 G 系模型骨骼，确认脊柱链为 `Hips → Abdomen → Torso → Neck → Head`，胸甲使用 `Torso` 骨骼的 `BoneAttachment3D`，不挂模型根节点，避免奔跑和转身时护甲留在原地。
+
+- `scripts/zombie.gd` 新增 `_add_chief_chest_armor()`：仅给 `CHIEF` 在 Torso 骨骼生成左右两片低模盒甲和中央压条；材质、受击红闪、阴影与 `_meshes` 收集仍复用 `PROP_SHADER` / `_add_prop()`。
+- 位置和尺寸乘首领 `fit=1.38`。校准中确认 Torso 原点偏高且 G 系胸腔前倾：整块大盒会像挂在胸前的货箱，圆球外移不足时会被身体遮挡成两块异常鼓包；最终改为较小的左右折角盒片（x≈±0.21m、y≈-0.10m、z≈0.45m 世界偏移），并给左右片轻微 y 轴转角贴合胸腔。
+- CHIEF 配件数由钢盔 2 件 + 肩甲 2 件增加到 7 件（盔体、帽檐、左右肩甲、左右胸甲、中央压条）；首领在尸潮中占比低，额外 3 个 draw call 可接受，普通尸不复制。
+- 临时骨骼导出脚本、高对比定位色和 `CHESTDBG` 打印均已删除，不进入提交。
+
+**验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_chief_chest_angular_213751.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_chest_angular_213751.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `CHIEF props=7`、`spawned=6` 与 `SHOTSTAT draw_calls=2254`。放大裁剪 `cmp_chief_chest_angular.png` 可核对左右胸甲位于肩下胸腔前侧，不再是根节点悬浮盒。
+
+**剩余**：胸甲目前主要在冻结阵容帧验收，仍需在首领奔跑、挥臂、撞车动画中抽查 Torso BoneAttachment 跟随和穿模；BLOATER 鼓腹、SHAMBLER 背心仍需按各自躯干比例校准。下一轮可做动态战斗截帧，或回到 B 类真实支路驾驶/离路搜刮点。
