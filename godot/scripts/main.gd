@@ -143,6 +143,10 @@ var _pend_ang := Vector2.ZERO    # 摆件当前角（x 前后 / y 侧向）
 var _pend_vel := Vector2.ZERO
 var _pend_last_speed := 0.0
 var _pend_last_yaw := 0.0
+var _road_bump_pos := Vector3.ZERO
+var _road_bump_rot := Vector3.ZERO
+var _road_bump_energy := 0.0
+var _road_feel_log := 0.0
 var _birds: Array = []           # 路边鸟群，房车靠近惊飞
 var bird_z := -180.0             # 鸟群生成前沿
 var _litter: Array = []          # 路面飘动的塑料袋
@@ -1544,10 +1548,12 @@ func _process(delta: float) -> void:
 	_update_banter(delta)
 	_update_crew_wander(delta)
 	_update_idle_motions(delta)
+	_update_road_bump(delta)
 	if view_mode == 1:
 		cam.global_position = rv.to_global(Vector3(-0.55, 1.2, -3.05) * INTERIOR_SCALE)
 		cam.look_at(rv.to_global(Vector3(-0.55, 0.9, -30.0) * INTERIOR_SCALE))
 		cam.fov = 82.0
+		_apply_road_bump_to_cam(0.55, 1.0)
 	elif view_mode == 2:
 		# 后铺上方俯拍：餐桌当前景，灶台/货架队友为中景，副驾在车头；后移+抬视线+宽 fov 保证后舱两人完整入镜
 		cam.global_position = rv.to_global(Vector3(0.0, 1.66, 2.6) * INTERIOR_SCALE)
@@ -1556,6 +1562,7 @@ func _process(delta: float) -> void:
 		var look_dir := Basis(Vector3.UP, _fv_yaw) * Basis(Vector3.RIGHT, _fv_pitch) * base_dir
 		cam.look_at(cam.global_position + rv.global_transform.basis * look_dir * 5.0, Vector3.UP)
 		cam.fov = 78.0
+		_apply_road_bump_to_cam(0.42, 0.72)
 		if _shot_cab_cam:
 			# --shotcab：主驾正侧面近拍，验收坐姿穿模
 			cam.global_position = rv.to_global(Vector3(0.5, 0.95, -3.05) * INTERIOR_SCALE)
@@ -1613,6 +1620,7 @@ func _process(delta: float) -> void:
 		cam.global_position = cam_pos
 		cam.look_at(rv.to_global(Vector3(0.0, 0.4, -8.0)), Vector3.UP)
 		cam.fov = 62.0 + (rv.speed_kmh / MAX_KMH) * 8.0
+		_apply_road_bump_to_cam(0.22, 0.35)
 	else:
 		var target := rv.global_position + Vector3(0, 3.5, 11.0)
 		cam_pos = cam_pos.lerp(target, 1.0 - exp(-5.0 * delta))
@@ -1624,7 +1632,49 @@ func _process(delta: float) -> void:
 			0)
 		cam.look_at(rv.global_position + Vector3(0, 1.3, -12.0))
 		cam.fov = 58.0 + (rv.speed_kmh / MAX_KMH) * 12.0
+		_apply_road_bump_to_cam(0.85, 0.82)
 	trauma = maxf(0.0, trauma - delta * 1.4)
+
+## 路面颠簸只做反馈，不替玩家限速：山路高频、乡镇补丁中等、城区近乎抹平；车速起来后才出现。
+func _update_road_bump(delta: float) -> void:
+	if rv == null or not is_instance_valid(rv):
+		return
+	var profile := road_profile_at(rv.global_position.z)
+	var roughness := clampf(
+		float(profile.get("mountain", 0.0)) * 0.95
+		+ float(profile.get("town", 0.0)) * 0.34
+		+ float(profile.get("city", 0.0)) * 0.08,
+		0.0, 1.0)
+	var speed_gain := smoothstep(8.0, 76.0, float(rv.speed_kmh))
+	var high_speed_gain := lerpf(0.82, 1.22, smoothstep(45.0, 140.0, float(rv.speed_kmh)))
+	_road_bump_energy = lerpf(_road_bump_energy, roughness * speed_gain * high_speed_gain, 1.0 - exp(-7.0 * delta))
+
+	var z_phase := -rv.global_position.z
+	# 空间频率按重车悬架节奏取 1~4Hz（140km/h），避免逐帧白噪声式抖动。
+	var wave_y := (sin(z_phase * 0.16) + 0.55 * sin(z_phase * 0.34 + 1.7) + 0.28 * sin(z_phase * 0.67 + 4.2)) / 1.83
+	var wave_x := (sin(z_phase * 0.13 + 2.4) + 0.45 * sin(z_phase * 0.29 + 0.6)) / 1.45
+	var wave_pitch := (sin(z_phase * 0.22 + 0.8) + 0.40 * sin(z_phase * 0.52 + 2.2)) / 1.40
+	var wave_roll := (sin(z_phase * 0.19 + 1.1) + 0.50 * sin(z_phase * 0.43 + 3.4)) / 1.50
+	# 波形本身随里程连续；只平滑能量淡入淡出，不再低通位移，否则高频颠簸会被相机插值吃掉。
+	_road_bump_pos = Vector3(wave_x * 0.040, wave_y * 0.070, 0.0) * _road_bump_energy
+	_road_bump_rot = Vector3(wave_pitch * 0.0065, 0.0, wave_roll * 0.0075) * _road_bump_energy
+	if _drive_test:
+		_road_feel_log += delta
+		if _road_feel_log >= 1.0:
+			_road_feel_log = 0.0
+			print("ROADFEEL class=", profile.get("class", "?"),
+				" speed=", snappedf(float(rv.speed_kmh), 0.1),
+				" rough=", snappedf(roughness, 0.01),
+				" energy=", snappedf(_road_bump_energy, 0.01),
+				" pos_y=", snappedf(_road_bump_pos.y, 0.001),
+				" roll=", snappedf(_road_bump_rot.z, 0.001))
+
+func _apply_road_bump_to_cam(pos_gain: float, rot_gain: float) -> void:
+	if cam == null or _road_bump_energy < 0.002:
+		return
+	cam.global_position += rv.global_transform.basis * (_road_bump_pos * pos_gain)
+	cam.rotate_x(_road_bump_rot.x * rot_gain)
+	cam.rotate_z(_road_bump_rot.z * rot_gain)
 
 ## 外部视角（追尾 0 / 高空 3）：车壳与外露构件可见、内饰隐藏
 func _ext_view() -> bool:

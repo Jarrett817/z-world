@@ -2361,3 +2361,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_zombie_shoulder_final.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_shoulders_final_184115.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 中 CHIEF 配件数由钢盔 2 件增加到 4 件（盔体、帽檐、左右肩甲），六类阵容与 `SHOTSTAT` 正常。放大图 `cmp_chief_shoulders_zoom.png` / `cmp_chief_shoulders_final.png` 用于核对肩甲位于上臂根部且无单侧缺失。
 
 **剩余**：胸甲、鼓腹和背心仍需要脊柱/躯干 socket 或逐模型校准；肩甲目前只在冻结阵容帧验收，后续应在首领奔跑、挥臂和撞车动画中抽查 BoneAttachment 跟随与穿模。尸潮大规模生成时首领数量低，额外 2 个 draw call 可接受，但普通小怪不应复制这套多配件。
+
+## 2027-01-01（二十八）· 道路差异反馈第一刀：山路颠簸进入相机
+
+本轮切到优先级 B 的“不替玩家踩刹车”反馈：不新增限速，先用车身/相机颠簸把山路、乡镇补丁路和城区铺装路的差异做出来。
+
+- `scripts/main.gd` 新增 `_road_bump_pos/_road_bump_rot/_road_bump_energy` 与 `_update_road_bump()`：读取 `road_profile_at(rv.z)` 的 `mountain/town/city` 权重，粗糙度按山路 `0.95`、乡镇 `0.34`、城区 `0.08` 混合；能量只在车速超过约 8km/h 后淡入，并在高速段额外增强。
+- 波形使用随里程推进的低频空间正弦叠加（重车悬架约 1–4Hz），避免逐帧随机白噪；位移/旋转不再做低通插值，只平滑能量，防止高速时颠簸被相机 lerp 吃掉。
+- `_apply_road_bump_to_cam()` 按视角施加不同增益：追尾最强，驾驶位次之，车厢更弱，高空俯视仅保留少量姿态提示；所有 `--shot*` 专用机位在各自分支直接重设相机，不会被颠簸污染。
+- `--drive` soak 日志新增每秒 `ROADFEEL class/speed/rough/energy/pos_y/roll`，用于无人值守确认反馈随车速和道路等级变化。
+
+**验收**：`main.gd` `--check-only` EXIT=0（`chk_road_bump3.log`）。窗口化 `--jump=180 --drive --perf --hour=11 --nostory --shot=road_bump_mountain_tuned_193141.png` 进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ROADFEEL` 在山路高速段达到 `energy≈1.16`、`pos_y≈-0.048`、`roll≈-0.007`，截图 `road_bump_mountain_tuned_193141.png` 路面、护栏、高架桥与 HUD 无新增异常。
+
+**剩余**：本轮只做相机姿态，尚未驱动房车车壳/内饰摆件的物理颠簸，也未补胎噪、悬架噪声、抓地侧滑和油耗/车况损耗。`--jump=350` 行驶时另发现既有死树干生成报错：`_spawn_dead_trunk → _place_scenery` 给渲染层传了空 material（本轮未改该链路，最终验收避开该里程），下一轮若继续道路反馈可先修这个 ERROR。
