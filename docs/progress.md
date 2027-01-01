@@ -2425,3 +2425,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：独立角色预览脚本（临时文件，验收后删除）多轮生成 `charprev_erin_230027.png`、`charprev_hero_230027.png`、`erin_identity2_230656.png` 等对比帧；最终真实车内镜头使用临时空存档并把艾琳临时调到首位瞭望槽，生成 `erin_seat_only_231400.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR 且输出 `SHOTSTAT draw_calls=726 fps=60`。验收后已恢复原 `CREW_ORDER` 与原 `save.json`，未改动玩家存档。
 
 **剩余**：本轮只解决艾琳的服装气质、发色辨识度和换模技术边界，不能宣称已达到 key art 的写实脸部/布料/发丝精度。近景脸部继续由 `assets/portraits/erin.png` 与招募/HUD 头像承担；若要提升游戏内 3D 精度，下一步应在 Blender/DCC 中做艾琳专属发型与医疗腰包/袖章贴图、合并材质和烘焙 AO/法线，或提供可商用且骨骼兼容的角色包。坐姿、战斗、车顶卧姿下的 BoneAttachment 与服装穿模也仍需动态抽查。
+
+## 2027-01-01（三十三）· 蹒跚者识别件：跨骨架旧工装背心
+
+本轮回到优先级 A，补齐六类僵尸中唯一没有专属配件的 `SHAMBLER`。历史版本不能把背心挂模型根节点，且单块大方盒在胸前会像挂牌或货箱；本轮改为挂躯干骨骼的分片旧工装前片。
+
+- `scripts/zombie.gd` 在 `_add_silhouette_props()` 的 `Kind.SHAMBLER` 分支调用新增 `_add_shambler_vest()`，按 `chest/torso/spine2/upperchest/spine1/spine` 顺序找躯干骨并通过 `BoneAttachment3D` 跟随，不使用根节点盒子。
+- 新增 `_make_shambler_vest_mesh()`：把下摆和左右襟三个低模盒片的顶点/法线/UV/索引合并进同一个 `ArrayMesh` surface，仍然只产生 1 个配件 draw call；颜色为低饱和旧工装青灰 `Color(0.16, 0.29, 0.32)`，rough=1.0，并继续复用 `_add_prop()` 的 `PROP_SHADER`、受击红闪、阴影、LOD 与 `_meshes` 收集。
+- 校准确认两套骨架轴向不同：G 系 `Torso` 近似局部 X 朝身侧、Y 朝上、Z 朝身前；ripper/标准 Human 系 `Base HumanSpine2_00` 的局部 X/Y/Z 分别近似上/前/侧。Human 分支使用 `Vector3(0.08, 0.18, 0.0)` 的骨内偏移，并用 `Basis(e_z, e_x, e_y)` 把 mesh 的宽/高/厚重映射到侧/上/前；G 分支使用 `(0, -0.18, 0.218)` 与 `(1.12, 1.04, 1.0)` fit。
+- 为覆盖随机模型池，验收时临时把 SHAMBLER 分别固定为 ripper、G 系和标准 `zmb_stand`，生成 `zombie_shambler_vest_shape_r_233634.png`、`zombie_shambler_vest_shape_g_233733.png`、`zombie_shambler_vest_shape_std_233833.png`；三次进程均 EXIT=0 且日志无 ERROR，验收后已恢复 `main.gd` 原 30%/28%/其余随机分配，`git diff` 确认 `main.gd` 无残留改动。
+
+**验收**：最终 `zombie.gd` `--check-only` EXIT=0（`chk_shambler_vest_final_233934.log`）。恢复随机模型后的阵容命令 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_shambler_vest_final_233934.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `SHAMBLER props=1`，`SHOTSTAT draw_calls=2310 fps=60.0 prims=2666621`。放大裁剪 `cmp_shambler_vest_shape_g.png` / `cmp_shambler_vest_shape_r.png` 可核对分片前襟与躯干位置。
+
+**剩余**：背心目前主要在冻结阵容帧和三种基础模型上验收，仍需在 SHAMBLER 蹒跚、扑近、啃咬动画中抽查脊柱 BoneAttachment 跟随、袖管/手臂遮挡与穿模；标准模型的胸腔较薄，后续若动态帧显示前片外飘，应继续下调前向偏移或在 DCC 中做贴合布料。尸群变体仍可继续补下装/背包等低模识别件，但应坚持单类型少 draw call 和骨骼挂载，不回到根节点挂牌方案。

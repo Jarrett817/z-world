@@ -323,8 +323,8 @@ func _tint_mesh(mi: MeshInstance3D, tint: Color, cloth_tint: Color) -> void:
 		mi.set_surface_override_material(si, m)
 
 ## 类型剪影配件：不依赖外部 glb，用少量低模把行为差异延伸到远距轮廓上。
-## 头部、肩甲、胸甲和爆尸鼓腹均挂到对应骨骼；普通背心仍需逐模型校准躯干插槽，
-## 在统一骨骼规范前用根节点盒子会像掉在腿边的箱子，暂不硬塞。
+## 头部、肩甲、胸甲、背心和爆尸鼓腹均挂到对应骨骼；不要挂模型根节点，
+## 否则脊柱前倾或动画时配件会留在原地/掉到腿边。
 func _add_silhouette_props() -> void:
 	var visual := _find_visual_root()
 	if visual == null:
@@ -384,6 +384,8 @@ func _add_silhouette_props() -> void:
 				Color(0.085, 0.092, 0.098), Vector3(chief_fit, chief_fit, chief_fit), 0.48)
 			_add_chief_shoulder_guards(skeleton, chief_fit)
 			_add_chief_chest_armor(skeleton, chief_fit)
+		Kind.SHAMBLER:
+			_add_shambler_vest(skeleton)
 		_:
 			pass
 
@@ -453,6 +455,67 @@ func _add_chief_chest_armor(skeleton: Skeleton3D, fit: float) -> void:
 	ridge.size = Vector3(0.052, 0.22, 0.035)
 	_add_prop(chest, ridge, Vector3(0.0, -0.075 * fit, 0.382 * fit),
 		Color(0.15, 0.155, 0.15), Vector3(fit, fit, fit), 0.52)
+
+## 蹒跚者的旧工装背心：下摆加左右襟合成一个 mesh，避免整块方盒像挂牌。
+## 合并后仍只有一个 surface/draw call；SHAMBLER 是尸潮基础数量，不复制首领多甲片结构。
+func _add_shambler_vest(skeleton: Skeleton3D) -> void:
+	var chest_idx := _find_bone_index(skeleton, ["chest", "torso", "spine2", "upperchest", "spine1", "spine"])
+	if chest_idx < 0:
+		return
+	var chest := _attachment_for_bone(skeleton, chest_idx, null)
+	if chest == null:
+		return
+	var bone_name := skeleton.get_bone_name(chest_idx).to_lower()
+	var human_rig := "human" in bone_name
+	# G 系躯干骨近似世界朝向；Human/ripper 骨的 X/Y/Z 分别对应上/前/侧，偏移轴要换序。
+	var pos := Vector3(0.08, 0.18, 0.0) if human_rig else Vector3(0.0, -0.18, 0.218)
+	var fit := Vector3.ONE if human_rig else Vector3(1.12, 1.04, 1.0)
+	var mi := _add_prop(chest, _make_shambler_vest_mesh(), pos, Color(0.16, 0.29, 0.32), fit, 1.0)
+	if human_rig:
+		# 盒体宽/高/厚从 mesh X/Y/Z 重映射到 Human 骨的侧/上/前轴，并保留 _add_prop 的逆缩放。
+		var orient := Basis(Vector3(0.0, 0.0, 1.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0))
+		mi.basis = orient * Basis.from_scale(mi.scale)
+	else:
+		mi.rotation.y = 0.03
+
+
+func _make_shambler_vest_mesh() -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	# 语义坐标：X 左右、Y 上下、Z 身前；下摆略前压，避免与左右襟重叠面 z-fight。
+	var pieces := [
+		[Vector3(0.0, -0.10, 0.006), Vector3(0.34, 0.15, 0.05)],
+		[Vector3(-0.105, 0.085, 0.0), Vector3(0.13, 0.20, 0.05)],
+		[Vector3(0.105, 0.085, 0.0), Vector3(0.13, 0.20, 0.05)],
+	]
+	for piece in pieces:
+		var box := BoxMesh.new()
+		box.size = piece[1]
+		var src: Array = box.get_mesh_arrays()
+		var base := verts.size()
+		var src_verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+		var src_normals: PackedVector3Array = src[Mesh.ARRAY_NORMAL]
+		var src_uvs: PackedVector2Array = src[Mesh.ARRAY_TEX_UV]
+		var src_indices: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+		for v in src_verts:
+			verts.append(v + piece[0])
+		for n in src_normals:
+			normals.append(n)
+		for uv in src_uvs:
+			uvs.append(uv)
+		for idx in src_indices:
+			indices.append(idx + base)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 func _find_upper_arm_bone(skeleton: Skeleton3D, left_side: bool) -> int:
 	if skeleton == null:
