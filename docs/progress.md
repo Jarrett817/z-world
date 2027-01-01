@@ -2498,3 +2498,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 初次 `--check-only` 均 EXIT=0（`chk_fuse_warn_zombie_042607.log`、`chk_fuse_warn_main_042607.log`）；压光后 `zombie.gd` 再次检查 EXIT=0（`chk_fuse_warn_zombie_tuned_042734.log`）。`--zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=5.2` 生成最终帧 `zombie_bloater_fuse_warn_tuned_042734.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`props=4`、2106 draw calls / 60fps；放大图 `zoom_bloater_fuse_warn_tuned_042734.png` 可见鼓腹膨胀与暗红橙预警。普通攻击回归帧 `zombie_bloater_fuse_idle_regress_042827.png` 同样 EXIT=0、`props=4`、2104 draw calls / 60fps，非引信状态恢复暗橄榄鼓腹。
 
 **剩余**：本轮只做引信视觉读秒和冻结阵容验收，尚未跑真实 1.35s 引信计时、玩家撤离/爆炸伤害、车辆撞击引爆、榴弹连锁或多只 BLOATER 同屏性能；也未加音效节奏升级或地面警戒圈。下一轮可用动态战斗/驾驶测试验收完整自爆链路，或转 B 类支路村镇与离路搜刮闭环。
+
+## 2027-01-02（三十九）· 爆炸爆点残留：手雷/爆尸共用地面焦痕贴花
+
+本轮继续补 BLOATER 爆炸反馈。此前 `_explode_grenade()` 只有 0.28s 火球、点光、震屏和音效；阵容 `Detonate` 截帧在 3s 后保存时火光已经结束，地面无法看出爆点，连续爆炸也缺少空间残留。
+
+- `scripts/main.gd` 新增 `_spawn_blast_scorch()` 与共享的 128px 径向 `GradientTexture2D`：中心近黑焦土，中段压暗褐，外缘用低透明暖褐灰过渡；贴地 `PlaneMesh` 保持原生 XZ 平面，按爆炸半径生成随机椭圆尺寸/朝向，关闭投影并使用透明材质。
+- `_explode_grenade()` 在伤害结算后统一生成焦痕，因此手雷与 `zombie_explode()` 的 BLOATER 自爆共用同一表现；同屏最多保留 18 个，16s 后用 3s 淡出并释放。淡出 Tween 绑定到贴花节点，数量上限提前回收旧节点时补间会一并终止。
+- 首版渐变误用 `set_color(1, ...)`：Godot 的 `Gradient.add_point()` 会按 offset 插入并重排控制点索引，后设置索引 1 会把 0.42 中间色标改成透明，而初始白色末端仍在，截帧出现整块白色菱形。已改为先固定首尾两个色标，再插入中间点；并用临时 headless 像素采样确认边缘 alpha 归 0。
+
+**验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_blast_scorch_final_053303.log`）。`--zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=5.2` 生成 `zombie_bloater_blast_scorch_final_053303.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEDETONATE hidden=4 visible=0`、`SHOTSTAT draw_calls=2094 fps=61`；放大图 `zoom_blast_scorch_final_053303.png` 可见尸体下方暖褐径向焦痕，不再是白片。调参过程图 `zombie_bloater_blast_scorch_fixed_053007.png` 证明修正渐变索引后白边消失，`tuned_053131.png` 用于提高暗沥青上的暖褐边缘可读性。
+
+**剩余**：焦痕是定时淡出的世界空间子节点，不进入 `props` 地形回收数组；因最长仅保留约 19s，暂不需要随 700m 地形条带复用。尚未加爆炸碎屑、焦黑 decal 不规则边缘、弹坑或烟尘粒子，也未动态验收手雷连锁/真实引信伤害。另发现既有路面油污渐变也采用“`add_point()` 后再 `set_color(1)`”的同型写法，可能存在末端白色色标未透明的问题，需单独截帧核对后修复。

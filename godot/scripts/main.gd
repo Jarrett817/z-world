@@ -8137,6 +8137,10 @@ func _spawn_bullet_hole(pos: Vector3, nrm: Vector3) -> void:
 # ---------- 手雷 ----------
 ## 玩家 X 键投掷：刚体重力与实体碰撞负责弹道/弹跳，引信到点爆炸 AOE
 var _grenades: Array = []
+const BLAST_DECAL_MAX := 18
+const BLAST_DECAL_LIFE := 16.0
+var _blast_decals: Array[MeshInstance3D] = []
+var _blast_scorch_tex: Texture2D = null
 
 func throw_grenade(from: Vector3, dir: Vector3, cfg: Dictionary) -> void:
 	var ball := RigidBody3D.new()
@@ -8190,6 +8194,7 @@ func _explode_grenade(pos: Vector3, dmg: float, radius: float) -> void:
 		var d: float = z.global_position.distance_to(pos)
 		if d <= radius:
 			on_zombie_shot(z.on_shot(dmg * (1.0 - d / radius * 0.6), false, (z.global_position - pos).normalized()), false)
+	_spawn_blast_scorch(pos, radius)
 	# 爆闪火球：自发光球膨胀 + 强点光熄灭
 	var flash := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -8214,6 +8219,60 @@ func _explode_grenade(pos: Vector3, dmg: float, radius: float) -> void:
 	sfx.play3d("gunshot", pos, 0.45, 0.05, 8.0)   # 低音枪声近似爆炸轰响
 	add_trauma(0.5)
 	alert_gunshot(pos)
+
+## 爆炸后的地面焦痕：复用径向软边贴花思路，给手雷和爆尸自爆留下短暂可读的爆点。
+## 贴地 PlaneMesh 原生位于 XZ 平面，不能 rotate_x(-90°)；数量封顶并自动淡出，避免尸潮连锁爆炸堆贴片。
+func _spawn_blast_scorch(pos: Vector3, radius: float) -> void:
+	var ground_y := ground_height(pos.x, pos.z)
+	var decal := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	var diameter := radius * randf_range(1.55, 1.90)
+	plane.size = Vector2(diameter, diameter * randf_range(0.72, 1.04))
+	decal.mesh = plane
+	decal.position = Vector3(pos.x, ground_y + 0.035, pos.z)
+	decal.rotation.y = randf() * TAU
+	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = _blast_scorch_texture()
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.92)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 1.0
+	mat.metallic = 0.0
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.render_priority = 2
+	decal.material_override = mat
+	add_child(decal)
+	decal.tree_exited.connect(func() -> void: _blast_decals.erase(decal))
+	_blast_decals.append(decal)
+	while _blast_decals.size() > BLAST_DECAL_MAX:
+		var old: MeshInstance3D = _blast_decals.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	# Tween 绑定到贴花节点：数量上限提前释放旧贴花时，淡出补间会随节点一起终止。
+	var tw := decal.create_tween()
+	tw.tween_interval(BLAST_DECAL_LIFE)
+	tw.tween_method(func(a: float) -> void: mat.albedo_color.a = a, 0.92, 0.0, 3.0)
+	tw.tween_callback(decal.queue_free)
+
+func _blast_scorch_texture() -> Texture2D:
+	if _blast_scorch_tex != null:
+		return _blast_scorch_tex
+	var grad := Gradient.new()
+	# 先固定首尾索引：add_point 会按 offset 插入并重排索引，后 set_color(1) 会误改中间色标。
+	grad.set_color(0, Color(0.012, 0.009, 0.007, 0.94))
+	grad.set_color(1, Color(0.0, 0.0, 0.0, 0.0))
+	grad.add_point(0.38, Color(0.045, 0.027, 0.016, 0.84))
+	grad.add_point(0.62, Color(0.16, 0.095, 0.045, 0.46))
+	grad.add_point(0.82, Color(0.24, 0.18, 0.12, 0.16))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 128
+	tex.height = 128
+	_blast_scorch_tex = tex
+	return tex
 
 func zombie_bite(mul := 1.0) -> void:
 	# 全局冷却：同一时刻只允许一只丧尸生效，避免多只叠加秒杀
