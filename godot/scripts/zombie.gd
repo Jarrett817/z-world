@@ -73,6 +73,26 @@ void fragment() {
 static var _skin_shader: Shader = null
 static var _white_tex: ImageTexture = null
 
+# 低成本剪影配件（安全帽/头带/兜帽/鼓腹/首领护具）使用独立纯色 shader，
+# 但保留同一个 hit_flash uniform，受击时不会出现配件不红闪的割裂感。
+const PROP_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform vec4 albedo : source_color = vec4(0.3, 0.28, 0.24, 1.0);
+uniform float rough : hint_range(0.2, 1.0) = 0.88;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+
+void fragment() {
+	vec3 col = mix(albedo.rgb, vec3(1.0, 0.16, 0.12), hit_flash * 0.82);
+	ALBEDO = col;
+	EMISSION = vec3(1.0, 0.07, 0.03) * hit_flash * 0.55;
+	ROUGHNESS = rough;
+	SPECULAR = 0.16;
+}
+"""
+static var _prop_shader: Shader = null
+
 enum St { WANDER, IDLE, CHASE }
 enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
 
@@ -182,6 +202,7 @@ func setup(main: Node3D) -> void:
 			c.scale *= 1.55 if kind == Kind.CHIEF else (1.18 if kind == Kind.BRUTE else (1.24 if kind == Kind.BLOATER else (0.92 if kind == Kind.RUNNER else (0.88 if kind == Kind.SCREAMER else 1.0))))
 			break
 	_vary_materials(self)
+	_add_silhouette_props()
 	# 首领是整场尸潮唯一的大个子：头顶挂名牌，隔着 30m 也能一眼认出"该打的是这只"
 	if kind == Kind.CHIEF:
 		var tag := Label3D.new()
@@ -300,6 +321,113 @@ func _tint_mesh(mi: MeshInstance3D, tint: Color, cloth_tint: Color) -> void:
 		m.set_shader_parameter("cloth_tint", cloth_tint)
 		m.set_shader_parameter("desat", 0.9)
 		mi.set_surface_override_material(si, m)
+
+## 类型剪影配件：不依赖外部 glb，用少量低模把行为差异延伸到远距轮廓上。
+## 目前只做经过三套模型骨骼验证的头部配件；胸甲/鼓腹/背心需要独立躯干插槽，
+## 在统一骨骼规范前用根节点盒子会像掉在腿边的箱子，暂不硬塞。
+func _add_silhouette_props() -> void:
+	var visual := _find_visual_root()
+	if visual == null:
+		return
+	visual.force_update_transform()
+	var skeleton := _find_skeleton()
+	var head_idx := _find_bone_index(skeleton, ["humanhead_0", "head_0", "head"])
+	var head := _attachment_for_bone(skeleton, head_idx, visual)
+	match kind:
+		Kind.RUNNER:
+			var cap := SphereMesh.new()
+			cap.radius = 0.19
+			cap.height = 0.24
+			cap.radial_segments = 12
+			cap.rings = 6
+			# 不用圆柱头带：ripper 头骨轴向不同，圆柱会转成正对镜头的圆片；扁球帽在任意轴向下都成立。
+			_add_prop(head, cap, Vector3(0.0, 0.115, 0.0), Color(0.43, 0.16, 0.13), Vector3(1.04, 0.62, 1.04))
+		Kind.BRUTE:
+			var dome := SphereMesh.new()
+			dome.radius = 0.215
+			dome.height = 0.43
+			dome.radial_segments = 12
+			dome.rings = 6
+			_add_prop(head, dome, Vector3(0.0, 0.125, 0.0), Color(0.62, 0.47, 0.18), Vector3(1.08, 0.72, 1.12))
+			var brim := BoxMesh.new()
+			brim.size = Vector3(0.48, 0.035, 0.46)
+			_add_prop(head, brim, Vector3(0.0, 0.055, 0.035), Color(0.48, 0.36, 0.14))
+		Kind.SCREAMER:
+			var hood := SphereMesh.new()
+			hood.radius = 0.225
+			hood.height = 0.45
+			hood.radial_segments = 12
+			hood.rings = 7
+			_add_prop(head, hood, Vector3(0.0, 0.115, -0.01), Color(0.36, 0.34, 0.29), Vector3(1.08, 1.06, 1.05))
+		_:
+			pass
+
+func _find_visual_root() -> Node3D:
+	for c in get_children():
+		if c is Node3D and c != _agent and not (c is CollisionShape3D) \
+				and not c.find_children("*", "MeshInstance3D", true, false).is_empty():
+			return c as Node3D
+	return self
+
+func _find_skeleton() -> Skeleton3D:
+	var nodes := find_children("*", "Skeleton3D", true, false)
+	if nodes.is_empty():
+		return null
+	return nodes[0] as Skeleton3D
+
+func _find_bone_index(skeleton: Skeleton3D, keys: Array) -> int:
+	if skeleton == null:
+		return -1
+	skeleton.force_update_transform()
+	if skeleton.has_method("force_update_all_dirty_bones"):
+		skeleton.force_update_all_dirty_bones()
+	for key in keys:
+		for i in skeleton.get_bone_count():
+			var bone_name := skeleton.get_bone_name(i).to_lower()
+			if key in bone_name and not ("jaw" in bone_name or "eyelid" in bone_name or "eye" in bone_name):
+				return i
+	return -1
+
+func _attachment_for_bone(skeleton: Skeleton3D, bone_idx: int, fallback: Node3D) -> Node3D:
+	if skeleton != null and bone_idx >= 0:
+		var att := BoneAttachment3D.new()
+		att.bone_name = skeleton.get_bone_name(bone_idx)
+		skeleton.add_child(att)
+		# 不同 glb 的根节点/骨骼导入缩放不一致，立刻用绑定姿态初始化，避免首帧按错误缩放生成巨物。
+		att.transform = skeleton.get_bone_global_pose(bone_idx)
+		att.force_update_transform()
+		return att
+	if fallback is Node3D:
+		(fallback as Node3D).force_update_transform()
+	return fallback
+
+## 配件原始 Mesh 按“米”制作；模型根可能带 0.01 或上百倍导入缩放，
+## 这里换算成父节点局部缩放，使最终世界尺寸/偏移保持一致。
+func _prop_parent_axis_scale(parent: Node3D) -> Vector3:
+	var s := parent.global_transform.basis.get_scale()
+	return Vector3(maxf(absf(s.x), 0.0001), maxf(absf(s.y), 0.0001), maxf(absf(s.z), 0.0001))
+
+func _add_prop(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color,
+		prop_scale := Vector3.ONE, rough := 0.88) -> MeshInstance3D:
+	if _prop_shader == null:
+		_prop_shader = Shader.new()
+		_prop_shader.code = PROP_SHADER
+	var axis := _prop_parent_axis_scale(parent)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = Vector3(pos.x / axis.x, pos.y / axis.y, pos.z / axis.z)
+	mi.scale = Vector3(prop_scale.x / axis.x, prop_scale.y / axis.y, prop_scale.z / axis.z)
+	var mat := ShaderMaterial.new()
+	mat.shader = _prop_shader
+	mat.set_shader_parameter("albedo", color)
+	mat.set_shader_parameter("rough", rough)
+	mi.set_surface_override_material(0, mat)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _shadows_on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = RENDER_DISTANCE
+	mi.set_meta("silhouette_prop", true)
+	parent.add_child(mi)
+	_meshes.append(mi)
+	return mi
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():

@@ -394,6 +394,7 @@ var _shot_keyart_cam := false
 var _shot_keyart_pose := false
 var _keyart_hold := false     # 摆场之后让车顶射手持续开火，保证静帧里有枪口焰
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
+var _shot_zombie_lineup := false  # --shotzombiekinds：六种丧尸各摆一只，验收体型与剪影配件
 var _shot_chief := false    # --chief：截帧前放一只尸潮首领（体型/名牌/血条验收）
 var _horde_chief_test := false   # --hordetest：顺带真打一只首领，验证击杀奖励
 var _shot_dur := -1.0            # --dur=NN：强制车况，验收车身战损档位
@@ -543,6 +544,8 @@ func _ready() -> void:
 			_shot_loot = a.get_slice("=", 1) if a.contains("=") else "store"
 		elif a.begins_with("--shotzombies="):
 			_shot_zombies = int(a.trim_prefix("--shotzombies="))
+		elif a == "--shotzombiekinds":
+			_shot_zombie_lineup = true
 		elif a.begins_with("--lootbar="):
 			_shot_loot_bar = clampf(float(a.trim_prefix("--lootbar=")), 0.05, 0.95)
 		elif a.begins_with("--armor="):
@@ -1161,6 +1164,10 @@ func _process(delta: float) -> void:
 					_push_shot_player_forward(8.0)
 					_spawn_shot_zombies(_shot_zombies)
 					_shot_zombies = 0
+				if _shot_zombie_lineup:
+					_shot_zombie_lineup = false
+					_push_shot_player_forward(8.0)
+					_spawn_shot_zombie_lineup()
 				if _shot_chief:
 					_shot_chief = false
 					var chief := _make_zombie_body("CHIEF")
@@ -1772,6 +1779,39 @@ func _spawn_shot_zombies(n: int) -> void:
 		zb.setup(self)
 		zb.set_physics_process(false)
 		zombies.append(zb)
+
+## 截帧：单排摆开六种丧尸，专门验收类型体型与低成本剪影配件。
+func _spawn_shot_zombie_lineup() -> void:
+	var pb := get_player_body()
+	if pb == null:
+		return
+	# 阵容帧不与自然刷怪/尸潮横幅互相干扰，避免镜头被抓伤红屏和额外尸群挡住。
+	for old in zombies:
+		if is_instance_valid(old):
+			old.queue_free()
+	zombies.clear()
+	horde_active = false
+	_horde_banner_t = 0.0
+	var kinds := ["RUNNER", "BRUTE", "CHIEF", "BLOATER", "SCREAMER", "SHAMBLER"]
+	var xs := [-3.85, -2.31, -0.77, 0.77, 2.31, 3.85]
+	var fwd := Basis(Vector3.UP, float(pb.get("aim_yaw"))) * Vector3(0.0, 0.0, -1.0)
+	for i in kinds.size():
+		var pos: Vector3 = pb.global_position + fwd * 7.2 + pb.global_basis.x * float(xs[i])
+		pos.y = ground_height(pos.x, pos.z) + 0.03
+		var kind: String = String(kinds[i])
+		var zb := _make_zombie_body(kind)
+		zb.position = pos
+		add_child(zb)
+		zb.setup(self)
+		zb.rotation.y = atan2(pb.global_position.x - pos.x, pb.global_position.z - pos.z)
+		zb.set_physics_process(false)
+		zombies.append(zb)
+		var prop_count := 0
+		for n in zb.find_children("*", "MeshInstance3D", true, false):
+			if n.has_meta("silhouette_prop"):
+				prop_count += 1
+		print("ZOMBIELINEUP kind=", kind, " props=", prop_count, " pos=", pos)
+	print("ZOMBIELINEUP spawned=6")
 
 ## 截帧：把玩家站到最近的目标类型搜刮点前，保留 E 搜刮提示（不弹面板挡陈设）
 func _setup_shot_loot(kind: String) -> void:

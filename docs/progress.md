@@ -2320,3 +2320,19 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`terrain.gd`、`main.gd` 最终 `--check-only` 均 EXIT=0（`chk_road_surface_terrain2.log`、`chk_road_surface_main2.log`；第一次检查发现 `for off` 为 Variant，`track_off` 类型推断失败，已改显式 `float`）。窗口化截帧：`--jump=29.9 --shotop --hour=11 --nostory` 出 `surface_town_163931.png`，`--jump=180.0` 出 `surface_mountain_163931.png`；两次 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR 且有 `SHOTSTAT`。贴花对比度仍偏低，静态高空帧只能确认无报错和道路断面正常，病害差异需要后续近景/行驶帧或胎噪颠簸反馈进一步放大。
 
 **剩余**：道路差异仍主要是静态视觉层；下一件优先接入非惩罚性的行驶反馈（山路颠簸/胎噪、窄路障碍密度或抓地变化），或继续清理镇口/山路截帧中已有的异常白色地面方块。不实现道路类型限速。
+
+## 2027-01-01（二十五）· 僵尸类型剪影第一刀：头部低模配件 + 阵容截帧钩子
+
+本轮回到优先级 A，用不增加 glb 包体的程序化低模配件强化尸群远距辨识度。`scripts/zombie.gd` 新增独立 `PROP_SHADER`，配件同样带 `hit_flash` uniform，并把 `MeshInstance3D` 加入 `_meshes`，避免受击时配件不红闪或阴影/材质扫描漏件。
+
+- `RUNNER`：暗红头套/帽块，替代最初轴向不稳定的圆柱头带。
+- `BRUTE`：褪色黄色安全帽半球 + 帽檐，强化敦实巨尸轮廓。
+- `SCREAMER`：灰褐兜帽球，保留尖叫者蜡黄皮肤之外的头部剪影差异。
+- 头部配件通过 `Skeleton3D` 骨骼名匹配和 `BoneAttachment3D` 跟随；针对三套 glb 的厘米/米制导入缩放和骨骼全局缩放，按父节点 `global_transform.basis.get_scale()` 反算局部尺寸与偏移，避免出现百倍巨物或毫米配件。
+- `scripts/main.gd` 新增 `--shotzombiekinds` 调试阵容：`--shotcombat` 流程中清空自然刷怪干扰，单排固定摆放 `RUNNER/BRUTE/CHIEF/BLOATER/SCREAMER/SHAMBLER` 并冻结 AI，日志输出 `ZOMBIELINEUP` 与配件数。
+
+胸腹护甲、爆尸鼓腹和蹒跚者背心本轮也做过根节点/父链挂点试验，但 G 系模型 Mesh AABB、骨骼缩放和模型原点不一致，盒子会掉到腿边或像额外货箱；最终未把这些不可靠躯干配件提交，只保留已在阵容帧确认贴合的头部配件。首领/爆尸/普通尸的差异仍由既有体型、衣皮染色、血量速度和首领名牌承担。
+
+**验收**：`zombie.gd`、`main.gd` 最终 `--check-only` 均 EXIT=0（`chk_zombie_props_final.log`、`chk_zombielineup_main_final.log`）。窗口化截帧 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_head_props_175515.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIELINEUP spawned=6` 和 `SHOTSTAT`；放大图可辨认红色头套、黄色安全帽与灰色兜帽。另跑 `--shotzombies=10` 随机尸群帧 `zombie_props_runtime_175356.png`，EXIT=0 且无 ERROR，但该轮包含后来移除的躯干试验盒，仅作问题记录，不作为最终视觉验收。
+
+**剩余**：躯干配件需要先给三套僵尸统一躯干插槽/附件坐标（或在 DCC 里加 socket），再做胸甲、鼓腹、背心和首领肩甲；后续继续增加 3~5 个稳定职业剪影变体，并控制移动端 draw call 与阴影预算。阵容钩子可继续用于队员立绘化和首领体型对比验收。
