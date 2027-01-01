@@ -78,6 +78,7 @@ const INTERIOR_SCALE := Vector3(1.18, 1.0, 1.55)  # 10 米车壳内约 8.4 米�
 const INTERIOR_COLLISION_LAYER := 8  # 仅供车内玩家碰撞，避免与房车外壳互相推挤
 const ROOF_ACCESS_POS := Vector3(-0.53, RV_ROOF_Y, 3.95)  # 尾舱左侧实体舱口，位于太阳能棚尾端之后
 const VIADUCT_OFFSET := 44.0  # 右侧高架桥距路中线横向偏移（art-direction 第四节体量对齐，原 56m 过远显细）
+const ROOF_CANOPY_DROP := 0.26  # 太阳能棚/车顶工事整体降高：旧顶梁 2.77 悬空于立柱顶 2.50，降后落回且压低剪影
 const ROOF_RETURN_POS := Vector3(-0.45, -0.4, 2.22) * INTERIOR_SCALE
 const CREW_ORDER := ["lin_wan", "erin", "shen_man", "ye_lan", "tang_tang", "ivory"]
 const CREW_MAX := 30
@@ -4302,6 +4303,8 @@ func _build_roof_works() -> void:
 		return
 	roof_works_rig = Node3D.new()
 	roof_works_rig.name = "RoofWorks"
+	# 工事各段原本按旧太阳能棚顶 2.86 定位；棚架降高 ROOF_CANOPY_DROP 后整体平移，保持支脚/盖板接触
+	roof_works_rig.position.y = -ROOF_CANOPY_DROP
 	roof_rig.add_child(roof_works_rig)
 	var steel := _mat(Color(0.26, 0.25, 0.23))
 	steel.metallic = 0.5
@@ -4319,9 +4322,10 @@ func _build_roof_works() -> void:
 	lamp.roughness = 0.4
 	var mats := [steel, rim, sandbag, rust, lamp]
 
-	# 关键约束（实测）：太阳能棚顶面 y≈2.86、横梁 y 2.77、车壳 z -3.47~3.63。
+	# 关键约束（实测）：旧太阳能棚顶面 y≈2.86、横梁 y 2.77；2027-01-01（十八）棚架统一降
+	# ROOF_CANOPY_DROP=0.26（板 2.60、梁 2.51），本 rig 整体下移同样距离，底座视觉高度约 2.66。
 	# 棚下的车顶面（y=1.51）在追尾视角里被整片太阳能板遮死，工事放那里等于白做；
-	# 所以三段工事都搭在**太阳能棚上方的瞭望台**上：底座 y 2.92 起，肉眼在追尾视角就能看见。
+	# 所以三段工事都搭在**太阳能棚上方的瞭望台**上，肉眼在追尾视角就能看见。
 	# 一级：瞭望台底座（钢框平台 + 四只落在横梁/板面上的脚 + 一圈窄挡沿）
 	var seg0 := Node3D.new()
 	seg0.name = "RoofWork0"
@@ -4607,9 +4611,9 @@ func _build_roof_props() -> void:
 		for zz in [-1.6, -0.2, 1.2, 2.6]:
 			var post := MeshInstance3D.new()
 			post.mesh = BoxMesh.new()
-			post.mesh.size = Vector3(0.10, 1.26, 0.10)
+			post.mesh.size = Vector3(0.10, 1.04, 0.10)
 			post.material_override = rail_mat
-			post.position = Vector3(side * 1.10, RV_ROOF_Y + 0.36, zz)
+			post.position = Vector3(side * 1.10, RV_ROOF_Y + 0.50, zz)
 			roof_rig.add_child(post)
 		for hy in [0.60]:
 			var bar := MeshInstance3D.new()
@@ -4622,14 +4626,14 @@ func _build_roof_props() -> void:
 		top_beam.mesh = BoxMesh.new()
 		top_beam.mesh.size = Vector3(0.10, 0.08, 5.15)
 		top_beam.material_override = rail_mat
-		top_beam.position = Vector3(side * 1.10, 2.77, 0.95)
+		top_beam.position = Vector3(side * 1.10, 2.77 - ROOF_CANOPY_DROP, 0.95)
 		roof_rig.add_child(top_beam)
 	for zz in [-1.04, -0.02, 1.0, 2.02, 3.04]:
 		var cross_beam := MeshInstance3D.new()
 		cross_beam.mesh = BoxMesh.new()
 		cross_beam.mesh.size = Vector3(2.25, 0.08, 0.09)
 		cross_beam.material_override = rail_mat
-		cross_beam.position = Vector3(0.0, 2.77, zz)
+		cross_beam.position = Vector3(0.0, 2.77 - ROOF_CANOPY_DROP, zz)
 		roof_rig.add_child(cross_beam)
 	# CC0 现成板面：隐藏落地钢架，只保留太阳能板；原板面倾斜 24°，转平后五板连续覆盖五个卧姿哨位
 	for i in 5:
@@ -4638,14 +4642,14 @@ func _build_roof_props() -> void:
 		# z 方向收 12%，五块板之间留出可见缝，从高空俯视才读成"一排板"而不是一整块黑板
 		panel.scale = Vector3(1.30, 1.0, 0.88)
 		panel.rotation.x = deg_to_rad(-24.0)
-		panel.position = Vector3(0.0, 2.86, -1.04 + i * 1.02)
+		panel.position = Vector3(0.0, 2.86 - ROOF_CANOPY_DROP, -1.04 + i * 1.02)
 		# 每块板由两根短支座落在横梁上，支座上下均与板/梁相交，不留视觉悬浮缝
 		for side in [-1.0, 1.0]:
 			var mount := MeshInstance3D.new()
 			mount.mesh = BoxMesh.new()
 			mount.mesh.size = Vector3(0.10, 0.14, 0.14)
 			mount.material_override = rail_mat
-			mount.position = Vector3(side * 0.85, 2.83, panel.position.z)
+			mount.position = Vector3(side * 0.85, 2.83 - ROOF_CANOPY_DROP, panel.position.z)
 			roof_rig.add_child(mount)
 		var ground_frame := panel.find_child("solar-panel-on-frame-steel", true, false) as MeshInstance3D
 		ground_frame.hide()
@@ -4661,16 +4665,16 @@ func _build_roof_props() -> void:
 	for side in [-1.0, 1.0]:
 		var skirt := MeshInstance3D.new()
 		skirt.mesh = BoxMesh.new()
-		(skirt.mesh as BoxMesh).size = Vector3(0.03, 0.58, 4.92)
+		(skirt.mesh as BoxMesh).size = Vector3(0.03, 0.46, 4.92)
 		skirt.material_override = skirt_mat
-		skirt.position = Vector3(side * 1.12, 2.58, 1.0)
+		skirt.position = Vector3(side * 1.12, 2.36, 1.0)
 		roof_rig.add_child(skirt)
 	for zz in [-1.52, 3.34]:
 		var cap := MeshInstance3D.new()
 		cap.mesh = BoxMesh.new()
-		(cap.mesh as BoxMesh).size = Vector3(2.26, 0.58, 0.03)
+		(cap.mesh as BoxMesh).size = Vector3(2.26, 0.46, 0.03)
 		cap.material_override = skirt_mat
-		cap.position = Vector3(0.0, 2.58, zz)
+		cap.position = Vector3(0.0, 2.36, zz)
 		roof_rig.add_child(cap)
 	# 尾部登顶舱口：下沉暗面、钢框与向后掀开的盖板组成可见开口，避开最后一块太阳能板
 	var hatch := MeshInstance3D.new()
@@ -4734,20 +4738,20 @@ func _build_roof_props() -> void:
 	deck_mat.albedo_color = Color(0.46, 0.455, 0.43)
 	deck_mat.metallic = 0.45
 	deck_mat.roughness = 0.6
-	# 货架四根立柱从 y=1.24 插进车壳（与护栏立柱同法），顶端托一块钢板当甲板
+	# 货架四根立柱从 y≈1.20 插进车壳（与护栏立柱同法），顶端托一块钢板当甲板
 	for side in [-1.0, 1.0]:
 		for zz in [-3.58, -4.24]:
 			var cpost := MeshInstance3D.new()
 			cpost.mesh = BoxMesh.new()
-			(cpost.mesh as BoxMesh).size = Vector3(0.10, 1.24, 0.10)
+			(cpost.mesh as BoxMesh).size = Vector3(0.10, 1.04, 0.10)
 			cpost.material_override = rail_mat
-			cpost.position = Vector3(side * 0.78, 1.84, zz)
+			cpost.position = Vector3(side * 0.78, 1.72, zz)
 			roof_rig.add_child(cpost)
 	var cargo_deck := MeshInstance3D.new()
 	cargo_deck.mesh = BoxMesh.new()
 	(cargo_deck.mesh as BoxMesh).size = Vector3(1.70, 0.05, 0.86)
 	cargo_deck.material_override = deck_mat
-	cargo_deck.position = Vector3(0.0, 2.42, -3.91)
+	cargo_deck.position = Vector3(0.0, 2.20, -3.91)
 	roof_rig.add_child(cargo_deck)
 	# 甲板两侧一道矮栏：把箱子"圈"在架子里，不靠厚度硬撑
 	for side in [-1.0, 1.0]:
@@ -4755,13 +4759,13 @@ func _build_roof_props() -> void:
 		lowrail.mesh = BoxMesh.new()
 		(lowrail.mesh as BoxMesh).size = Vector3(0.04, 0.07, 0.86)
 		lowrail.material_override = rail_mat
-		lowrail.position = Vector3(side * 0.83, 2.48, -3.91)
+		lowrail.position = Vector3(side * 0.83, 2.26, -3.91)
 		roof_rig.add_child(lowrail)
-	# 三只箱子都压在甲板面（2.45）上，最小的叠在上层
+	# 三只箱子都压在甲板面（约 2.225）上，最小的叠在上层
 	for spec in [
-		[Vector3(0.62, 0.44, 0.52), Vector3(-0.40, 2.67, -3.86), crate_mat],
-		[Vector3(0.50, 0.34, 0.44), Vector3(0.42, 2.62, -3.84), crate_dark],
-		[Vector3(0.42, 0.26, 0.40), Vector3(0.40, 2.92, -3.86), crate_mat],
+		[Vector3(0.62, 0.44, 0.52), Vector3(-0.40, 2.45, -3.86), crate_mat],
+		[Vector3(0.50, 0.34, 0.44), Vector3(0.42, 2.40, -3.84), crate_dark],
+		[Vector3(0.42, 0.26, 0.40), Vector3(0.40, 2.70, -3.86), crate_mat],
 	]:
 		var crate := MeshInstance3D.new()
 		crate.mesh = BoxMesh.new()
