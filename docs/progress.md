@@ -2399,3 +2399,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_chief_chest_angular_213751.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_chief_chest_angular_213751.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `CHIEF props=7`、`spawned=6` 与 `SHOTSTAT draw_calls=2254`。放大裁剪 `cmp_chief_chest_angular.png` 可核对左右胸甲位于肩下胸腔前侧，不再是根节点悬浮盒。
 
 **剩余**：胸甲目前主要在冻结阵容帧验收，仍需在首领奔跑、挥臂、撞车动画中抽查 Torso BoneAttachment 跟随和穿模；BLOATER 鼓腹、SHAMBLER 背心仍需按各自躯干比例校准。下一轮可做动态战斗截帧，或回到 B 类真实支路驾驶/离路搜刮点。
+
+## 2027-01-01（三十一）· 爆尸鼓腹：Abdomen 脊柱插槽与低模肿胀躯干
+
+本轮继续优先级 A，处理上一节剩余的 BLOATER 躯干识别件。BLOATER 与 BRUTE/CHIEF 一样固定使用敦实 G 系模型，因此鼓腹挂到 `Abdomen` 脊柱骨骼（找不到时按 `pelvis/hips/spine` 回退），不挂模型根节点，避免奔跑、转身和引爆前扑时配件留在原地。
+
+- `scripts/zombie.gd` 新增 `_add_bloater_belly()`：用 10×6 低分段球体贴在腹腔前侧，后半嵌入原模型，只撑出宽腹轮廓；材质、受击红闪、阴影和 `_meshes` 收集继续复用 `PROP_SHADER` / `_add_prop()`，位置与缩放乘 BLOATER `fit=1.18`。
+- 最终参数为球半径 `0.265`、高度 `0.50`，局部偏移 `(0, -0.078, 0.205) * fit`，缩放 `(1.20, 0.92, 1.00) * fit`，暗橄榄黄色 `Color(0.315, 0.335, 0.190)`、rough=1.0；刻意压低明度，避免像外挂的亮色货箱或气球。
+- 校准中曾在腹前对称放两颗小脓包，放大后会误读成“第二张脸/眼睛”，已删除；脓包仍只保留在头部且为不对称分布。最终 BLOATER 配件数为 4（3 颗头部脓包 + 1 个鼓腹），普通尸不复制该躯干件。
+
+**验收**：`zombie.gd` 最终 `--check-only` EXIT=0（`chk_bloater_belly3_222744.log`）。窗口化 `--jump=0 --shotcombat --shotzombiekinds --hour=11 --nostory` 生成 `zombie_bloater_belly3_222744.png`，进程 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR；`ZOMBIELINEUP` 输出 `BLOATER props=4`、`spawned=6` 与 `SHOTSTAT draw_calls=2306 fps=60`。放大裁剪 `cmp_bloater_belly3_222744.png` 可核对鼓腹位于腰腹前侧并加宽 BLOATER 剪影。
+
+**剩余**：鼓腹仍只在冻结阵容帧验收，后续应在 BLOATER 蹒跚、扑近和引爆动画中抽查 Abdomen BoneAttachment 跟随与穿模；SHAMBLER 背心仍缺稳定躯干配件，队员 3D 立绘化也仍受 glb 体积和移动端预算约束。下一轮可做僵尸动态战斗截帧，或回到 B 类真实支路驾驶/离路搜刮点。

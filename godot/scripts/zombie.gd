@@ -323,7 +323,7 @@ func _tint_mesh(mi: MeshInstance3D, tint: Color, cloth_tint: Color) -> void:
 		mi.set_surface_override_material(si, m)
 
 ## 类型剪影配件：不依赖外部 glb，用少量低模把行为差异延伸到远距轮廓上。
-## 头部、肩甲和首领胸甲均挂到对应骨骼；爆尸鼓腹/普通背心仍需逐模型校准躯干插槽，
+## 头部、肩甲、胸甲和爆尸鼓腹均挂到对应骨骼；普通背心仍需逐模型校准躯干插槽，
 ## 在统一骨骼规范前用根节点盒子会像掉在腿边的箱子，暂不硬塞。
 func _add_silhouette_props() -> void:
 	var visual := _find_visual_root()
@@ -360,9 +360,9 @@ func _add_silhouette_props() -> void:
 			hood.rings = 7
 			_add_prop(head, hood, Vector3(0.0, 0.115, -0.01), Color(0.36, 0.34, 0.29), Vector3(1.08, 1.06, 1.05))
 		Kind.BLOATER:
-			# 爆尸不做容易掉到躯干外的鼓腹盒，先在头骨表面加几颗病态脓包，
-			# 近景和阵容截图里能与普通胖尸区分；远距仍靠 1.24 倍体型和黄绿染色。
+			# 鼓腹挂 Abdomen 脊柱骨骼，配合头骨脓包和黄绿染色，避免只靠放大体型。
 			var bloat_fit := 1.18
+			_add_bloater_belly(skeleton, bloat_fit)
 			_add_head_growth(head, Vector3(0.145, -0.020, 0.105), 0.060, bloat_fit)
 			_add_head_growth(head, Vector3(-0.132, -0.060, 0.108), 0.052, bloat_fit)
 			_add_head_growth(head, Vector3(0.030, 0.172, 0.030), 0.058, bloat_fit)
@@ -395,6 +395,24 @@ func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0) -
 	blob.rings = 5
 	_add_prop(parent, blob, pos * fit, Color(0.58, 0.59, 0.32),
 		Vector3(fit, fit * 0.86, fit * 1.08), 0.96)
+
+## 爆尸鼓腹使用 Abdomen 插槽：球体后半嵌入躯干，只把前侧和下摆撑出衣服轮廓，
+## 避免完整圆球像外挂货箱；低分段控制额外顶点和移动端阴影成本。
+## 不在腹前对称放脓包，否则静帧会误读成第二张脸；脓包保留在头部不对称分布。
+func _add_bloater_belly(skeleton: Skeleton3D, fit: float) -> void:
+	var belly_idx := _find_bone_index(skeleton, ["abdomen", "pelvis", "hips", "spine"])
+	if belly_idx < 0:
+		return
+	var belly := _attachment_for_bone(skeleton, belly_idx, null)
+	if belly == null:
+		return
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.265
+	mesh.height = 0.50
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	_add_prop(belly, mesh, Vector3(0.0, -0.078 * fit, 0.205 * fit),
+		Color(0.315, 0.335, 0.190), Vector3(1.20 * fit, 0.92 * fit, 1.00 * fit), 1.0)
 
 ## 首领肩甲挂在上臂根骨骼，而不是模型根节点：三套模型的躯干原点/缩放不一致，
 ## 但肩、头骨这类关节骨骼的 BoneAttachment 已在头部配件上验证可跟随。
