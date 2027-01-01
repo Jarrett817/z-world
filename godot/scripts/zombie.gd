@@ -625,6 +625,29 @@ func _rv_surface_dist() -> float:
 func on_hit_by_rv(speed_kmh: float, _normal: Vector3) -> void:
 	if dead:
 		return
+	# 车身撞击按相对速度造成钝击伤害；重装/首领有伤害减免，但高速仍能撞穿尸群
+	var impact := maxf(0.0, speed_kmh - 10.0)
+	var dealt := impact * 1.25
+	match kind:
+		Kind.BRUTE:
+			dealt *= 0.72
+		Kind.BLOATER:
+			dealt *= 0.85
+		Kind.CHIEF:
+			dealt *= 0.42
+	hp -= dealt
+	_trigger_flash()
+	if dealt >= 1.0:
+		_spawn_damage_number(dealt, false)
+	var killed := hp <= 0.0
+	if killed:
+		# 统一走死亡入口：爆尸引爆、首领击杀奖励、死亡音效/动画和尸体 mask 都不能绕过
+		_die()
+		if kind == Kind.BLOATER:
+			return
+	else:
+		_update_hp_bar()
+		stagger_t = maxf(stagger_t, 0.38)
 	set_collision_mask_value(2, false)  # 撞飞后不再与房车碰撞，避免尸体挡车顿帧
 	var dir := global_position - rv.global_position
 	dir.y = 0.0
@@ -632,15 +655,8 @@ func on_hit_by_rv(speed_kmh: float, _normal: Vector3) -> void:
 	var v := 5.0 + speed_kmh * 0.16
 	apply_central_impulse((dir + Vector3.UP * 0.55).normalized() * mass * v)
 	flung_t = 1.3
-	_stop_anim()
-	if speed_kmh > 45.0:
-		if kind == Kind.BLOATER:
-			_detonate()
-			return
-		dead = true
-		death_t = 1.5
-		main_node.sfx.play3d("zombie_die", global_position, 1.1, 0.12)
-		_play_once(DEATH)
+	if not killed:
+		_stop_anim()
 
 ## 被玩家武器击中：爆头伤害 ×2；每次命中触发红闪/血条/伤害数字/硬直，血量耗尽则死亡
 func on_shot(dmg: float, headshot: bool, dir: Vector3) -> bool:

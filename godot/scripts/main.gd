@@ -228,6 +228,7 @@ var grass_front := 30.0            # 草丛 MultiMesh 条带前沿（每条 50m�
 var _pole_prev: Array = []         # 上一根电线杆两侧挂线点（世界坐标）
 var _world_seed := 1               # 确定性世界种子（data/world.json）
 var _places: Array = []            # 沿途地点（km 升序，data/world.json）
+var _settlement_centers: Array = [] # 已生成聚落的局部刷怪密度场 {x,z,r,mult,kind}
 var _detours: Array = []           # 可探索支路 POI 类型表（data/world.json）
 var _vignettes_cfg: Dictionary = {}  # 叙事小场景配置（data/vignettes.json）
 var _vignette_km := 2.2            # 下一个叙事场景里程游标
@@ -6998,10 +6999,12 @@ func _update_zombies(delta: float) -> void:
 	zombie_timer -= delta
 	# 区域、昼夜与里程曲线共同决定密度：前期宽松、后期尸群规模上来
 	var pace := _pacing()
-	var zm := float((_threat_cfg.get("zone_mult", {}) as Dictionary).get(zone_at(rv.global_position.z), 1.0))
+	var ahead_z := rv.global_position.z - 55.0
+	var zm := float((_threat_cfg.get("zone_mult", {}) as Dictionary).get(zone_at(ahead_z), 1.0))
+	var sm := settlement_mult_at(road_x(ahead_z), ahead_z)
 	var tm := float(_threat_cfg.get("night_mult" if is_night() else "day_mult", 1.0))
 	var pm := float(pace.get("density", 1.0))
-	var density := clampf(zm * tm * pm, float(_threat_cfg.get("density_min", 0.4)), float(_threat_cfg.get("density_max", 2.2))) * maxf(0.2, risk_mult)
+	var density := clampf(zm * sm * tm * pm, float(_threat_cfg.get("density_min", 0.32)), float(_threat_cfg.get("density_max", 2.8))) * maxf(0.2, risk_mult)
 	var max_alive := int(pace.get("max_alive", _threat_cfg.get("max_alive", 48)))
 	# 停车迎战：尸潮贴着车打的那一刻，同屏上限抬到 horde_surge.max_alive，并按下自己的节拍刷人海
 	var surge := horde_surge_on()
@@ -7024,7 +7027,8 @@ func _update_zombies(delta: float) -> void:
 			_spawn_surge_cluster()
 	elif zombie_timer <= 0.0 and zombies.size() < max_alive:
 		var difficulty: float = clampf(dist_km * 0.8 + (rv.speed_kmh / MAX_KMH) * 1.5, 0.0, 2.8)
-		var interval := clampf((1.5 - difficulty * 0.35) / density, 0.35, 1.5)
+		var interval_max := float(_threat_cfg.get("spawn_interval_max", 5.5))
+		var interval := clampf((1.5 - difficulty * 0.35) / maxf(density, 0.08), 0.35, interval_max)
 		zombie_timer = interval * float(pace.get("spawn_interval", 1.0))
 		_spawn_zombie(density)
 	# 引擎声推送与回收合并为一次原地反向遍历
@@ -8283,6 +8287,8 @@ func _spawn_place(p: Dictionary, z: float) -> void:
 					_landmark_lighthouse(p, z)
 				_:
 					_landmark_rock(p, z)
+	# 聚落密度场：固定城镇/油站/营地周边提高游荡尸密度，野外仍由 zone_mult 压低
+	_register_settlement(road_x(z), z, ptype)
 	# 到达牌立支路对侧，避免遮挡岔口
 	var pj := _place_junction(p)
 	_place_sign(String(p.get("name", "")), z, -float(pj["side"]) if not pj.is_empty() else 1.0)
@@ -8308,7 +8314,7 @@ func _town(z: float, pj: Dictionary) -> void:
 		var jp: Vector3 = org + dir * (len * randf_range(0.9, 1.15)) + perp * (_side() * randf_range(7.0, 10.0))
 		_place_scenery(JUNK_SCENE, jp.x, jp.z, randf_range(2.4, 3.2))
 	# 镇内探索：楼间搜刮箱 + 丧尸巡逻
-	_loot_and_zombies(org + dir * (len * 0.75), 15.0, 2 + randi() % 2, 3 + randi() % 4)
+	_loot_and_zombies(org + dir * (len * 0.75), 16.0, 2 + randi() % 2, 5 + randi() % 4)
 	# 可交互搜刮点：支路旁的便利店与民宅（perp 指向随 side 翻转，用 outward 保证落在路肩外侧不压车道）
 	var outward := perp * side
 	var sx: float = org.x + dir.x * len * 0.62 + outward.x * 7.0
@@ -8687,6 +8693,35 @@ func _next_hamlet_km(km: float) -> float:
 	var kr: Array = _hamlet_cfg.get("km_range", [3.0, 5.0])
 	return km + lerpf(float(kr[0]), float(kr[1]), _jh(int(km * 16.0) + 43))
 
+## 登记一个局部聚落密度场；野外刷怪以主路为轴，镇区/村庄/油站附近形成可预期的尸群聚集
+func _register_settlement(x: float, z: float, kind: String) -> void:
+	var mults: Dictionary = _threat_cfg.get("settlement_mult", {})
+	var radii: Dictionary = _threat_cfg.get("settlement_radius", {})
+	if not mults.has(kind):
+		return
+	_settlement_centers.append({
+		"x": x, "z": z, "kind": kind,
+		"r": float(radii.get(kind, 70.0)),
+		"mult": float(mults[kind]),
+	})
+
+## 聚落密度倍率：场边缘回到 1.0（不额外加成），中心按类型升到村庄/城镇/城区档位
+func settlement_mult_at(x: float, z: float) -> float:
+	var best := 1.0
+	for s in _settlement_centers:
+		var r := float(s.get("r", 0.0))
+		if r <= 0.0:
+			continue
+		var dx := x - float(s.get("x", 0.0))
+		var dz := z - float(s.get("z", 0.0))
+		var d2 := dx * dx + dz * dz
+		if d2 >= r * r:
+			continue
+		var d := sqrt(d2)
+		var w := 1.0 - smoothstep(r * 0.35, r, d)
+		best = maxf(best, lerpf(1.0, float(s.get("mult", 1.0)), w))
+	return best
+
 ## 是否与剧情地点太近（±avoid_place_km 内避让）
 func _hamlet_near_place(km: float) -> bool:
 	var avoid := float(_hamlet_cfg.get("avoid_place_km", 2.5))
@@ -8714,6 +8749,8 @@ func _spawn_hamlet(z: float) -> void:
 		return
 	var hname := String(pool[randi() % pool.size()])
 	var side := _side()
+	var center_off := 28.0 if kind == "village" else (22.0 if kind == "scenic" else 0.0)
+	_register_settlement(road_x(z) + side * center_off, z, kind)
 	if kind == "town":
 		_hamlet_town(z)
 	elif kind == "village":
@@ -8738,7 +8775,7 @@ func _hamlet_town(z: float) -> void:
 				_shop_sign(bx, bz, sd, String(shops[randi() % shops.size()]))
 				_loot_box(bx - sd * 4.5, bz + randf_range(-2.0, 2.0))
 				_spawn_loot_point("store", bx - sd * 7.0, bz + randf_range(-3.0, 3.0))
-	_loot_and_zombies(Vector3(road_x(z), 0, z), 18.0, 0, 2 + randi() % 3)
+	_loot_and_zombies(Vector3(road_x(z), 0, z), 18.0, 0, 4 + randi() % 4)
 
 ## 村庄：side 侧 2-3 栋农舍 + 两块农田，丧尸 1-2
 func _hamlet_village(z: float, side: float) -> void:

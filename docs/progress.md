@@ -2241,3 +2241,23 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`sfx.gd --check-only` 首次因 `_streams.get()` 推断 Variant 被“警告即错误”拦下，改为显式 `AudioStream` 类型后 EXIT=0（日志 `chk_rvcrash_sfx2.log`）。窗口化执行 `--shot=rvcrash_chief_135203.png --chieftest --hordesurge --nostory`，正常退出并打印 `CHIEFRAM dmg=4 dur=95`、`CHIEFROAR spawned=2`、`CHIEFDBG end dur=93`、`SHOTSTAT`；stderr 为空，输出无 `rv_crash` 缺键、SCRIPT/PARSE/SHADER/ERROR。截帧 `rvcrash_chief_135203.png` 中尸群围车、首领名牌与高架/车顶场景正常。
 
 **剩余**：碰撞音目前是合成兜底，后续若找合适 CC0 金属撞击 wav 可替换为素材键；`--chieftest` 仍不会在 `CHIEFDBG` 后自动退出，本轮靠 `--hordesurge --shot` 的 8s 截帧退出收尾。A/B/C 主线优先级不变。
+
+## 2027-01-01（二十）· 城乡尸群密度场 + 房车撞击伤害结算
+
+承接用户三条可信度反馈中的两条可快速落地项：“僵尸分布要合理，农村少、城区密”和“汽车冲撞也能伤害僵尸”。“还是直路一条”属于公路网/路线曲率与支路可读性的 B 类系统改动，本轮先定位旧岔路实现，未重复造系统，留下一轮专项处理。
+
+**城乡密度做法**（`data/world.json`、`scripts/main.gd`）：
+- `threat.zone_mult` 从全域接近 1.0 改为平原/湖区/海岸 `0.55~0.62`、森林/丘陵 `0.82~0.88`、山地 `1.0`，并补上 `city=1.75`；`density_min 0.4→0.32`、`density_max 2.2→2.8`，让野外长途不再被固定下限持续灌尸。
+- 新增 `spawn_interval_max=5.5`：旧公式的刷新间隔被 clamp 在 1.5s，低密度农村也会快速成批刷怪；现在低密度时间隔可拉长到数秒，城镇/夜间/后期仍回到短间隔。
+- 新增 `settlement_mult` / `settlement_radius` 配置与 `_settlement_centers` 密度场：固定城镇、油站、营地和程序小镇/村庄/景区生成时登记中心、半径和倍率；`settlement_mult_at()` 用平滑衰减把场边缘接回 1.0。
+- `_update_zombies()` 改为采样车头前约 55m 的 `zone + settlement + 昼夜 + 进度 + risk_mult` 合成密度，使城区/镇口形成可预期聚集，野外路段保留稀疏游荡而不是完全清空。
+- 固定剧情镇静态尸群 `3-6→5-8`，程序小镇 `2-4→4-7`；村庄仍保持少量农户尸，避免所有聚落同密度。
+
+**车辆撞击做法**（`scripts/zombie.gd`）：
+- `on_hit_by_rv()` 原来除 `>45km/h` 直接置 `dead=true` 外只施加击飞冲量；现按 `max(speed-10,0)*1.25` 结算钝击伤害。
+- BRUTE/BLOATER/CHIEF 分别有 `0.72/0.85/0.42` 撞击减伤，避免首领被低速蹭撞秒杀，但高速仍能贯穿普通尸群。
+- 命中复用红闪、伤害数字、血条和硬直；死亡统一走 `_die()`，爆尸进入 `_detonate()`、首领进入 `on_chief_killed()`，不再由高速分支绕过击杀奖励和死亡反馈。击飞冲量与尸体脱离车身 mask 保留。
+
+**验收**：`world.json` 通过 JSON 解析；`main.gd`、`zombie.gd` 最终 `--check-only` 均 EXIT=0（`chk_final_main2.log`、`chk_final_zombie.log`）。窗口化 `--jump=500 --shotcity` 出 `popdens_city520_142730.png`，城区楼群/高架/路面尸群与小地图红点正常，日志无 SCRIPT/PARSE/SHADER/ERROR；`--shotcombat --shotzombies=24` 出 `ramdmg_combat_142730.png`，战斗场景正常。临时自动化在 42km/h 直接调用 8 只普通丧尸的撞击入口，日志 `rammethod_143227.out.log` 连续得到 `dmg=40.0 hp=-38.0 killed=true` 且无脚本错误；验证打印和强制等待/测试钩子已全部移除，最终代码无 `RAMHIT/RAMTEST` 残留。
+
+**剩余**：真实行驶中的 `Area3D.body_entered` 撞尸链路未做无人值守稳定复现（`--drive` 注入 W 后开局仍保持驻车、速度为 0），但触发区与 `rv.gd::_on_zombie_area()` 未改，后续应补一个自动松驻车并提速的 `--ramtest` 验收开关。城乡密度目前是主路前方采样 + 聚落圆形场，镇内支路深处仍主要靠静态怪；“直路一条”需要专项处理路线曲率、预告牌/岔路选择可见性和支线村镇探索密度。
