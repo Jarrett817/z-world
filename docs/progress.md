@@ -2274,3 +2274,17 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：JSON 解析通过；`main.gd --check-only` EXIT=0（`chk_curves3_main.log`）。窗口化 `--jump=4 --shotop --nostory` 出 `road_curves3_op_144447.png`，前方车道线、护栏和高架桥随弯心连续偏转，日志无 SCRIPT/PARSE/SHADER/ERROR。
 
 **剩余**：本轮只解决主路线形可读性，不等于开放公路网；下一步继续做岔路预告/选择反馈、可下路支线村镇与离路搜刮点，并在真实驾驶速度下检查急弯半径和房车操控。12km 后摆幅仍可在驾驶验收后微调，避免为了截图把乡村公路做得过于折返。
+
+## 2027-01-01（二十二）· 岔路远距离预告 + 聚落岔路选择同源修正
+
+继续处理“直路一条”的交互可读性：旧 `_update_junction_choice()` 只扫描车头前 48m，按 60km/h（约 24 世界单位/秒）计算只剩约 2 秒，玩家很容易错过；同时 `junctions_in()` 虽合并了城镇/油站专属岔路，选择 1 时却仍用 `round(z / JUNCTION_EVERY)` 反推网格编号并调用 `_branch_end(n)`，固定聚落岔路不与 170m 网格对齐，可能把额外废车搜刮点生成到错误位置甚至镇内。
+
+**做法**（`scripts/main.gd`，改前备份 `.backup/main_before_junction_preview_20270101_152638.gd`）：
+- 新增 `JUNCTION_CHOICE_SCAN=150.0` 与 `JUNCTION_PICK_RANGE=55.0`：150m 外先显示“前方土路/聚落岔口”预告，55m 内才接受数字键抉择，避免风险计时在远距离提前开始。
+- `junctions_in()` 的每个岔路描述符补齐稳定 `id`、网格 `n`、实际末端 `end`、`settlement` 与地点 `name`；`_update_junction_choice()` 直接使用候选描述符，已选记录从浮点 z 改为稳定 id。
+- 城镇/油站岔路选择 1 时进入“转入聚落搜刮”文案与同一风险曲线，不再额外生成网格废车；聚落物资和静态尸仍由 `_town()` / `_gas_station()` 自身生成。荒野网格岔路保留尽头废车、夜营散件和火堆。
+- 候选岔路消失时主动清空交互条，避免未选择通过后底部提示残留。
+
+**验收**：`main.gd --check-only` EXIT=0（`chk_junction_preview_main.log`）。窗口化 `--jump=3.5 --junctiondbg --shotop --nostory` 出 `junction_preview_152747.png`，日志连续输出 `cand=-1020.0 ahead=145.0 settle=false`，画面底部显示 145m 预告；`--jump=4 --junctionpick=1 --shotop` 出 `junction_pick1_152837.png`，日志为 `[JUNCPICK] detour id=grid:6 ... settlement=false risk=1.50 loots=4`，两次运行均无 SCRIPT/PARSE/SHADER/ERROR。
+
+**剩余**：当前 1/2 仍是风险与搜刮结算层的抽象选择，尚未把房车实际拐入土路、沿支路驾驶和离路探索做成完整导航；下一步可做岔口世界标识/小地图标记、选择后的自动引路或支路行驶验收，并继续补支线村镇内容密度。

@@ -8594,8 +8594,8 @@ func _update_carry() -> void:
 	var over := w / cap
 	move_mult = 1.0 if over <= 1.0 else clampf(1.0 - (over - 1.0) * 0.5, 0.65, 1.0)
 
-## 岔路口抉择：驶近土路岔口时弹提示 —— 1 绕进支路（在支路尽头标出补给点，风险↑60s）/ 2 直行通过（风险回落 45s）
-## 十字路口（kind=1）不参与：路还在，照常直行；抉择只针对"要不要为补给多绕一段土路"
+## 岔路口抉择：150m 外先预告支路，55m 内接受 1/2 抉择 —— 1 绕进支路（风险↑60s）/ 2 直行通过（风险回落 45s）
+## 十字路口（kind=1）不参与：路还在，照常直行；抉择只针对"要不要为补给/聚落多绕一段土路"
 func _update_junction_choice(delta: float) -> void:
 	if _risk_t > 0.0:
 		_risk_t -= delta
@@ -8604,61 +8604,83 @@ func _update_junction_choice(delta: float) -> void:
 	if game_over or story_active or parked or rv == null or combat_active:
 		return
 	var rvz := rv.global_position.z
-	var cand := 0.0
-	var cand_n := 0
-	var js: Array = junctions_in(rvz, rvz - 48.0)
+	var cand: Dictionary = {}
+	var js: Array = junctions_in(rvz + 2.0, rvz - JUNCTION_CHOICE_SCAN)
 	for j in js:
 		if int(j.get("kind", 1)) != 0:
 			continue
-		var jz := float(j.get("z", 0.0))
-		if _junction_done.has(snappedf(jz, 1.0)):
+		var jid := String(j.get("id", ""))
+		if jid != "" and _junction_done.has(jid):
 			continue
-		if jz <= rvz + 1.0 and jz >= rvz - 48.0 and (cand == 0.0 or jz > cand):
-			cand = jz
-			cand_n = int(round(-jz / JUNCTION_EVERY))
-	_junction_cur = cand
+		var jz := float(j.get("z", 0.0))
+		if jz <= rvz + 1.0 and jz >= rvz - JUNCTION_CHOICE_SCAN:
+			if cand.is_empty() or jz > float(cand.get("z", 0.0)):
+				cand = j
+	if cand.is_empty():
+		if _junction_cur != 0.0 and hud != null:
+			hud.set_interact_prompt("")
+		_junction_cur = 0.0
+		return
+	var cand_z := float(cand.get("z", 0.0))
+	var cand_id := String(cand.get("id", snappedf(cand_z, 1.0)))
+	var is_settlement := bool(cand.get("settlement", false))
+	var place_name := String(cand.get("name", ""))
+	_junction_cur = cand_z
 	if _junction_dbg:
 		_jdbg_t -= delta
 		if _jdbg_t <= 0.0:
 			_jdbg_t = 1.0
-			print("[JUNC] rvz=%.1f cand=%.1f ahead=%.1f risk=%.2f done=%d" % [rvz, cand, rvz - cand, risk_mult, _junction_done.size()])
-	if cand == 0.0:
-		return
-	var k1 := Input.is_physical_key_pressed(KEY_1) or Input.is_key_pressed(KEY_1)
-	var k2 := Input.is_physical_key_pressed(KEY_2) or Input.is_key_pressed(KEY_2)
+			print("[JUNC] rvz=%.1f cand=%.1f ahead=%.1f settle=%s risk=%.2f done=%d" % [
+				rvz, cand_z, rvz - cand_z, is_settlement, risk_mult, _junction_done.size()])
+	var ahead := maxf(0.0, rvz - cand_z)
+	var can_pick := ahead <= JUNCTION_PICK_RANGE
+	var k1 := false
+	var k2 := false
 	var pick := 0
-	if k1 and not _j_down:
-		pick = 1
-	elif k2 and not _j_down:
-		pick = 2
+	if can_pick:
+		k1 = Input.is_physical_key_pressed(KEY_1) or Input.is_key_pressed(KEY_1)
+		k2 = Input.is_physical_key_pressed(KEY_2) or Input.is_key_pressed(KEY_2)
+		if k1 and not _j_down:
+			pick = 1
+		elif k2 and not _j_down:
+			pick = 2
 	_j_down = k1 or k2
-	if _junction_pick > 0:
+	if _junction_pick > 0 and can_pick:
 		pick = _junction_pick
 		_junction_pick = 0
-	var ahead := rvz - cand
 	if pick == 1:
-		_junction_done[snappedf(cand, 1.0)] = true
-		# 支路尽头补一个废车搜刮点：绕路才有物资，代价是被尸群盯上
-		var e := _branch_end(cand_n)
-		if e.x < INF:
-			_spawn_loot_point("wreck", e.x, e.z)
-			_branch_camp(e)
+		_junction_done[cand_id] = true
+		var end_pos: Vector3 = cand.get("end", Vector3.INF)
+		if not is_settlement and end_pos.x < INF:
+			# 网格荒野支路尽头补废车搜刮点：绕路才有物资，代价是被尸群盯上。
+			# 聚落岔路的物资/静态尸由 _town/_gas_station 自己生成，不能再往镇中心塞废车。
+			_spawn_loot_point("wreck", end_pos.x, end_pos.z)
+			_branch_camp(end_pos)
 		risk_mult = 1.5
 		_risk_t = 60.0
-		print("[JUNCPICK] short at z=%.1f end=(%.1f,%.1f) risk=%.2f loots=%d" % [cand, e.x, e.z, risk_mult,
+		print("[JUNCPICK] detour id=%s z=%.1f end=(%.1f,%.1f) settlement=%s risk=%.2f loots=%d" % [
+			cand_id, cand_z, end_pos.x, end_pos.z, is_settlement, risk_mult,
 			get_tree().get_nodes_in_group("loot_point").size()])
-		hud.toast("绕进支路：尽头标出补给点，尸群更密（60s）")
+		if is_settlement:
+			hud.toast("转入%s：可搜刮聚落物资，尸群更密（60s）" % (place_name if place_name != "" else "聚落支路"))
+		else:
+			hud.toast("绕进支路：尽头标出补给点，尸群更密（60s）")
 		hud.set_interact_prompt("")
 		return
 	if pick == 2:
-		_junction_done[snappedf(cand, 1.0)] = true
+		_junction_done[cand_id] = true
 		risk_mult = 0.85
 		_risk_t = 45.0
-		print("[JUNCPICK] safe at z=%.1f risk=%.2f" % [cand, risk_mult])
+		print("[JUNCPICK] safe id=%s z=%.1f risk=%.2f" % [cand_id, cand_z, risk_mult])
 		hud.toast("直行通过：稳（45s）")
 		hud.set_interact_prompt("")
 		return
-	if ahead > 0.0 and ahead < 48.0:
+	var lead_name := place_name if place_name != "" else ("聚落" if is_settlement else "土路")
+	if ahead > JUNCTION_PICK_RANGE:
+		hud.set_interact_prompt("前方%s岔口 %dm：支路尽头可能有补给，接近后按 1 绕路 / 2 直行" % [lead_name, int(ahead)])
+	elif is_settlement:
+		hud.set_interact_prompt("%s岔口 %dm：1 转入聚落搜刮（危险↑）  2 直行通过（稳）" % [lead_name, int(ahead)])
+	else:
 		hud.set_interact_prompt("岔路口 %dm：1 绕进支路找补给（危险↑）  2 直行通过（稳）" % int(ahead))
 
 ## 通用资源入库（搜刮/拾取共用）
@@ -11030,6 +11052,8 @@ func ground_height_c(x: float, z: float, gy: float, rx: float, zone: String) -> 
 # ---------- 岔路/路口（确定性生成，护栏缺口与地形条带共用） ----------
 const JUNCTION_EVERY := 170.0   # 岔路间距基准（米）
 const DETOUR_SIGN_LEAD := 180.0 # 支路预告锈牌提前量（米）：牌入 260m 视野时支路条带已在地形窗口内
+const JUNCTION_CHOICE_SCAN := 150.0 # HUD 岔路预告扫描距离：约 5 秒车程，避免到 48m 才首次提示
+const JUNCTION_PICK_RANGE := 55.0   # 数字键抉择有效距离：临近岔口再确认，风险计时不会过早开始
 
 ## 岔路哈希：同 index 恒定
 func _jh(n: int) -> float:
@@ -11173,17 +11197,20 @@ func junctions_in(z0: float, z1: float) -> Array:
 		var jside := 1.0 if _jh(n + 1000) < 0.5 else -1.0
 		var jang := lerpf(0.5, 1.0, _jh(n + 3000))
 		var jlen := lerpf(60.0, 120.0, _jh(n + 4000))
+		var branch_end := _branch_end(n)
 		# 土路支路伸进湖/海则整格取消（地形条带、尽头 POI、护栏缺口、防撞距离共用此结果）
-		if not cross:
-			var ept := _branch_end(n)
-			if _in_water(ept.x, ept.z):
-				continue
+		if not cross and _in_water(branch_end.x, branch_end.z):
+			continue
 		out.append({
+			"id": "grid:%d" % n,
+			"n": n,
 			"z": zj,
 			"side": jside,
 			"kind": 1 if cross else 0,
 			"ang": jang,
 			"len": jlen,
+			"end": branch_end,
+			"settlement": false,
 			"loop": is_loop,
 			"rejoin_z": zj - JUNCTION_EVERY if is_loop else zj,
 		})
@@ -11192,8 +11219,19 @@ func junctions_in(z0: float, z1: float) -> Array:
 		if pj.is_empty():
 			continue
 		var pz := _place_junction_z(pj)
-		if pz <= z0 and pz >= z1 and not _in_water(_place_branch_end(pj).x, _place_branch_end(pj).z):
-			out.append({"z": pz, "side": pj["side"], "kind": 0, "ang": pj["ang"], "len": pj["len"]})
+		var pend := _place_branch_end(pj)
+		if pz <= z0 and pz >= z1 and not _in_water(pend.x, pend.z):
+			out.append({
+				"id": "place:%s" % String(p.get("km", "")),
+				"z": pz,
+				"side": pj["side"],
+				"kind": 0,
+				"ang": pj["ang"],
+				"len": pj["len"],
+				"end": pend,
+				"settlement": true,
+				"name": String(p.get("name", "")),
+			})
 	return out
 
 ## 护栏缺口查询：z 附近 ±12m 内有岔路且在该侧（十字两侧都断；含聚落专属岔路）
