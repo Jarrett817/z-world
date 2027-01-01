@@ -2474,3 +2474,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_death_phase_zombie_022751.log`、`chk_death_phase_main_022751.log`）。随后生成三组近景死亡帧：`zombie_phase_early_r_022807.png`（ripper/Human，Death 0.45，背心仍在且未到横置极值）、`zombie_phase_late_r_022807.png`（Death 0.82，背心已隐藏）、`zombie_phase_late_g_022807.png`（G 系 Death 0.82，背心已隐藏），三次均 EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，`SHAMBLER props=1`，约 2093–2141 draw calls、59–60fps；放大图为 `zoom_phase_early_r_022807.png`、`zoom_phase_late_r_022807.png`、`zoom_phase_late_g_022807.png`。
 
 **剩余**：0.58 阈值来自当前 ripper/Human 死亡动画的抽样观察，G 系/标准模型虽按归一化相位触发，但仍需连续死亡录帧或真实击杀确认切换点是否自然；当前是“延后硬隐藏”，不是布料折叠或透明淡出。真实撞击/碾压死亡、爆尸路径和首领甲片死亡极值仍未覆盖。后续若有 DCC 变形服装或骨骼兼容资产，应替换为死亡跟随/短淡出。
+
+## 2027-01-02（三十七）· 爆尸爆炸收尾：鼓腹与脓包在自爆当帧隐藏
+
+本轮继续优先级 A 的死亡/爆炸配件抽查。先近景生成 CHIEF/BLOATER 的 Death 0.45 与 0.82 对照帧；首领钢盔/肩甲/胸甲在倒地极值未复现 SHAMBLER 背心那种明显横置离骨片，因此不做无差别隐藏。BLOATER 的鼓腹和头部脓包则确认仍属于独立刚性配件，而 `_detonate()` 虽然调用了 `_hide_death_props()`，此前只有 SHAMBLER 背心进入该列表，爆尸自爆后这些配件仍会挂在短暂停留的尸体上。
+
+- `scripts/zombie.gd` 给 `_add_head_growth()` 增加 `hide_on_death` 透传参数；BLOATER 的 3 个头部脓包和 `_add_bloater_belly()` 的鼓腹 mesh 均标记为死亡隐藏。
+- BLOATER 正常死亡必走 `_die() -> _detonate()`，因此沿用 `_detonate()` 中已有的立即 `_hide_death_props()`，不使用 SHAMBLER 的 0.58 动画相位延迟；爆炸当帧先收起鼓腹/脓包，再播放爆炸音效、范围伤害和 Death 动画。
+- `scripts/main.gd` 阵容钩子新增 `--zombiepose=Detonate`：对单只 BLOATER 调用真实 `_detonate()`，再 seek 到 Death 指定相位（默认 0.82），并打印 `ZOMBIEDETONATE hidden=N visible=N`，让自爆路径可稳定截帧复现。
+
+**验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_bloater_detonate_zombie_032910.log`、`chk_bloater_detonate_main_032910.log`）。`--zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=5.2` 生成 `zombie_bloater_detonate_hidden_032925.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEDETONATE hidden=4 visible=0`、`SHOTSTAT draw_calls=2093 fps=59`；放大图 `zoom_bloater_detonate_hidden_032925.png` 中鼓腹球和头部亮脓包已消失，只保留原模型尸体。存活回归帧 `zombie_bloater_alive_props_033019.png`（Attack 0.45）同样 EXIT=0、`props=4`、2104 draw calls / 60fps，放大图 `zoom_bloater_alive_props_033019.png` 中脓包仍在。
+
+**剩余**：本轮只隐藏爆尸外挂配件，基础尸体仍播放 Death 并停留 0.8s，尚未做肢体碎裂、体液贴片或爆炸后直接移除；真实引信自爆、车辆撞击引爆、连锁爆炸和榴弹触发路径仍需动态验收。首领甲片目前按“护甲应随尸体保留”处理，只做了冻结相位抽查；若后续连续死亡/碾压帧出现离骨，再按单件标记或相位隐藏。

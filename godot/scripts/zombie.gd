@@ -366,9 +366,9 @@ func _add_silhouette_props() -> void:
 			# 鼓腹挂 Abdomen 脊柱骨骼，配合头骨脓包和黄绿染色，避免只靠放大体型。
 			var bloat_fit := 1.18
 			_add_bloater_belly(skeleton, bloat_fit)
-			_add_head_growth(head, Vector3(0.145, -0.020, 0.105), 0.060, bloat_fit)
-			_add_head_growth(head, Vector3(-0.132, -0.060, 0.108), 0.052, bloat_fit)
-			_add_head_growth(head, Vector3(0.030, 0.172, 0.030), 0.058, bloat_fit)
+			_add_head_growth(head, Vector3(0.145, -0.020, 0.105), 0.060, bloat_fit, true)
+			_add_head_growth(head, Vector3(-0.132, -0.060, 0.108), 0.052, bloat_fit, true)
+			_add_head_growth(head, Vector3(0.030, 0.172, 0.030), 0.058, bloat_fit, true)
 		Kind.CHIEF:
 			# 首领已有 1.55 倍体型、血红染色和名牌；暗色钢盔让它在尸群里再多一层硬轮廓。
 			# 配件按米制作且会逆掉骨骼/模型缩放，因此首领放大要在这里单独补 fit，
@@ -392,14 +392,15 @@ func _add_silhouette_props() -> void:
 		_:
 			pass
 
-func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0) -> void:
+func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0,
+		hide_on_death := false) -> void:
 	var blob := SphereMesh.new()
 	blob.radius = radius
 	blob.height = radius * 1.28
 	blob.radial_segments = 8
 	blob.rings = 5
 	_add_prop(parent, blob, pos * fit, Color(0.58, 0.59, 0.32),
-		Vector3(fit, fit * 0.86, fit * 1.08), 0.96)
+		Vector3(fit, fit * 0.86, fit * 1.08), 0.96, hide_on_death)
 
 ## 爆尸鼓腹使用 Abdomen 插槽：球体后半嵌入躯干，只把前侧和下摆撑出衣服轮廓，
 ## 避免完整圆球像外挂货箱；低分段控制额外顶点和移动端阴影成本。
@@ -416,8 +417,10 @@ func _add_bloater_belly(skeleton: Skeleton3D, fit: float) -> void:
 	mesh.height = 0.50
 	mesh.radial_segments = 10
 	mesh.rings = 6
+	# 爆尸死亡必走 _detonate()：鼓腹属于最显眼的外挂低模件，爆炸当帧随脓包一起隐藏，
+	# 避免火球结束后仍有完整硬球/脓包挂在尸体上。
 	_add_prop(belly, mesh, Vector3(0.0, -0.078 * fit, 0.205 * fit),
-		Color(0.315, 0.335, 0.190), Vector3(1.20 * fit, 0.92 * fit, 1.00 * fit), 1.0)
+		Color(0.315, 0.335, 0.190), Vector3(1.20 * fit, 0.92 * fit, 1.00 * fit), 1.0, true)
 
 ## 首领肩甲挂在上臂根骨骼，而不是模型根节点：三套模型的躯干原点/缩放不一致，
 ## 但肩、头骨这类关节骨骼的 BoneAttachment 已在头部配件上验证可跟随。
@@ -1042,6 +1045,7 @@ func _detonate() -> void:
 	if _hp_bar != null:
 		_hp_bar.visible = false
 		_hp_bar_bg.visible = false
+	# BLOATER 的鼓腹/脓包标记为死亡隐藏；爆尸没有普通倒地延迟，立即收起这些刚性配件。
 	_hide_death_props()
 	main_node.sfx.play3d("zombie_die", global_position, 1.2, 0.08)
 	main_node.zombie_explode(global_position, BLOATER_RADIUS, BLOATER_DMG)
