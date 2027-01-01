@@ -2261,3 +2261,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`world.json` 通过 JSON 解析；`main.gd`、`zombie.gd` 最终 `--check-only` 均 EXIT=0（`chk_final_main2.log`、`chk_final_zombie.log`）。窗口化 `--jump=500 --shotcity` 出 `popdens_city520_142730.png`，城区楼群/高架/路面尸群与小地图红点正常，日志无 SCRIPT/PARSE/SHADER/ERROR；`--shotcombat --shotzombies=24` 出 `ramdmg_combat_142730.png`，战斗场景正常。临时自动化在 42km/h 直接调用 8 只普通丧尸的撞击入口，日志 `rammethod_143227.out.log` 连续得到 `dmg=40.0 hp=-38.0 killed=true` 且无脚本错误；验证打印和强制等待/测试钩子已全部移除，最终代码无 `RAMHIT/RAMTEST` 残留。
 
 **剩余**：真实行驶中的 `Area3D.body_entered` 撞尸链路未做无人值守稳定复现（`--drive` 注入 W 后开局仍保持驻车、速度为 0），但触发区与 `rv.gd::_on_zombie_area()` 未改，后续应补一个自动松驻车并提速的 `--ramtest` 验收开关。城乡密度目前是主路前方采样 + 聚落圆形场，镇内支路深处仍主要靠静态怪；“直路一条”需要专项处理路线曲率、预告牌/岔路选择可见性和支线村镇探索密度。
+
+## 2027-01-01（二十一）· 序章公路线形加密为连续 S 弯
+
+先处理“怎么还是直路一条”的第一层几何原因：旧 `terrain_zones.json` 在序章前 20km 基本保持 `x=0`，20–40km 也只偏移到 `-8`；而 `KMH_FACTOR=250` 使 1km 里程只对应 250 个世界单位，车载高空视野约 260m，长缓控制点和 `smoothstep` 端点零切线在单帧里几乎仍呈直线。
+
+**做法**（仅 `godot/data/terrain_zones.json`，改前备份 `.backup/terrain_zones_before_curves_20270101_143834.json`）：
+- 0–12km 改为 0.5km 间距控制点，形成连续左右 S 弯，最大横向偏移约 ±54；12km 七里铺加油站仍回到 `x=0`，保证固定剧情点的生成里程和入口关系不漂移。
+- 12–30km 用约 1km 间距保持中等摆幅，30–60km 过渡到较缓丘陵段；60km 后及所有 `zones` 段保持原数据，避免本轮牵动城区、湖区和后续固定场景。
+- 海拔字段随控制点补齐为连续缓升。主路网格、车道线、护栏、电线杆、高架桥、建筑/聚落和岔路均统一采样 `road_x(z)`，因此不需要逐件旋转或搬移。
+
+**验收**：JSON 解析通过；`main.gd --check-only` EXIT=0（`chk_curves3_main.log`）。窗口化 `--jump=4 --shotop --nostory` 出 `road_curves3_op_144447.png`，前方车道线、护栏和高架桥随弯心连续偏转，日志无 SCRIPT/PARSE/SHADER/ERROR。
+
+**剩余**：本轮只解决主路线形可读性，不等于开放公路网；下一步继续做岔路预告/选择反馈、可下路支线村镇与离路搜刮点，并在真实驾驶速度下检查急弯半径和房车操控。12km 后摆幅仍可在驾驶验收后微调，避免为了截图把乡村公路做得过于折返。
