@@ -2486,3 +2486,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`main.gd` 的 `--check-only` 均 EXIT=0（`chk_bloater_detonate_zombie_032910.log`、`chk_bloater_detonate_main_032910.log`）。`--zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=5.2` 生成 `zombie_bloater_detonate_hidden_032925.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEDETONATE hidden=4 visible=0`、`SHOTSTAT draw_calls=2093 fps=59`；放大图 `zoom_bloater_detonate_hidden_032925.png` 中鼓腹球和头部亮脓包已消失，只保留原模型尸体。存活回归帧 `zombie_bloater_alive_props_033019.png`（Attack 0.45）同样 EXIT=0、`props=4`、2104 draw calls / 60fps，放大图 `zoom_bloater_alive_props_033019.png` 中脓包仍在。
 
 **剩余**：本轮只隐藏爆尸外挂配件，基础尸体仍播放 Death 并停留 0.8s，尚未做肢体碎裂、体液贴片或爆炸后直接移除；真实引信自爆、车辆撞击引爆、连锁爆炸和榴弹触发路径仍需动态验收。首领甲片目前按“护甲应随尸体保留”处理，只做了冻结相位抽查；若后续连续死亡/碾压帧出现离骨，再按单件标记或相位隐藏。
+
+## 2027-01-02（三十八）· 爆尸引信读秒：鼓腹脉动膨胀与低强度橙红预警
+
+本轮继续优先级 A，补上一节剩余的“真实引信过程缺少可见预警”。此前 BLOATER 进入 `BLOATER_FUSE_RANGE=5.8m` 后只会停下、加速动画并播放低吼，1.35s 后直接爆炸；玩家在尸群遮挡下不容易读出它即将自爆。
+
+- `scripts/zombie.gd` 的 `PROP_SHADER` 新增 `fuse_glow` 自发光参数；`_add_bloater_belly()` 改为返回鼓腹 Mesh，并记录原始缩放与独立材质。新增 `_update_fuse_visual()`：引信期间按 `_fuse_t / BLOATER_FUSE_TIME` 提高脉动频率，鼓腹做小幅膨胀/缩放，同时写入低强度橙红自发光；离开引信范围后恢复基础缩放和 0 发光。
+- 第一版峰值发光接近 `0.9`，近景放大后鼓腹像高亮橙球/气球；最终把 shader 发光颜色压为 `(0.95,0.12,0.025)`、强度系数降到 `0.55`，运行时 `fuse_glow` 峰值约 `0.60`，让膨胀轮廓和快速脉动承担主要读秒，避免变成新的廉价亮盒。
+- 新增 `preview_fuse(charge)` 阵容钩子，供截帧在 AI 物理停止时直接设置引信比例并刷新表现；`scripts/main.gd` 的 `--zombiepose` 增加 `Fuse`，可用 `--zombiephase=0.01..0.99` 指定引信进度（默认 0.82），并打印 `ZOMBIEFUSE charge=N`。该钩子只做视觉冻结，不触发范围伤害。
+
+**验收**：`zombie.gd`、`main.gd` 初次 `--check-only` 均 EXIT=0（`chk_fuse_warn_zombie_042607.log`、`chk_fuse_warn_main_042607.log`）；压光后 `zombie.gd` 再次检查 EXIT=0（`chk_fuse_warn_zombie_tuned_042734.log`）。`--zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=5.2` 生成最终帧 `zombie_bloater_fuse_warn_tuned_042734.png`，EXIT=0，日志无 SCRIPT/PARSE/SHADER/ERROR，输出 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`props=4`、2106 draw calls / 60fps；放大图 `zoom_bloater_fuse_warn_tuned_042734.png` 可见鼓腹膨胀与暗红橙预警。普通攻击回归帧 `zombie_bloater_fuse_idle_regress_042827.png` 同样 EXIT=0、`props=4`、2104 draw calls / 60fps，非引信状态恢复暗橄榄鼓腹。
+
+**剩余**：本轮只做引信视觉读秒和冻结阵容验收，尚未跑真实 1.35s 引信计时、玩家撤离/爆炸伤害、车辆撞击引爆、榴弹连锁或多只 BLOATER 同屏性能；也未加音效节奏升级或地面警戒圈。下一轮可用动态战斗/驾驶测试验收完整自爆链路，或转 B 类支路村镇与离路搜刮闭环。

@@ -83,11 +83,13 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform vec4 albedo : source_color = vec4(0.3, 0.28, 0.24, 1.0);
 uniform float rough : hint_range(0.2, 1.0) = 0.88;
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+uniform float fuse_glow : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec3 col = mix(albedo.rgb, vec3(1.0, 0.16, 0.12), hit_flash * 0.82);
 	ALBEDO = col;
-	EMISSION = vec3(1.0, 0.07, 0.03) * hit_flash * 0.55;
+	EMISSION = vec3(1.0, 0.07, 0.03) * hit_flash * 0.55
+		+ vec3(0.95, 0.12, 0.025) * fuse_glow * 0.55;
 	ROUGHNESS = rough;
 	SPECULAR = 0.16;
 }
@@ -134,6 +136,9 @@ var _ai_accum := 0.0
 var _meshes: Array[MeshInstance3D] = []
 var _death_hide_props: Array[MeshInstance3D] = []
 var _death_props_hidden := false
+var _bloater_belly: MeshInstance3D
+var _bloater_belly_mat: ShaderMaterial
+var _bloater_belly_base_scale := Vector3.ONE
 var _shadows_on := true
 var _flash_t := 0.0                       # 受击红闪剩余时间
 var _flash_mats: Array[ShaderMaterial] = []  # 本只僵尸各表面的尸皮 shader 实例（写 hit_flash 用）
@@ -365,7 +370,10 @@ func _add_silhouette_props() -> void:
 		Kind.BLOATER:
 			# 鼓腹挂 Abdomen 脊柱骨骼，配合头骨脓包和黄绿染色，避免只靠放大体型。
 			var bloat_fit := 1.18
-			_add_bloater_belly(skeleton, bloat_fit)
+			_bloater_belly = _add_bloater_belly(skeleton, bloat_fit)
+			if _bloater_belly != null:
+				_bloater_belly_base_scale = _bloater_belly.scale
+				_bloater_belly_mat = _bloater_belly.get_active_material(0) as ShaderMaterial
 			_add_head_growth(head, Vector3(0.145, -0.020, 0.105), 0.060, bloat_fit, true)
 			_add_head_growth(head, Vector3(-0.132, -0.060, 0.108), 0.052, bloat_fit, true)
 			_add_head_growth(head, Vector3(0.030, 0.172, 0.030), 0.058, bloat_fit, true)
@@ -405,13 +413,13 @@ func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0,
 ## 爆尸鼓腹使用 Abdomen 插槽：球体后半嵌入躯干，只把前侧和下摆撑出衣服轮廓，
 ## 避免完整圆球像外挂货箱；低分段控制额外顶点和移动端阴影成本。
 ## 不在腹前对称放脓包，否则静帧会误读成第二张脸；脓包保留在头部不对称分布。
-func _add_bloater_belly(skeleton: Skeleton3D, fit: float) -> void:
+func _add_bloater_belly(skeleton: Skeleton3D, fit: float) -> MeshInstance3D:
 	var belly_idx := _find_bone_index(skeleton, ["abdomen", "pelvis", "hips", "spine"])
 	if belly_idx < 0:
-		return
+		return null
 	var belly := _attachment_for_bone(skeleton, belly_idx, null)
 	if belly == null:
-		return
+		return null
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.265
 	mesh.height = 0.50
@@ -419,7 +427,7 @@ func _add_bloater_belly(skeleton: Skeleton3D, fit: float) -> void:
 	mesh.rings = 6
 	# 爆尸死亡必走 _detonate()：鼓腹属于最显眼的外挂低模件，爆炸当帧随脓包一起隐藏，
 	# 避免火球结束后仍有完整硬球/脓包挂在尸体上。
-	_add_prop(belly, mesh, Vector3(0.0, -0.078 * fit, 0.205 * fit),
+	return _add_prop(belly, mesh, Vector3(0.0, -0.078 * fit, 0.205 * fit),
 		Color(0.315, 0.335, 0.190), Vector3(1.20 * fit, 0.92 * fit, 1.00 * fit), 1.0, true)
 
 ## 首领肩甲挂在上臂根骨骼，而不是模型根节点：三套模型的躯干原点/缩放不一致，
@@ -636,6 +644,33 @@ func _hide_death_props() -> void:
 	for mi in _death_hide_props:
 		if is_instance_valid(mi):
 			mi.visible = false
+
+## 爆尸近身引信的低成本预警：鼓腹随剩余时间膨胀并高频脉动，PROP shader 给橙色自发光。
+## 不新增灯光/粒子，避免尸潮中多只 BLOATER 时抬高移动端 GPU 成本。
+## 阵容截帧钩子：AI 物理已停，直接把引信推进到指定比例并刷新一次鼓胀/发光。
+func preview_fuse(charge: float) -> void:
+	if kind != Kind.BLOATER or dead:
+		return
+	_fuse_started = true
+	_fuse_t = clampf(charge, 0.01, 0.99) * BLOATER_FUSE_TIME
+	_update_fuse_visual(0.0)
+
+func _update_fuse_visual(_delta: float) -> void:
+	if kind != Kind.BLOATER or dead or not is_instance_valid(_bloater_belly):
+		return
+	if not _fuse_started or _fuse_t <= 0.0:
+		_bloater_belly.scale = _bloater_belly_base_scale
+		if _bloater_belly_mat != null:
+			_bloater_belly_mat.set_shader_parameter("fuse_glow", 0.0)
+		return
+	var charge := clampf(_fuse_t / BLOATER_FUSE_TIME, 0.0, 1.0)
+	var pulse_hz := lerpf(7.0, 19.0, charge)
+	var pulse := 0.5 + 0.5 * sin(_fuse_t * pulse_hz)
+	var swell := 1.0 + 0.075 * charge + 0.035 * charge * pulse
+	_bloater_belly.scale = _bloater_belly_base_scale * Vector3(swell, 1.0 + 0.045 * charge * pulse, swell)
+	if _bloater_belly_mat != null:
+		# 峰值仍压住自发光强度，避免变成亮橙气球；主要靠鼓胀缩放和快速脉动读秒。
+		_bloater_belly_mat.set_shader_parameter("fuse_glow", charge * (0.22 + 0.38 * pulse))
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():
@@ -918,6 +953,7 @@ func _chase(delta: float) -> void:
 			_play(WALK)
 			if anim != null:
 				anim.speed_scale = 0.8
+		_update_fuse_visual(delta)
 		return
 	if d_xz > bite_range:
 		var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()

@@ -399,7 +399,7 @@ var _shot_keyart_pose := false
 var _keyart_hold := false     # 摆场之后让车顶射手持续开火，保证静帧里有枪口焰
 var _shot_zombies := 0      # --shotzombies=N：截帧前在玩家面前补 N 只丧尸（交火/ADS 验收）
 var _shot_zombie_lineup := false  # --shotzombiekinds：六种丧尸各摆一只，验收体型与剪影配件
-var _shot_zombie_pose := ""       # --zombiepose=Attack|Walk|Death|Detonate：阵容帧冻结姿势或触发爆尸死亡路径
+var _shot_zombie_pose := ""       # --zombiepose=Attack|Walk|Death|Fuse|Detonate：阵容帧冻结姿势或触发爆尸状态
 var _shot_zombie_phase := -1.0    # --zombiephase=0.0..1.0：未指定时 Attack/Walk=0.45、Death=0.82
 var _shot_zombie_model := ""      # --zombiemodel=r|g|std：阵容帧强制 SHAMBLER 基础模型，覆盖随机池
 var _shot_zombie_kind := ""       # --zombiekind=SHAMBLER：阵容只摆指定类型，便于近景抽查
@@ -1901,6 +1901,20 @@ func _spawn_shot_zombie_lineup() -> void:
 func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 	var ap: AnimationPlayer = zb.get("anim")
 	if ap == null:
+		return
+	if pose_name == "Fuse":
+		if zb.has_method("preview_fuse") and String(zb.get("kind_name")) == "BLOATER":
+			var fuse_charge := clampf(_shot_zombie_phase if _shot_zombie_phase >= 0.0 else 0.82, 0.01, 0.99)
+			zb.call("preview_fuse", fuse_charge)
+			var walk_name := StringName("Walk")
+			if ap.has_animation(walk_name):
+				var walk_anim := ap.get_animation(walk_name)
+				ap.play(walk_name)
+				ap.seek(walk_anim.length * 0.45, true)
+				ap.speed_scale = 0.0
+			print("ZOMBIEFUSE kind=", zb.get("kind_name"), " charge=", snappedf(fuse_charge, 0.01))
+		else:
+			print("ZOMBIEFUSE unsupported kind=", zb.get("kind_name"))
 		return
 	if pose_name == "Detonate":
 		# BLOATER 正常死亡会立即走爆炸路径；冻结到死亡后段，验收鼓腹/脓包是否已随爆炸隐藏。
