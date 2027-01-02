@@ -3022,8 +3022,9 @@ func update_stats(main: Node3D) -> void:
 func set_weather(w: String) -> void:
 	weather_label.text = "天气 " + {"clear": "晴", "rain": "雨", "heavy_rain": "大雨", "snow": "大雪", "fog": "雾"}.get(w, "晴")
 
-func toast(msg: String) -> void:
+func toast(msg: String, danger := false) -> void:
 	toast_label.text = msg
+	toast_label.add_theme_color_override("font_color", Color(1.0, 0.38, 0.18) if danger else ACCENT)
 	if _toast_tween != null:
 		_toast_tween.kill()
 	toast_label.modulate.a = 1.0

@@ -1201,8 +1201,14 @@ func _process(delta: float) -> void:
 					print("CHIEFSPAWN ", chief.global_position)
 				if _shot_loot != "":
 					_setup_shot_loot(_shot_loot)
-				# 等入场 toast 淡出，避免文字盖住画面；--loottest 要留够 3s 读条时间再截面板
-				_shot_at = 6.0 if _loot_autohold else (2.6 if _shot_ads else 2.2)
+				# 等入场 toast 淡出，避免文字盖住画面；--loottest 要留够 3s 读条时间再截面板。
+				# Fuse 帧要保留刚触发的红色撤离 toast，缩短摆场后的等待。
+				var combat_shot_delay := 2.2
+				if _shot_ads:
+					combat_shot_delay = 2.6
+				if _shot_zombie_pose == "Fuse":
+					combat_shot_delay = 0.9
+				_shot_at = 6.0 if _loot_autohold else combat_shot_delay
 				_shot_t = 0.0
 				return
 			if _shot_sunroof and not combat_active:

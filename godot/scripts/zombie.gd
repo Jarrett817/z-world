@@ -96,6 +96,7 @@ void fragment() {
 """
 static var _prop_shader: Shader = null
 static var _fuse_ring_mesh: ArrayMesh = null
+static var _last_bloater_warn_msec := 0
 
 enum St { WANDER, IDLE, CHASE }
 enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
@@ -718,6 +719,7 @@ func preview_fuse(charge: float) -> void:
 	_fuse_started = true
 	_fuse_t = clampf(charge, 0.01, 0.99) * BLOATER_FUSE_TIME
 	_update_fuse_visual(0.0)
+	_show_fuse_warning(true)
 
 func _update_fuse_visual(_delta: float) -> void:
 	if kind != Kind.BLOATER or dead:
@@ -767,6 +769,16 @@ func _update_bloater_fuse_ring() -> void:
 func _hide_bloater_fuse_ring() -> void:
 	if is_instance_valid(_fuse_ring):
 		_fuse_ring.visible = false
+
+## 多只 BLOATER 同时起引信时只保留一条警告，避免 toast 互相覆盖；截帧预览可强制显示。
+func _show_fuse_warning(force := false) -> void:
+	if main_node == null or main_node.get("hud") == null:
+		return
+	var now_msec := Time.get_ticks_msec()
+	if not force and now_msec - _last_bloater_warn_msec < 3500:
+		return
+	_last_bloater_warn_msec = now_msec
+	main_node.hud.toast("爆尸即将自爆 · 立刻离开红圈", true)
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():
@@ -1042,6 +1054,7 @@ func _chase(delta: float) -> void:
 			if not _fuse_started:
 				_fuse_started = true
 				main_node.sfx.play3d("zombie_growl", global_position, 2.0, 0.04, 9.0)
+				_show_fuse_warning()
 			if anim != null:
 				anim.speed_scale = 1.6
 			_fuse_t += delta

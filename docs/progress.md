@@ -2569,3 +2569,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd` `--check-only --script` EXIT=0（`chk_fuse_ring_102638.log`）；另用临时 SceneTree 脚本确认共享网格可构造（验收后删除，不入库）。窗口化命令需在用户参数分隔符后同时带 `--shotcombat --shotzombiekinds`（阵容摆尸位于战斗截帧分支内）：`--zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6` EXIT=0，日志输出 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`SHOTSTAT draw_calls=2112 fps=59`，无 SCRIPT/PARSE/ERROR；`bloater_fuse_ring_112225.png` 中可见围绕爆尸的红橙警戒环。Detonate 回归 `bloater_fuse_ring_detonate_112320.png` EXIT=0、`draw_calls=2096 fps=60`，`ZOMBIEDETONATE hidden=4 visible=0`，画面中警戒环已随引爆消失。
 
 **剩余**：当前环是平面贴片，主要按城市/铺装路面校准，起伏土路和支路野外地面可能轻微穿插；尚未做距离衰减、引信滴答音同步、多只 BLOATER 同屏时的对象池/数量上限，也未动态验收真实 1.35s 撤离、伤害结算和玩家被房车遮挡时的提示。下一轮可补引信音效节奏或“立刻拉开距离”的一次性 HUD toast。
+
+## 2027-01-02（四十五）· 爆尸引信文字警告：红圈之外的一次性 HUD 提示
+
+本轮继续 A 类爆尸战斗可读性。地面警戒环解决了“范围在哪”，但尸群混战、房车遮挡或玩家视线偏离地面时仍可能错过引信开始；本轮在 BLOATER 进入自爆读条的瞬间补一条橙红色顶部 toast。
+
+- `scripts/hud.gd` 的 `toast()` 增加可选 `danger` 参数：危险警告使用 `Color(1.0, 0.38, 0.18)`，普通提示仍恢复原有 `ACCENT` 金色，避免一次警告后污染后续 toast 颜色。
+- `scripts/zombie.gd` 新增 `_show_fuse_warning()`：文案为“爆尸即将自爆 · 立刻离开红圈”；用静态时间戳做 3.5s 全局节流，多只 BLOATER 同时起引信时不互相刷屏。真实引信首次进入 `_fuse_started` 时调用，`preview_fuse()` 截帧钩子强制显示，便于无交互验收。
+- `scripts/main.gd` 的 Fuse 截帧等待从通用 2.2s 缩短到 0.9s，避免 toast 的 1.4s 停留 + 0.6s 淡出在截图前消失。注意 `_shot_zombie_lineup` 会在 `_spawn_shot_zombie_lineup()` 前被复位，延迟条件只能判断 `_shot_zombie_pose == "Fuse"`，不能再依赖阵容布尔值。
+
+**验收**：`zombie.gd`、`hud.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_fuse_toast_*_112826.log`、`chk_fuse_toast_main_fix_112959.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_fuse_warning_113011.png` 中顶部橙红警告与地面红圈同屏；日志为 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`ZOMBIELINEUP spawned=1`、`SHOTSTAT draw_calls=2120 fps=42`，无 SCRIPT/PARSE/ERROR。首次截图 `bloater_fuse_warning_112840.png` 因等待 2.2s 已错过 toast，仅作为时序修正前样本。
+
+**剩余**：当前警告仍是通用顶部 toast，未做距离/遮挡感知、屏幕边缘方向箭头或引信滴答音；3.5s 节流在连续多波 BLOATER 时可能吞掉新的警告。真实 1.35s 撤离成功率、玩家在房车内的提示可见性，以及与 E 搜刮/上下车提示的同屏优先级仍需动态验收。
