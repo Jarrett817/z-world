@@ -2534,3 +2534,13 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：最终 `main.gd` `--check-only` EXIT=0（`chk_branch_trails_075402.log`）。headless `--jump=0.55 --junctiondbg` 正常输出 `[BRANCHTRAIL] id=grid:1 z=-170.0 side=-1 posts=12 len=76.6`，EXIT=0 且无 SCRIPT/PARSE/ERROR（`run_branch_trails_final_075629.log`）。窗口化驻车截帧 `branch_trail_final_075412.png` EXIT=0、日志无 ERROR，`SHOTSTAT draw_calls=984 fps=61`；顶视回归帧 `branch_trail_top_final_075500.png` EXIT=0、`draw_calls=3356 fps=42`，放大图 `zoom_branch_trail_top_final_075500.png` 可核对土路两侧反光点与末端收口。
 
 **剩余**：当前只覆盖直线入口段，未沿 loop 回接贝塞尔段布桩；桩体在低角度车外视角仍偏细，后续可加岔口地面箭头、末端搜刮灯杆或小地图支路高亮。尚未做“驻车后提示按 G 下车沿桩搜刮”的上下文引导，也未把玩家步行到支路尽头的完整耗时/风险做成自动验收。下一轮可继续补这个下车引导闭环，或回到 A 类动态战斗验收。
+
+## 2027-01-02（四十二）· 回接支线引导桩：贝塞尔弯道连续布点
+
+本轮先试做 A 类 SCREAMER 喉部鸣囊：在兜帽下增加低模软组织配件并通过语法/截帧，但与改动前同机位放大对照后发现，该位置原本已有浅色衣襟形面片，新增暗红球体在正面更像领结而不是鸣囊，辨识度不成立；已还原 `zombie.gd`，不把无效造型提交。
+
+随后继续 B 类开放公路网，补齐上一节明确剩余的 loop 回接段引导。`main.gd` 新增 `_branch_trail_path()`，按 `terrain.gd::_branch_road()` 同参数生成“直线段 + 三次贝塞尔回接段”中心线；`_spawn_branch_trail()` 改为先累计弧长，再按约 14m 间距采样，使用当前点切线计算桩体朝向与两侧法向。普通尽头支路仍在末端加高收口；loop 支路改为在 POI/贝塞尔起点附近放置加高标记，回接主路的终点不做误导性的高桩。木桩和反光片仍分别合并为 1 个 MultiMesh，每条支路 2 个 draw call、无碰撞并随 `consumable` 回收。
+
+**验收**：`main.gd` `--check-only` EXIT=0（`chk_loop_trail_posts_083241.log`）。headless `--jump=5.44 --junctiondbg` 命中 `grid:8` 回接支路并输出 `[BRANCHTRAIL] id=grid:8 z=-1360.0 side=1 posts=30 len=76.1 path=191.2 loop=true`，日志无 SCRIPT/PARSE/ERROR（`run_loop_trail_dbg_083254.log`；进程停在岔路抉择常驻帧，取到生成日志后手动结束）。窗口化顶视截帧 `loop_trail_top_083825.png` EXIT=0、无 ERROR，`SHOTSTAT draw_calls=3325 fps=26`，放大图 `zoom_loop_trail_top_083825.png` 可核对土路弯道两侧连续反光点；普通支路回归帧 `branch_trail_return_regress_083940.png` EXIT=0、无 ERROR，`draw_calls=984 fps=57`。
+
+**剩余**：聚落 town/gas 岔路目前仍是直线尽头，没有 loop 回接段；贝塞尔回接点与护栏开口是否完全对齐还需沿弯道步行抽查。引导桩仍偏细，后续可加末端搜刮灯杆、地面导向箭头或小地图支路高亮，并补“驻车后按 G 下车沿桩搜刮”的上下文提示。A 类下一刀不宜继续在胸口叠加球体，应优先找兼容骨架的头部/喉部 DCC 资产，或用不与原衣襟重叠的肩部/手臂轮廓件做变体。

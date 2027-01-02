@@ -11638,17 +11638,71 @@ func _update_branch_trails() -> void:
 		_branch_trails_marked[jid] = true
 		_spawn_branch_trail(j)
 
-## 沿土路两侧等距布置旧木桩 + 琥珀反光片；末端桩略高，给离路搜刮点一个远距离收口。
+## 与 terrain.gd 同参数采样土路中心线：普通支路只有直线段，loop 支路在 POI 后接回主路。
+func _branch_trail_path(j: Dictionary, org: Vector3, dir: Vector3, length: float) -> Array[Vector3]:
+	var seg := 3.0
+	var straight_steps := maxi(3, int(length / seg))
+	var path: Array[Vector3] = []
+	for i in straight_steps + 1:
+		path.append(org + dir * (seg * float(i)))
+	if bool(j.get("loop", false)):
+		var p0: Vector3 = path[-1]
+		var p1 := p0 + dir * 18.0
+		var rejoin_z := float(j.get("rejoin_z", float(j.get("z", 0.0))))
+		var side := float(j["side"])
+		var p3 := Vector3(road_x(rejoin_z) + side * (ROAD_HALF - 0.8), 0.0, rejoin_z)
+		var p2 := p3 + Vector3(0.0, 0.0, 22.0)
+		var return_steps := maxi(12, int((p0.distance_to(p1) + p1.distance_to(p2) + p2.distance_to(p3)) / seg))
+		for i in range(1, return_steps + 1):
+			var t := float(i) / float(return_steps)
+			var u := 1.0 - t
+			path.append(p0 * (u * u * u) + p1 * (3.0 * u * u * t)
+				+ p2 * (3.0 * u * t * t) + p3 * (t * t * t))
+	return path
+
+## 沿土路两侧等距布置旧木桩 + 琥珀反光片；POI/尽头桩略高，给离路搜刮点一个远距离收口。
 func _spawn_branch_trail(j: Dictionary) -> void:
 	var zj := float(j["z"])
 	var side := float(j["side"])
 	var ang := float(j["ang"])
 	var length := float(j["len"])
+	var is_loop := bool(j.get("loop", false))
 	var dir := Vector3(side * sin(ang), 0.0, -cos(ang)).normalized()
 	var org := Vector3(road_x(zj) + side * (ROAD_HALF - 0.8), 0.0, zj)
-	var perp := Vector3(-dir.z, 0.0, dir.x)
-	var stations := maxi(3, int(length / BRANCH_TRAIL_STEP) + 1)
-	var count := stations * 2
+	var path := _branch_trail_path(j, org, dir, length)
+	if path.size() < 2:
+		return
+
+	var cumulative: Array[float] = [0.0]
+	for i in range(1, path.size()):
+		cumulative.append(cumulative[i - 1] + path[i].distance_to(path[i - 1]))
+	var total_length := cumulative[-1]
+	var straight_length := 3.0 * float(maxi(3, int(length / 3.0)))
+
+	var stations: Array[Dictionary] = []
+	var distance := 0.0
+	while distance < total_length:
+		stations.append({"d": distance, "emph": false})
+		distance += BRANCH_TRAIL_STEP
+	if total_length - float(stations[-1]["d"]) > 4.0:
+		stations.append({"d": total_length, "emph": false})
+	else:
+		stations[-1]["d"] = total_length
+
+	if is_loop:
+		var has_apex := false
+		for station in stations:
+			if absf(float(station["d"]) - straight_length) <= BRANCH_TRAIL_STEP * 0.45:
+				station["emph"] = true
+				has_apex = true
+		if not has_apex:
+			stations.append({"d": straight_length, "emph": true})
+			stations.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return float(a["d"]) < float(b["d"]))
+	else:
+		stations[-1]["emph"] = true
+
+	var count := stations.size() * 2
 
 	var post_mesh := CylinderMesh.new()
 	post_mesh.top_radius = 0.06
@@ -11678,13 +11732,22 @@ func _spawn_branch_trail(j: Dictionary) -> void:
 	reflectors.mesh = reflector_mesh
 	reflectors.instance_count = count
 
-	var yaw := atan2(dir.x, dir.z)
 	var idx := 0
-	for i in stations:
-		var t := float(i) / float(stations - 1)
-		var center := org + dir * (length * t)
-		var endpoint := i == stations - 1
-		var height_scale := 1.38 if endpoint else 1.0
+	var seg_idx := 0
+	for station in stations:
+		var trail_d := clampf(float(station["d"]), 0.0, total_length)
+		while seg_idx < path.size() - 2 and cumulative[seg_idx + 1] < trail_d:
+			seg_idx += 1
+		var seg_len := maxf(cumulative[seg_idx + 1] - cumulative[seg_idx], 0.001)
+		var seg_f := clampf((trail_d - cumulative[seg_idx]) / seg_len, 0.0, 1.0)
+		var center: Vector3 = path[seg_idx].lerp(path[seg_idx + 1], seg_f)
+		var tangent: Vector3 = path[seg_idx + 1] - path[seg_idx]
+		tangent.y = 0.0
+		tangent = tangent.normalized()
+		var perp := Vector3(-tangent.z, 0.0, tangent.x)
+		var yaw := atan2(tangent.x, tangent.z)
+		var emphasized := bool(station["emph"])
+		var height_scale := 1.38 if emphasized else 1.0
 		for edge_idx in 2:
 			var edge_side := -1.0 if edge_idx == 0 else 1.0
 			var edge: Vector3 = center + perp * (edge_side * BRANCH_TRAIL_EDGE)
@@ -11692,7 +11755,7 @@ func _spawn_branch_trail(j: Dictionary) -> void:
 			var post_basis := Basis(Vector3.UP, yaw).scaled(Vector3(1.0, height_scale, 1.0))
 			posts.set_instance_transform(idx, Transform3D(post_basis,
 				Vector3(edge.x, gy + 0.575 * height_scale, edge.z)))
-			var reflector_y := gy + (1.52 if endpoint else 1.02)
+			var reflector_y := gy + (1.52 if emphasized else 1.02)
 			reflectors.set_instance_transform(idx, Transform3D(Basis(Vector3.UP, yaw),
 				Vector3(edge.x, reflector_y, edge.z)))
 			idx += 1
@@ -11704,8 +11767,8 @@ func _spawn_branch_trail(j: Dictionary) -> void:
 		mmi.add_to_group("consumable")
 		add_child(mmi)
 	if _junction_dbg:
-		print("[BRANCHTRAIL] id=%s z=%.1f side=%.0f posts=%d len=%.1f" % [
-			String(j.get("id", "")), zj, side, count, length])
+		print("[BRANCHTRAIL] id=%s z=%.1f side=%.0f posts=%d len=%.1f path=%.1f loop=%s" % [
+			String(j.get("id", "")), zj, side, count, length, total_length, str(is_loop)])
 
 ## 定位固定里程所属的景观带（向 -Z 前进，不循环）
 func zone_at(z: float) -> String:
