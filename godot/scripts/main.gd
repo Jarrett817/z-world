@@ -1953,7 +1953,9 @@ func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 					visible_props += 1
 				else:
 					hidden_props += 1
-		print("ZOMBIEDETONATE kind=", zb.get("kind_name"), " hidden=", hidden_props, " visible=", visible_props)
+		var blast_registered := sfx != null and sfx.is_stream_registered("explosion_blast")
+		print("ZOMBIEDETONATE kind=", zb.get("kind_name"), " hidden=", hidden_props,
+			" visible=", visible_props, " blast_registered=", blast_registered)
 		return
 	var anim_name := StringName(pose_name)
 	if not ap.has_animation(anim_name):
@@ -8234,7 +8236,7 @@ func _explode_grenade(pos: Vector3, dmg: float, radius: float) -> void:
 	tw.tween_property(light, "light_energy", 0.0, 0.28)
 	tw.chain().tween_callback(flash.queue_free)
 	tw.tween_callback(light.queue_free)
-	sfx.play3d("gunshot", pos, 0.45, 0.05, 8.0)   # 低音枪声近似爆炸轰响
+	sfx.play3d("explosion_blast", pos, 0.96, 0.04, 7.0)
 	add_trauma(0.5)
 	alert_gunshot(pos)
 

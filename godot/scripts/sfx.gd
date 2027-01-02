@@ -8,7 +8,7 @@ const POOL_2D := 8
 const POOL_3D := 6
 const HORDE_INTERVAL := {"zombie_growl": 0.55, "zombie_bite": 0.18, "screamer_screech": 2.4}
 const HORDE_LIMIT := {"zombie_growl": 2, "zombie_bite": 3, "screamer_screech": 1}
-const MUFFLED_3D_KEYS := ["zombie_growl", "screamer_screech", "bloater_tick"]
+const MUFFLED_3D_KEYS := ["zombie_growl", "screamer_screech", "bloater_tick", "explosion_blast"]
 const SAMPLE_RATE := 22050
 const STEP_KINDS := ["asphalt", "gravel", "grass", "metal"]
 
@@ -105,7 +105,7 @@ func _has_stream(key: String) -> bool:
 		push_warning("Missing SFX stream: " + key)
 	return false
 
-## 房车隔音只压叫声；切换视角时已播放的叫声也立即调整，拍打等反馈不变
+## 房车隔音只压车外氛围/怪物声源；切换视角时已播放的对应 3D 音也立即调整，枪械等战斗反馈不变
 func set_rv_interior(active: bool) -> void:
 	if _rv_interior == active:
 		return
@@ -166,6 +166,7 @@ func _build_synth() -> void:
 	_streams["rv_crash"] = _make_rv_crash()
 	_streams["screamer_screech"] = _make_screech()
 	_streams["bloater_tick"] = _make_bloater_tick()
+	_streams["explosion_blast"] = _make_explosion_blast()
 
 ## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
 func _make_step(kind: String) -> AudioStreamWAV:
@@ -325,6 +326,36 @@ func _make_bloater_tick() -> AudioStreamWAV:
 		var click_env := exp(-t * 58.0)
 		var v := (sin(phase) * 0.58 * body_env + click * 0.34 * click_env) * attack
 		out[i] = clampf(tanh(v * 1.7) * 0.68, -1.0, 1.0)
+	return _make_wav(out)
+
+## 爆炸轰响：起始碎裂噪声 + 快速下潜的超低频 + 长衰减闷响，约 1.15s。
+## 手雷与 BLOATER 自爆共用；比降调枪声更长，避免爆点只像一次普通开火。
+func _make_explosion_blast() -> AudioStreamWAV:
+	var dur := 1.15
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("explosion_blast")
+	var phase := 0.0
+	var rumble := 0.0
+	var crack := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var white := rng.randf_range(-1.0, 1.0)
+		rumble += 0.045 * (white - rumble)
+		crack += 0.34 * (white - crack)
+		var attack := minf(t / 0.004, 1.0)
+		var sub_freq := 28.0 + 62.0 * exp(-t * 5.2)
+		phase = fmod(phase + TAU * sub_freq / SAMPLE_RATE, TAU)
+		var sub := sin(phase) * exp(-t * 2.7)
+		var body := rumble * 1.25 * exp(-t * 3.4)
+		var initial_crack := (white - crack) * 0.72 * exp(-t * 34.0)
+		var debris := 0.0
+		if t > 0.06 and t < 0.72 and rng.randf() < 0.018:
+			debris = rng.randf_range(-0.20, 0.20) * exp(-(t - 0.06) * 4.0)
+		var v := (sub * 0.82 + body * 0.62 + initial_crack * 0.55 + debris) * attack
+		out[i] = clampf(tanh(v * 1.55) * 0.86, -1.0, 1.0)
 	return _make_wav(out)
 
 ## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝

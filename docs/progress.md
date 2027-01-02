@@ -2594,3 +2594,17 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`sfx.gd`、`zombie.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_bloater_tick_*_122828.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_fuse_tick_122854.png` 保持红圈 + 警告文案，日志为 `ZOMBIEFUSE kind=BLOATER charge=0.82 tick_registered=true`、`ZOMBIELINEUP spawned=1`、`SHOTSTAT draw_calls=2120 fps=21`，无 SCRIPT/PARSE/ERROR 与 `Missing SFX`。
 
 **剩余**：当前只在冻结截帧中验证注册和单次播放，尚未戴耳机耳测真实音量、3D 距离衰减、房车内闷音和多只 BLOATER 重叠时的音池占用；加速间隔曲线也未做真实 1.35s 战斗时长回放。后续可补引爆瞬间的低频爆轰音、引信最后 0.3s 的心跳式双响，或多 BLOATER 同屏时的动态声部上限。
+
+## 2027-01-02（四十七）· 爆尸引爆低频轰响：替换借用枪声
+
+本轮继续 A 类爆尸战斗反馈，补上一节列出的“引爆瞬间低频爆轰音”。此前手雷和 BLOATER 自爆都借用 `gunshot` 并把 pitch 压到 0.45，音头仍偏枪械；BLOATER `_detonate()` 还会先播一条普通 `zombie_die`，紧接着爆炸音，两个音头容易糊在一起。
+
+- `scripts/sfx.gd` 新增程序化 `explosion_blast`（约 1.15s）：4ms 起冲的高频碎裂噪声、82→28Hz 下潜正弦超低频、低通 rumble 长衰减和稀疏碎屑瞬态，经 `tanh` 软削波控制峰值；在 `_build_synth()` 注册，不依赖外部 wav。
+- `explosion_blast` 加入 `MUFFLED_3D_KEYS`，与叫声、引信 tick 一样在车内视角使用既有房车隔音衰减；普通枪械命中反馈仍不被该组压低。
+- `scripts/main.gd` 的 `_explode_grenade()` 改为播放 `explosion_blast`（pitch≈0.96、+7dB 3D 音），因此手雷与 BLOATER 自爆共用同一爆轰层；震屏、火光、焦痕和惊动尸群逻辑不变。
+- `scripts/zombie.gd` 的 `_detonate()` 移除紧邻爆炸的 `zombie_die`，只保留死亡动画与 `zombie_explode()` 统一音轨，避免普通死亡音和爆轰同时起头。
+- `scripts/main.gd` 的 `--zombiepose=Detonate` 截帧日志追加 `blast_registered=true/false`，用于确认非 headless 下音色已注册。
+
+**验收**：`sfx.gd`、`zombie.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_blast_*_132521.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_blast_sound_132543.png` 中爆尸配件已隐藏、地面保留爆点焦痕；日志为 `ZOMBIEDETONATE kind=BLOATER hidden=4 visible=0 blast_registered=true`、`SHOTSTAT draw_calls=2096 fps=57`，无 SCRIPT/PARSE/ERROR、`Missing SFX` 或 stderr 输出。
+
+**剩余**：当前只验证音色注册、爆炸调用路径和冻结画面，尚未戴耳机耳测低频量、3D 距离衰减、房车内闷音与多爆尸连锁时的 3D 音池抢占；手雷真实投掷爆炸、玩家受伤和房车震动的连续反馈也未录帧。后续可加末段心跳双响、连锁爆炸声部上限或距离越近越强的低频震屏。

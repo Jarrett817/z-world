@@ -1225,7 +1225,7 @@ func _detonate() -> void:
 	# BLOATER 的鼓腹/脓包标记为死亡隐藏；爆尸没有普通倒地延迟，立即收起这些刚性配件。
 	_hide_death_props()
 	_hide_bloater_fuse_ring()
-	main_node.sfx.play3d("zombie_die", global_position, 1.2, 0.08)
+	# 自爆由 zombie_explode() 统一播低频爆轰；不再叠一条普通死亡惨叫，避免两个音头互相糊掉。
 	main_node.zombie_explode(global_position, BLOATER_RADIUS, BLOATER_DMG)
 	_play_once(DEATH)
 
