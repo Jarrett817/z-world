@@ -2544,3 +2544,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only` EXIT=0（`chk_loop_trail_posts_083241.log`）。headless `--jump=5.44 --junctiondbg` 命中 `grid:8` 回接支路并输出 `[BRANCHTRAIL] id=grid:8 z=-1360.0 side=1 posts=30 len=76.1 path=191.2 loop=true`，日志无 SCRIPT/PARSE/ERROR（`run_loop_trail_dbg_083254.log`；进程停在岔路抉择常驻帧，取到生成日志后手动结束）。窗口化顶视截帧 `loop_trail_top_083825.png` EXIT=0、无 ERROR，`SHOTSTAT draw_calls=3325 fps=26`，放大图 `zoom_loop_trail_top_083825.png` 可核对土路弯道两侧连续反光点；普通支路回归帧 `branch_trail_return_regress_083940.png` EXIT=0、无 ERROR，`draw_calls=984 fps=57`。
 
 **剩余**：聚落 town/gas 岔路目前仍是直线尽头，没有 loop 回接段；贝塞尔回接点与护栏开口是否完全对齐还需沿弯道步行抽查。引导桩仍偏细，后续可加末端搜刮灯杆、地面导向箭头或小地图支路高亮，并补“驻车后按 G 下车沿桩搜刮”的上下文提示。A 类下一刀不宜继续在胸口叠加球体，应优先找兼容骨架的头部/喉部 DCC 资产，或用不与原衣襟重叠的肩部/手臂轮廓件做变体。
+
+## 2027-01-02（四十三）· 尖叫者专属嘶叫：程序化音色与发现目标触发
+
+本轮继续 A 类“变体可辨识”。上一轮已验证在胸口叠加鸣囊会与原衣襟面片重叠、像红色领结并回退；本轮改走听觉剪影：SCREAMER 发现目标时原本只和普通丧尸共用 `zombie_growl`（仅 pitch 不同），尸群里缺少“尖叫者先报警”的声音识别。
+
+- `scripts/sfx.gd` 新增程序化音色 `screamer_screech`：`_make_screech()` 合成约 1.05s 的高频嘶叫，基频 520→1080Hz 起冲、尾段回落到 620Hz，双失谐正弦泛音 + 高通气声 + 7.5Hz 破音颤音，`tanh` 软削波避免刺耳爆音；在 `_build_synth()` 注册，不依赖外部 wav。
+- 嘶叫接入既有尸群限流：`HORDE_INTERVAL["screamer_screech"]=2.4s`、`HORDE_LIMIT=1`，避免多只 SCREAMER 连锁发现目标时同帧叠满 3D 音池；车内隔音衰减与 `zombie_growl` 同组，`set_rv_interior()` 切换时同步刷新音量。新增 `is_stream_registered()` 供截帧自检，不触发“缺失音效只警告一次”的副作用。
+- `scripts/zombie.gd` 的 `_enter_chase()` 在 SCREAMER 发现目标时改调 `play_screech()`（3D 方位音、音量 +3dB、pitch 0.97–1.05 微随机），仍走原有成群拉怪逻辑；死亡后不播放。
+- `scripts/main.gd` 阵容截帧新增 `--zombiepose=Scream` 分支：生成 SCREAMER 后调用 `play_screech()` 并打印 `ZOMBIESCREAM ... registered=true`，用于无交互验收音色注册和播放路径。
+
+**验收**：`sfx.gd` / `zombie.gd` / `main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_screech_*_092855.log`）。窗口化 `--shotzombiekinds --zombiekind=SCREAMER --zombiepose=Scream --hour=11 --nostory` 截帧 EXIT=0，日志输出 `ZOMBIESCREAM kind=SCREAMER called=true registered=true`，无 SCRIPT/PARSE/ERROR 与 `Missing SFX`；`zombie_screamer_screech_092912.png` `SHOTSTAT draw_calls=2143 fps=57`。近景回归 `--zombiedist=3.4` 同样 EXIT=0（`zombie_screamer_screech_near_093000.png`，`draw_calls=2095 fps=59`）。
+
+**剩余**：合成嘶叫的实际听感、传播距离与音量尚未戴耳机耳测，后续可按真机/桌面音量再调 `play3d` 的 dB 与高频毛刺；可补“尖叫时周围尸群响应半径扩大”的机制差异或屏幕方位音波提示。SCREAMER 的视觉剪影仍弱，根本提升仍需兼容骨架的头部/喉部 DCC 资产，或不与原衣襟重叠的肩臂轮廓件；其他丧尸类型的专属叫声/引信音也未逐一补齐。

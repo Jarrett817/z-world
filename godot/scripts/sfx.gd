@@ -6,8 +6,8 @@ const DIR := "res://assets/sfx/"
 const KEYS := ["gunshot", "reload", "zombie_die", "zombie_growl", "zombie_bite", "run_over", "zombie_thud", "pickup", "story_open", "engine"]
 const POOL_2D := 8
 const POOL_3D := 6
-const HORDE_INTERVAL := {"zombie_growl": 0.55, "zombie_bite": 0.18}
-const HORDE_LIMIT := {"zombie_growl": 2, "zombie_bite": 3}
+const HORDE_INTERVAL := {"zombie_growl": 0.55, "zombie_bite": 0.18, "screamer_screech": 2.4}
+const HORDE_LIMIT := {"zombie_growl": 2, "zombie_bite": 3, "screamer_screech": 1}
 const SAMPLE_RATE := 22050
 const STEP_KINDS := ["asphalt", "gravel", "grass", "metal"]
 
@@ -87,8 +87,13 @@ func play3d(key: String, pos: Vector3, pitch := 1.0, var_ := 0.07, vol := 0.0) -
 	p.global_position = pos
 	p.pitch_scale = pitch * (1.0 + randf_range(-var_, var_))
 	p.set_meta("base_vol", vol)
-	p.volume_db = vol - (rv_growl_attenuation_db if _rv_interior and key == "zombie_growl" else 0.0)
+	var muffled_vocal := key == "zombie_growl" or key == "screamer_screech"
+	p.volume_db = vol - (rv_growl_attenuation_db if _rv_interior and muffled_vocal else 0.0)
 	p.play()
+
+## 自检/截帧钩子：确认程序化音色已注册，但不触发缺失警告。
+func is_stream_registered(key: String) -> bool:
+	return _streams.has(key)
 
 ## 单个音效缺失时只警告一次并静音，不能让音效资源问题中断碰撞/战斗结算
 func _has_stream(key: String) -> bool:
@@ -105,10 +110,11 @@ func set_rv_interior(active: bool) -> void:
 		return
 	_rv_interior = active
 	var growl_stream: AudioStream = _streams.get("zombie_growl")
-	if growl_stream == null:
+	var screech_stream: AudioStream = _streams.get("screamer_screech")
+	if growl_stream == null and screech_stream == null:
 		return
 	for p in _pool3d:
-		if p.stream == growl_stream:
+		if p.stream == growl_stream or p.stream == screech_stream:
 			p.volume_db = float(p.get_meta("base_vol", 0.0)) - (rv_growl_attenuation_db if active else 0.0)
 
 ## 引擎音随车速：speed01 = speed_kmh / 极速
@@ -154,6 +160,7 @@ func _build_synth() -> void:
 	_streams["hit_head"] = _make_hit("head")
 	_streams["player_hurt"] = _make_hit("hurt")
 	_streams["rv_crash"] = _make_rv_crash()
+	_streams["screamer_screech"] = _make_screech()
 
 ## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
 func _make_step(kind: String) -> AudioStreamWAV:
@@ -254,6 +261,40 @@ func _make_rv_crash() -> AudioStreamWAV:
 		var debris := 0.22 * low * exp(-pow((t - 0.18) * 11.0, 2.0))
 		var v := (thump * 0.82 + metal * 0.20 + noise_hit * 0.42 + debris) * attack
 		out[i] = clampf(tanh(v * 1.35) * 0.82, -1.0, 1.0)
+	return _make_wav(out)
+
+## 尖叫者发现目标的嘶叫：上冲后回落的高频双失谐锯齿音 + 气声噪声，
+## 7.5Hz 颤音模拟破音；纯合成，不依赖外部配音素材，时长约 1.05s。
+func _make_screech() -> AudioStreamWAV:
+	var dur := 1.05
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("screamer_screech")
+	var phase_a := 0.0
+	var phase_b := 0.0
+	var low := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var freq := 0.0
+		if t < 0.22:
+			freq = lerpf(520.0, 1080.0, t / 0.22)
+		else:
+			freq = lerpf(1080.0, 620.0, clampf((t - 0.22) / (dur - 0.22), 0.0, 1.0))
+		freq *= 1.0 + 0.022 * sin(TAU * 18.0 * t) + 0.011 * sin(TAU * 31.0 * t)
+		phase_a = fmod(phase_a + TAU * freq / SAMPLE_RATE, TAU)
+		phase_b = fmod(phase_b + TAU * freq * 1.015 / SAMPLE_RATE, TAU)
+		var white := rng.randf_range(-1.0, 1.0)
+		low += 0.18 * (white - low)
+		var breath := white - low
+		var tone := sin(phase_a) * 0.62 + sin(phase_b) * 0.30 + sin(phase_a * 2.0) * 0.20
+		var cry_pulse := 0.72 + 0.28 * sin(TAU * 7.5 * t)
+		var attack := minf(t / 0.035, 1.0)
+		var release := 1.0 if t < dur - 0.28 else clampf((dur - t) / 0.28, 0.0, 1.0)
+		var env := attack * release * (0.78 + 0.22 * cry_pulse)
+		var v := (tone * 0.60 + breath * 0.20) * env
+		out[i] = clampf(tanh(v * 2.1) * 0.72, -1.0, 1.0)
 	return _make_wav(out)
 
 ## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝

@@ -1903,6 +1903,13 @@ func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 	var ap: AnimationPlayer = zb.get("anim")
 	if ap == null:
 		return
+	if pose_name == "Scream":
+		if zb.has_method("play_screech"):
+			zb.call("play_screech")
+		var screech_registered := sfx != null and sfx.is_stream_registered("screamer_screech")
+		print("ZOMBIESCREAM kind=", zb.get("kind_name"),
+			" called=", zb.has_method("play_screech"), " registered=", screech_registered)
+		return
 	if pose_name == "Fuse":
 		if zb.has_method("preview_fuse") and String(zb.get("kind_name")) == "BLOATER":
 			var fuse_charge := clampf(_shot_zombie_phase if _shot_zombie_phase >= 0.0 else 0.82, 0.01, 0.99)

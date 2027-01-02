@@ -773,7 +773,14 @@ func _enter_chase() -> void:
 	bite_t = 0.0
 	# 尖叫者：发现目标先来一嗓子，声源会顺着 main 的成群判定把附近游荡者一起拉进冲锋
 	if kind == Kind.SCREAMER and not dead:
-		main_node.sfx.play3d("zombie_growl", global_position, 1.75, 0.04, 6.0)
+		play_screech()
+
+## 尖叫者专属嘶叫：sfx 内按 2.4s/单声道限流，尸群连锁冲锋时不会几十只同帧叠加。
+func play_screech() -> void:
+	if main_node == null or main_node.sfx == null or dead:
+		return
+	main_node.sfx.play3d("screamer_screech", global_position,
+		randf_range(0.97, 1.05), 0.05, 3.0)
 
 ## 同伴呼叫：附近的游荡丧尸被卷入冲锋（main 判定成群半径后调用）
 func alert_horde() -> void:
