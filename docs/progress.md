@@ -2681,3 +2681,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：最终 `main.gd` `--check-only --script` EXIT=0（`chk_return_hint_192523.log`）。窗口化 `--jump=0.55 --shotcombat --returnhint --crew=2 --hour=11 --nostory --junctiondbg` 生成 `return_to_rv_hint_192646.png`，进程 EXIT=0、stderr 为空，日志包含 `[RETURNHINT] setup dist=46.1`、`[RETURNHINT] dist=46.1 dir=后方` 与 `SHOTSTAT draw_calls=2129 fps=72`，无 SCRIPT/PARSE/ERROR；截图底部可见“点「上下车」返回车内 · 房车在后方 46m”。
 
 **剩余**：当前方向按玩家朝向计算，未在小地图上额外画回车路线或房车图标；G/触屏回车仍是既有“结束地面玩家并回到车内”的抽象传送结算，不是沿土路步行返程。尚未自动化模拟走到 24m 内提示消失、靠近物资时提示让位和真实 G 回车的连续输入；后续可补小地图房车标记、返程路径线或搜空支路入口预告牌灰化。
+
+## 2027-01-02（五十四）· 步行小地图房车标记：离车后的返程空间锚点
+
+本轮继续 B 类下车探索闭环，落实上一节列出的“小地图房车标记”。底部文字能告诉玩家房车在后方多少米，但在岔路、营地和尸群中缺少持续的空间位置锚点；玩家转向搜刮后，仍要重新理解“后方”对应地图哪个方向。
+
+- `scripts/hud.gd` 的内嵌 `Minimap` 从“始终以房车为中心”扩展为双中心数据源：新增 `center_pos`、`on_foot`、`player_heading` 与 `road_center_x`。地面战斗模式（`combat_active` 且玩家 `mode==0`）以玩家位置为雷达中心、白色箭头使用 `aim_yaw`；车内/车顶/车内行走仍以房车为中心并使用车身朝向，避免改变原有驾驶读图习惯。
+- 步行模式下新增冷青色俯视房车标记：按房车相对玩家的 XZ 位移投影，超出雷达边缘时钳制在圆内；车形按 `rv.rotation.y` 旋转，保留前后风挡横线，和金色主目标菱形、琥珀色支路信标、红色尸点区分。
+- 尸点、信标、主目标统一改为相对当前雷达中心计算；简化主路竖线也按 `road_x(center.z)` 与中心横坐标偏移，玩家沿支路短暂离路时不会仍把主路画在屏幕正中。
+
+**验收**：`hud.gd` `--check-only --script` EXIT=0（`chk_rv_map_hud_212601.log`）。窗口化 `--jump=0.55 --shotcombat --returnhint --crew=2 --hour=11 --nostory --junctiondbg` 生成 `rv_map_onfoot_212614.png`，进程 EXIT=0、stderr 为空，日志包含 `[RETURNHINT] setup dist=46.1`、`[RETURNHINT] dist=46.1 dir=后方` 与 `SHOTSTAT draw_calls=2126 fps=108`，无 SCRIPT/PARSE/ERROR。放大图 `zoom_rv_map_onfoot_212614.png` 可见玩家白箭头位于雷达中心，冷青色房车标记在箭头后方，金色目标、琥珀信标和红尸点同屏。
+
+**剩余**：当前只给房车位置与朝向，未画沿土路/主路的返程折线，也未做房车标记距离数字；小地图仍是北向上的简化竖路，不还原真实弯道和支路形状。尚未自动化验证回到 24m 内、上车或进入车内行走后标记消失，以及玩家走到雷达边缘后的钳制方向；后续可补返程路径线、房车距离标签或搜空支路入口预告牌灰化。

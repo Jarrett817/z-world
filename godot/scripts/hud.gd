@@ -2992,6 +2992,16 @@ func update_stats(main: Node3D) -> void:
 	if main.rv != null:
 		_mini.rv_pos = main.rv.global_position
 		_mini.heading = main.rv.rotation.y
+		var map_pb: Node3D = main.get_player_body()
+		var on_foot_map: bool = bool(main.get("combat_active")) and map_pb != null and int(map_pb.get("mode")) == 0
+		_mini.on_foot = on_foot_map
+		if on_foot_map:
+			_mini.center_pos = map_pb.global_position
+			_mini.player_heading = float(map_pb.get("aim_yaw"))
+		else:
+			_mini.center_pos = main.rv.global_position
+			_mini.player_heading = main.rv.rotation.y
+		_mini.road_center_x = main.road_x(_mini.center_pos.z)
 		_mini.zombies = main.get("zombies")
 		_mini.beacons = main.get_tree().get_nodes_in_group("branch_beacon")
 		var nxt: Array = main.next_places(1)
@@ -3268,7 +3278,11 @@ class AmmoDisc extends Control:
 
 class Minimap extends Control:
 	var rv_pos := Vector3.ZERO
+	var center_pos := Vector3.ZERO
 	var heading := 0.0
+	var player_heading := 0.0
+	var on_foot := false
+	var road_center_x := 0.0
 	var obj_pos := Vector3.ZERO
 	var obj_ok := false
 	var zombies: Array = []
@@ -3284,12 +3298,13 @@ class Minimap extends Control:
 			draw_arc(c, r * float(i) / 4.0, 0.0, TAU, 40, Color(1, 1, 1, 0.05), 1.0, true)
 		draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(1, 1, 1, 0.07), 1.0)
 		draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(1, 1, 1, 0.07), 1.0)
-		# 主路：世界 -z 是前方，屏幕竖直向上
-		draw_line(c + Vector2(0, -r * 0.95), c + Vector2(0, r * 0.95), Color(0.66, 0.62, 0.54, 0.30), 7.0)
+		# 主路：世界 -z 是前方，屏幕竖直向上；步行离路后按玩家横坐标平移简化路面。
+		var road_sx := clampf((road_center_x - center_pos.x) / RNG_M * r, -r * 0.9, r * 0.9)
+		draw_line(c + Vector2(road_sx, -r * 0.95), c + Vector2(road_sx, r * 0.95), Color(0.66, 0.62, 0.54, 0.30), 7.0)
 		for z in zombies:
 			if not is_instance_valid(z):
 				continue
-			var d: Vector3 = (z as Node3D).global_position - rv_pos
+			var d: Vector3 = (z as Node3D).global_position - center_pos
 			var p := Vector2(d.x, d.z) / RNG_M * r
 			if p.length() > r - 2.0:
 				continue
@@ -3297,7 +3312,7 @@ class Minimap extends Control:
 		for beacon in beacons:
 			if not is_instance_valid(beacon):
 				continue
-			var bd: Vector3 = (beacon as Node3D).global_position - rv_pos
+			var bd: Vector3 = (beacon as Node3D).global_position - center_pos
 			var map_v := Vector2(bd.x, bd.z)
 			if map_v.length() > BEACON_RANGE:
 				continue
@@ -3315,7 +3330,7 @@ class Minimap extends Control:
 			else:
 				draw_circle(c + bp, 2.5, beacon_col)
 		if obj_ok:
-			var od: Vector3 = obj_pos - rv_pos
+			var od: Vector3 = obj_pos - center_pos
 			var op := Vector2(od.x, od.z) / RNG_M * r
 			if op.length() > r - 9.0:
 				op = op.normalized() * (r - 9.0)
@@ -3323,7 +3338,22 @@ class Minimap extends Control:
 			draw_colored_polygon(PackedVector2Array([
 				c + op + Vector2(0, -s), c + op + Vector2(s, 0),
 				c + op + Vector2(0, s), c + op + Vector2(-s, 0)]), Color(1.0, 0.78, 0.2))
-		var f := Vector2(sin(heading), -cos(heading))
+		if on_foot:
+			# 步行时中心是玩家；房车用冷色俯视车形标出，边缘钳制避免开出雷达圆。
+			var rv_d: Vector3 = rv_pos - center_pos
+			var rp := Vector2(rv_d.x, rv_d.z) / RNG_M * r
+			var rv_edge := r - 8.0
+			if rp.length() > rv_edge:
+				rp = rp.normalized() * rv_edge
+			var rv_map_col := Color(0.62, 0.82, 0.92, 0.98)
+			draw_set_transform(c + rp, heading, Vector2.ONE)
+			draw_rect(Rect2(-3.3, -5.6, 6.6, 11.2), Color(0.04, 0.08, 0.10, 0.94), true)
+			draw_rect(Rect2(-3.3, -5.6, 6.6, 11.2), rv_map_col, false, 1.4)
+			draw_line(Vector2(-2.2, -2.9), Vector2(2.2, -2.9), rv_map_col, 1.1)
+			draw_line(Vector2(-2.2, 2.7), Vector2(2.2, 2.7), Color(0.62, 0.82, 0.92, 0.55), 1.0)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var arrow_heading := player_heading if on_foot else heading
+		var f := Vector2(sin(arrow_heading), -cos(arrow_heading))
 		var rt := Vector2(f.y, -f.x)
 		draw_colored_polygon(PackedVector2Array([
 			c + f * 9.0, c - f * 5.0 + rt * 6.0, c - f * 5.0 - rt * 6.0]), Color(0.96, 0.95, 0.9))
