@@ -105,6 +105,7 @@ var kind := Kind.SHAMBLER
 var kind_name := ""   # main 遭遇组合指定的类型名；空则由 main 按里程权重抽取
 var _fuse_t := 0.0
 var _fuse_started := false
+var _next_fuse_tick := 0.0
 var _ram_cd := 6.0        # 首领：距下次撞车蓄力
 var _ram_charge := 0.0    # 首领：蓄力剩余时间（>0 时原地不动、面向车）
 var _ram_dash := 0.0      # 首领：冲刺剩余时间
@@ -780,6 +781,26 @@ func _show_fuse_warning(force := false) -> void:
 	_last_bloater_warn_msec = now_msec
 	main_node.hud.toast("爆尸即将自爆 · 立刻离开红圈", true)
 
+## 引信滴答节奏：间隔从约 0.27s 加速到 0.075s，音高和音量随 charge 抬升。
+## 不使用 sfx 的全局 HORDE_INTERVAL，否则固定限流会抹掉末段加速读秒。
+func _update_bloater_fuse_audio() -> void:
+	if not _fuse_started or dead or _fuse_t <= 0.0:
+		return
+	if _fuse_t < _next_fuse_tick:
+		return
+	play_fuse_tick()
+	var charge := clampf(_fuse_t / BLOATER_FUSE_TIME, 0.0, 1.0)
+	var interval := lerpf(0.27, 0.075, pow(charge, 1.35))
+	_next_fuse_tick = _fuse_t + interval
+
+func play_fuse_tick() -> void:
+	if main_node == null or main_node.get("sfx") == null:
+		return
+	var charge := clampf(_fuse_t / BLOATER_FUSE_TIME, 0.0, 1.0)
+	var pitch := lerpf(0.82, 1.32, charge)
+	var volume := lerpf(3.5, 6.5, charge)
+	main_node.sfx.play3d("bloater_tick", global_position, pitch, 0.015, volume)
+
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():
 		if c is AnimationPlayer:
@@ -1053,16 +1074,20 @@ func _chase(delta: float) -> void:
 			linear_velocity = Vector3(0, linear_velocity.y, 0)
 			if not _fuse_started:
 				_fuse_started = true
+				_fuse_t = 0.0
+				_next_fuse_tick = 0.0
 				main_node.sfx.play3d("zombie_growl", global_position, 2.0, 0.04, 9.0)
 				_show_fuse_warning()
 			if anim != null:
 				anim.speed_scale = 1.6
 			_fuse_t += delta
+			_update_bloater_fuse_audio()
 			if _fuse_t >= BLOATER_FUSE_TIME:
 				_detonate()
 		else:
 			_fuse_t = 0.0
 			_fuse_started = false
+			_next_fuse_tick = 0.0
 			var dir := Vector3(to_t.x, 0.0, to_t.z).normalized()
 			_agent.velocity = dir * speed
 			rotation.y = lerp_angle(rotation.y, atan2(dir.x, dir.z), delta * 4.0)

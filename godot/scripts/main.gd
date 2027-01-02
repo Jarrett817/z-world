@@ -1920,13 +1920,17 @@ func _freeze_shot_zombie_pose(zb: Node3D, pose_name: String) -> void:
 		if zb.has_method("preview_fuse") and String(zb.get("kind_name")) == "BLOATER":
 			var fuse_charge := clampf(_shot_zombie_phase if _shot_zombie_phase >= 0.0 else 0.82, 0.01, 0.99)
 			zb.call("preview_fuse", fuse_charge)
+			if zb.has_method("play_fuse_tick"):
+				zb.call("play_fuse_tick")
+			var tick_registered := sfx != null and sfx.is_stream_registered("bloater_tick")
 			var walk_name := StringName("Walk")
 			if ap.has_animation(walk_name):
 				var walk_anim := ap.get_animation(walk_name)
 				ap.play(walk_name)
 				ap.seek(walk_anim.length * 0.45, true)
 				ap.speed_scale = 0.0
-			print("ZOMBIEFUSE kind=", zb.get("kind_name"), " charge=", snappedf(fuse_charge, 0.01))
+			print("ZOMBIEFUSE kind=", zb.get("kind_name"), " charge=", snappedf(fuse_charge, 0.01),
+				" tick_registered=", tick_registered)
 		else:
 			print("ZOMBIEFUSE unsupported kind=", zb.get("kind_name"))
 		return

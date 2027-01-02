@@ -2581,3 +2581,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`zombie.gd`、`hud.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_fuse_toast_*_112826.log`、`chk_fuse_toast_main_fix_112959.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_fuse_warning_113011.png` 中顶部橙红警告与地面红圈同屏；日志为 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`ZOMBIELINEUP spawned=1`、`SHOTSTAT draw_calls=2120 fps=42`，无 SCRIPT/PARSE/ERROR。首次截图 `bloater_fuse_warning_112840.png` 因等待 2.2s 已错过 toast，仅作为时序修正前样本。
 
 **剩余**：当前警告仍是通用顶部 toast，未做距离/遮挡感知、屏幕边缘方向箭头或引信滴答音；3.5s 节流在连续多波 BLOATER 时可能吞掉新的警告。真实 1.35s 撤离成功率、玩家在房车内的提示可见性，以及与 E 搜刮/上下车提示的同屏优先级仍需动态验收。
+
+## 2027-01-02（四十六）· 爆尸引信加速滴答：程序化 3D 节奏音
+
+本轮继续 A 类爆尸战斗可读性，补上一轮剩余的“引信滴答音节奏”。视觉红圈、鼓腹脉动和顶部文字都需要玩家主动看画面；加速音可以在混战或视角偏离时提供时间压力与方位。
+
+- `scripts/sfx.gd` 新增程序化 `bloater_tick`：约 0.10s 的短音，由 215→62Hz 下扫低频鼓腹闷击、高通噪声瞬态和指数衰减包络合成，不依赖外部 wav；在 `_build_synth()` 注册。
+- 新增 `MUFFLED_3D_KEYS = ["zombie_growl", "screamer_screech", "bloater_tick"]`，`play3d()` 与 `set_rv_interior()` 统一按“车外声源”处理房车内衰减，避免再为 tick 单独写一套判断。
+- `scripts/zombie.gd` 新增 `_next_fuse_tick` 调度：真实引信推进时按 charge 把间隔从约 0.27s 加速到 0.075s，音高从 0.82 升到 1.32、音量从 3.5dB 升到 6.5dB。没有把 tick 放进固定 `HORDE_INTERVAL`，否则全局限流会抹平末段加速读秒；脱战重置和重新进入引信都会把调度时间归零。
+- `play_fuse_tick()` 同时作为截帧自检入口；`scripts/main.gd` 的 `--zombiepose=Fuse` 分支调用一次并打印 `tick_registered`，用于确认非 headless 下音色已注册、播放方法可调用。
+
+**验收**：`sfx.gd`、`zombie.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_bloater_tick_*_122828.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_fuse_tick_122854.png` 保持红圈 + 警告文案，日志为 `ZOMBIEFUSE kind=BLOATER charge=0.82 tick_registered=true`、`ZOMBIELINEUP spawned=1`、`SHOTSTAT draw_calls=2120 fps=21`，无 SCRIPT/PARSE/ERROR 与 `Missing SFX`。
+
+**剩余**：当前只在冻结截帧中验证注册和单次播放，尚未戴耳机耳测真实音量、3D 距离衰减、房车内闷音和多只 BLOATER 重叠时的音池占用；加速间隔曲线也未做真实 1.35s 战斗时长回放。后续可补引爆瞬间的低频爆轰音、引信最后 0.3s 的心跳式双响，或多 BLOATER 同屏时的动态声部上限。

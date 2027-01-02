@@ -8,6 +8,7 @@ const POOL_2D := 8
 const POOL_3D := 6
 const HORDE_INTERVAL := {"zombie_growl": 0.55, "zombie_bite": 0.18, "screamer_screech": 2.4}
 const HORDE_LIMIT := {"zombie_growl": 2, "zombie_bite": 3, "screamer_screech": 1}
+const MUFFLED_3D_KEYS := ["zombie_growl", "screamer_screech", "bloater_tick"]
 const SAMPLE_RATE := 22050
 const STEP_KINDS := ["asphalt", "gravel", "grass", "metal"]
 
@@ -87,8 +88,8 @@ func play3d(key: String, pos: Vector3, pitch := 1.0, var_ := 0.07, vol := 0.0) -
 	p.global_position = pos
 	p.pitch_scale = pitch * (1.0 + randf_range(-var_, var_))
 	p.set_meta("base_vol", vol)
-	var muffled_vocal := key == "zombie_growl" or key == "screamer_screech"
-	p.volume_db = vol - (rv_growl_attenuation_db if _rv_interior and muffled_vocal else 0.0)
+	var muffled_world := key in MUFFLED_3D_KEYS
+	p.volume_db = vol - (rv_growl_attenuation_db if _rv_interior and muffled_world else 0.0)
 	p.play()
 
 ## 自检/截帧钩子：确认程序化音色已注册，但不触发缺失警告。
@@ -109,12 +110,15 @@ func set_rv_interior(active: bool) -> void:
 	if _rv_interior == active:
 		return
 	_rv_interior = active
-	var growl_stream: AudioStream = _streams.get("zombie_growl")
-	var screech_stream: AudioStream = _streams.get("screamer_screech")
-	if growl_stream == null and screech_stream == null:
+	var muffled_streams: Array[AudioStream] = []
+	for key in MUFFLED_3D_KEYS:
+		var stream: AudioStream = _streams.get(key)
+		if stream != null:
+			muffled_streams.append(stream)
+	if muffled_streams.is_empty():
 		return
 	for p in _pool3d:
-		if p.stream == growl_stream or p.stream == screech_stream:
+		if p.stream in muffled_streams:
 			p.volume_db = float(p.get_meta("base_vol", 0.0)) - (rv_growl_attenuation_db if active else 0.0)
 
 ## 引擎音随车速：speed01 = speed_kmh / 极速
@@ -161,6 +165,7 @@ func _build_synth() -> void:
 	_streams["player_hurt"] = _make_hit("hurt")
 	_streams["rv_crash"] = _make_rv_crash()
 	_streams["screamer_screech"] = _make_screech()
+	_streams["bloater_tick"] = _make_bloater_tick()
 
 ## 按地面材质合成短促脚步：柏油硬、碎石碎、草地闷、金属脆、木板实
 func _make_step(kind: String) -> AudioStreamWAV:
@@ -295,6 +300,31 @@ func _make_screech() -> AudioStreamWAV:
 		var env := attack * release * (0.78 + 0.22 * cry_pulse)
 		var v := (tone * 0.60 + breath * 0.20) * env
 		out[i] = clampf(tanh(v * 2.1) * 0.72, -1.0, 1.0)
+	return _make_wav(out)
+
+## BLOATER 引信滴答：短高频塑料爆裂 + 低频鼓腹闷击，约 0.1s；
+## 音高由 zombie.gd 按引信进度上移，间隔也同步缩短，避免用长音效糊成一片。
+func _make_bloater_tick() -> AudioStreamWAV:
+	var dur := 0.10
+	var n := int(SAMPLE_RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("bloater_tick")
+	var phase := 0.0
+	var low_noise := 0.0
+	for i in n:
+		var t := float(i) / SAMPLE_RATE
+		var freq := 215.0 * exp(-t * 15.0) + 62.0
+		phase = fmod(phase + TAU * freq / SAMPLE_RATE, TAU)
+		var white := rng.randf_range(-1.0, 1.0)
+		low_noise += 0.12 * (white - low_noise)
+		var click := white - low_noise
+		var attack := minf(t / 0.0035, 1.0)
+		var body_env := exp(-t * 24.0)
+		var click_env := exp(-t * 58.0)
+		var v := (sin(phase) * 0.58 * body_env + click * 0.34 * click_env) * attack
+		out[i] = clampf(tanh(v * 1.7) * 0.68, -1.0, 1.0)
 	return _make_wav(out)
 
 ## 12 秒环境音：低频风床 + 稀疏鸟鸣 + 远处金属吱呀；首尾交叉淡化保证循环无缝
