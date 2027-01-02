@@ -95,6 +95,7 @@ void fragment() {
 }
 """
 static var _prop_shader: Shader = null
+static var _fuse_ring_mesh: ArrayMesh = null
 
 enum St { WANDER, IDLE, CHASE }
 enum Kind { SHAMBLER, RUNNER, BRUTE, SCREAMER, BLOATER, CHIEF }
@@ -139,6 +140,8 @@ var _death_props_hidden := false
 var _bloater_belly: MeshInstance3D
 var _bloater_belly_mat: ShaderMaterial
 var _bloater_belly_base_scale := Vector3.ONE
+var _fuse_ring: MeshInstance3D
+var _fuse_ring_mat: StandardMaterial3D
 var _shadows_on := true
 var _flash_t := 0.0                       # 受击红闪剩余时间
 var _flash_mats: Array[ShaderMaterial] = []  # 本只僵尸各表面的尸皮 shader 实例（写 hit_flash 用）
@@ -211,6 +214,7 @@ func setup(main: Node3D) -> void:
 			break
 	_vary_materials(self)
 	_add_silhouette_props()
+	_build_fuse_ring()
 	# 首领是整场尸潮唯一的大个子：头顶挂名牌，隔着 30m 也能一眼认出"该打的是这只"
 	if kind == Kind.CHIEF:
 		var tag := Label3D.new()
@@ -399,6 +403,66 @@ func _add_silhouette_props() -> void:
 			_add_shambler_vest(skeleton)
 		_:
 			pass
+
+## 爆尸爆炸范围环使用共享的 XZ 平面环形网格；材质按个体独立，便于引信阶段单独淡入。
+static func _get_fuse_ring_mesh() -> ArrayMesh:
+	if _fuse_ring_mesh != null:
+		return _fuse_ring_mesh
+	const segments := 72
+	const inner_ratio := 0.935
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for i in segments + 1:
+		var angle := TAU * float(i) / float(segments)
+		var direction := Vector3(cos(angle), 0.0, sin(angle))
+		vertices.append(direction)
+		vertices.append(direction * inner_ratio)
+		normals.append(Vector3.UP)
+		normals.append(Vector3.UP)
+		uvs.append(Vector2(0.5 + direction.x * 0.5, 0.5 + direction.z * 0.5))
+		uvs.append(Vector2(0.5 + direction.x * inner_ratio * 0.5, 0.5 + direction.z * inner_ratio * 0.5))
+	for i in segments:
+		var outer0 := i * 2
+		var inner0 := outer0 + 1
+		var outer1 := outer0 + 2
+		var inner1 := outer0 + 3
+		indices.append_array(PackedInt32Array([outer0, inner0, outer1, inner0, inner1, outer1]))
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	_fuse_ring_mesh = ArrayMesh.new()
+	_fuse_ring_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return _fuse_ring_mesh
+
+## 警戒环挂僵尸根节点而不是骨骼：它是贴地世界标记，不应跟随鼓腹/脊柱动画摆动。
+func _build_fuse_ring() -> void:
+	if kind != Kind.BLOATER:
+		return
+	_fuse_ring_mat = StandardMaterial3D.new()
+	_fuse_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_fuse_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_fuse_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_fuse_ring_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_fuse_ring_mat.render_priority = 4
+	_fuse_ring_mat.albedo_color = Color(1.0, 0.30, 0.08, 0.0)
+	_fuse_ring_mat.emission_enabled = true
+	_fuse_ring_mat.emission = Color(1.0, 0.18, 0.04)
+	_fuse_ring_mat.emission_energy_multiplier = 1.5
+	_fuse_ring = MeshInstance3D.new()
+	_fuse_ring.name = "BloaterFuseRing"
+	_fuse_ring.mesh = _get_fuse_ring_mesh()
+	_fuse_ring.set_surface_override_material(0, _fuse_ring_mat)
+	_fuse_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fuse_ring.visibility_range_end = RENDER_DISTANCE
+	_fuse_ring.position.y = 0.045
+	_fuse_ring.scale = Vector3.ONE * BLOATER_RADIUS
+	_fuse_ring.visible = false
+	add_child(_fuse_ring)
 
 func _add_head_growth(parent: Node3D, pos: Vector3, radius: float, fit := 1.0,
 		hide_on_death := false) -> void:
@@ -656,7 +720,13 @@ func preview_fuse(charge: float) -> void:
 	_update_fuse_visual(0.0)
 
 func _update_fuse_visual(_delta: float) -> void:
-	if kind != Kind.BLOATER or dead or not is_instance_valid(_bloater_belly):
+	if kind != Kind.BLOATER or dead:
+		return
+	_update_bloater_belly_fuse()
+	_update_bloater_fuse_ring()
+
+func _update_bloater_belly_fuse() -> void:
+	if not is_instance_valid(_bloater_belly):
 		return
 	if not _fuse_started or _fuse_t <= 0.0:
 		_bloater_belly.scale = _bloater_belly_base_scale
@@ -671,6 +741,32 @@ func _update_fuse_visual(_delta: float) -> void:
 	if _bloater_belly_mat != null:
 		# 峰值仍压住自发光强度，避免变成亮橙气球；主要靠鼓胀缩放和快速脉动读秒。
 		_bloater_belly_mat.set_shader_parameter("fuse_glow", charge * (0.22 + 0.38 * pulse))
+
+## 地面环固定表示 BLOATER_RADIUS 的真实伤害边界，只做淡入/脉动，不随引信“扩张到”伤害半径，
+## 避免玩家误判早期爆炸范围更小。脱战、死亡和引爆都会立即隐藏。
+func _update_bloater_fuse_ring() -> void:
+	if not is_instance_valid(_fuse_ring) or _fuse_ring_mat == null:
+		return
+	if not _fuse_started or _fuse_t <= 0.0:
+		_fuse_ring.visible = false
+		return
+	var charge := clampf(_fuse_t / BLOATER_FUSE_TIME, 0.0, 1.0)
+	var pulse_hz := lerpf(7.0, 19.0, charge)
+	var pulse := 0.5 + 0.5 * sin(_fuse_t * pulse_hz)
+	var appear := smoothstep(0.0, 0.16, charge)
+	var alpha := appear * (0.30 + 0.26 * pulse)
+	var green := lerpf(0.46, 0.16, charge)
+	var ring_color := Color(1.0, green, 0.075, alpha)
+	_fuse_ring.visible = true
+	_fuse_ring_mat.albedo_color = ring_color
+	_fuse_ring_mat.emission = Color(1.0, green * 0.72, 0.035)
+	_fuse_ring_mat.emission_energy_multiplier = 1.25 + 0.55 * pulse * charge
+	var radius_scale := BLOATER_RADIUS * (1.0 + 0.012 * pulse * charge)
+	_fuse_ring.scale = Vector3(radius_scale, 1.0, radius_scale)
+
+func _hide_bloater_fuse_ring() -> void:
+	if is_instance_valid(_fuse_ring):
+		_fuse_ring.visible = false
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	for c in node.get_children():
@@ -1090,6 +1186,7 @@ func _detonate() -> void:
 		_hp_bar_bg.visible = false
 	# BLOATER 的鼓腹/脓包标记为死亡隐藏；爆尸没有普通倒地延迟，立即收起这些刚性配件。
 	_hide_death_props()
+	_hide_bloater_fuse_ring()
 	main_node.sfx.play3d("zombie_die", global_position, 1.2, 0.08)
 	main_node.zombie_explode(global_position, BLOATER_RADIUS, BLOATER_DMG)
 	_play_once(DEATH)

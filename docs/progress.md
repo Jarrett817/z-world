@@ -2557,3 +2557,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`sfx.gd` / `zombie.gd` / `main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_screech_*_092855.log`）。窗口化 `--shotzombiekinds --zombiekind=SCREAMER --zombiepose=Scream --hour=11 --nostory` 截帧 EXIT=0，日志输出 `ZOMBIESCREAM kind=SCREAMER called=true registered=true`，无 SCRIPT/PARSE/ERROR 与 `Missing SFX`；`zombie_screamer_screech_092912.png` `SHOTSTAT draw_calls=2143 fps=57`。近景回归 `--zombiedist=3.4` 同样 EXIT=0（`zombie_screamer_screech_near_093000.png`，`draw_calls=2095 fps=59`）。
 
 **剩余**：合成嘶叫的实际听感、传播距离与音量尚未戴耳机耳测，后续可按真机/桌面音量再调 `play3d` 的 dB 与高频毛刺；可补“尖叫时周围尸群响应半径扩大”的机制差异或屏幕方位音波提示。SCREAMER 的视觉剪影仍弱，根本提升仍需兼容骨架的头部/喉部 DCC 资产，或不与原衣襟重叠的肩臂轮廓件；其他丧尸类型的专属叫声/引信音也未逐一补齐。
+
+## 2027-01-02（四十四）· 爆尸引信地面警戒环：真实爆炸半径可视化
+
+本轮继续 A 类战斗可读性。BLOATER 已有鼓腹膨胀和橙色自发光，但在第三人称尸群、路面距离和房车遮挡下，玩家很难快速判断“它是否已开始引爆、爆炸范围到哪”。本轮补一个贴地范围环，不新增粒子/灯光，控制移动端成本。
+
+- `scripts/zombie.gd` 新增共享的 XZ 平面环形 `ArrayMesh`（72 段、内半径比例 0.935，146 顶点/432 索引）；每只 BLOATER 一份透明 `StandardMaterial3D`，无阴影、不写深度、双面渲染，避免环体遮挡路面或投下怪影。
+- 警戒环挂僵尸根节点而非骨骼，`y=0.045`，外径固定为 `BLOATER_RADIUS=5.6m`；不随鼓腹/脊柱动画摆动。引信前 16% 快速淡入，随后按既有 7→19Hz 节奏脉动透明度、自发光和极轻微缩放。环的半径始终表示最终伤害边界，不做“从小圈扩张到爆炸范围”的误导性动画。
+- `_update_fuse_visual()` 拆成鼓腹与警戒环两部分；玩家脱离 `BLOATER_FUSE_RANGE` 导致引信重置时环立即隐藏，`_detonate()` 也显式隐藏，避免爆炸后地面残留红圈。
+
+**验收**：`zombie.gd` `--check-only --script` EXIT=0（`chk_fuse_ring_102638.log`）；另用临时 SceneTree 脚本确认共享网格可构造（验收后删除，不入库）。窗口化命令需在用户参数分隔符后同时带 `--shotcombat --shotzombiekinds`（阵容摆尸位于战斗截帧分支内）：`--zombiepose=Fuse --zombiephase=0.82 --zombiedist=8.6` EXIT=0，日志输出 `ZOMBIEFUSE kind=BLOATER charge=0.82`、`SHOTSTAT draw_calls=2112 fps=59`，无 SCRIPT/PARSE/ERROR；`bloater_fuse_ring_112225.png` 中可见围绕爆尸的红橙警戒环。Detonate 回归 `bloater_fuse_ring_detonate_112320.png` EXIT=0、`draw_calls=2096 fps=60`，`ZOMBIEDETONATE hidden=4 visible=0`，画面中警戒环已随引爆消失。
+
+**剩余**：当前环是平面贴片，主要按城市/铺装路面校准，起伏土路和支路野外地面可能轻微穿插；尚未做距离衰减、引信滴答音同步、多只 BLOATER 同屏时的对象池/数量上限，也未动态验收真实 1.35s 撤离、伤害结算和玩家被房车遮挡时的提示。下一轮可补引信音效节奏或“立刻拉开距离”的一次性 HUD toast。
