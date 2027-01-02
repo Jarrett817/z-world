@@ -2669,3 +2669,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd`、`hud.gd` 的 `--check-only --script` 最终均 EXIT=0（`chk_beacon_depleted_main_182701.log`、`chk_beacon_depleted_hud_182701.log`、修复测试路径后的 `chk_beacon_depleted_fix_182834.log`）。首次 HUD 检查因 `var depleted :=` 无法从动态 meta 推断类型而解析失败，已改为显式 `bool`。窗口化 `--campprobe --depletecamp --junctiondbg --hour=17 --nostory` 生成 `branch_beacon_depleted_final_182847.png`，进程 EXIT=0、stderr 为空，日志包含 `[BRANCHCACHE] id=grid:1 items=2`、`[BRANCHDEPLETED] id=grid:1`、`SHOTSTAT draw_calls=427 fps=106`，无 SCRIPT/PARSE/ERROR；画面中搜刮发光箱已消失并显示 `+4 食物`，灯杆灯箱变暗，左上小地图放大图 `zoom_branch_beacon_depleted_182847.png` 可见灰色已完成标记。
 
 **剩余**：当前只在单次运行内存中记录搜空状态，尚未写入存档；重进游戏后营地物资和灯杆会按现有流式生成规则重置。单件拿空与一键全拿共用通知函数，但还没自动化模拟 E 读条、面板点击和 G 回车的完整输入长流程；后续可补“步行离车过远回车指引”或把已搜空支路在土路入口预告牌上做灰化/划线。
+
+## 2027-01-02（五十三）· 步行离车回车指引：距离与相对方向提示
+
+本轮继续 B 类开放公路网的下车探索闭环。玩家沿反光桩走到荒野尽头后，搜刮提示只在物资点附近出现；离开房车几十米时，画面没有持续的回车方向反馈，也容易忘记按哪个键结束步行战斗。
+
+- `scripts/main.gd` 新增 `ONFOOT_RETURN_HINT_RANGE=24m` 与 `_update_return_hint()`：地面玩家模式且附近没有搜刮目标时，计算玩家到房车的平面距离和相对朝向，用八方位文案显示“返回车内 · 房车在某方向 Nm”；桌面显示 `G` 键，触屏沿用既有“点「上下车」”表述。
+- 回车提示复用底部 `interact_label`，不新增 HUD 节点；靠近搜刮点、打开搜刮面板、进入车顶模式或回到车内行走时自动让位/清空，避免和 E 搜刮读条、面板操作重叠。`_return_hint_active` 只用于首次越界打印 `[RETURNHINT]`，距离变化时按文案变化刷新。
+- 新增 `--returnhint` 截帧参数：配合 `--shotcombat` 在真实下车后把玩家沿面朝方向移出 46m，不直接伪造 HUD 文本；提示由 `_update_loot_interaction()` 每帧更新。
+
+**验收**：最终 `main.gd` `--check-only --script` EXIT=0（`chk_return_hint_192523.log`）。窗口化 `--jump=0.55 --shotcombat --returnhint --crew=2 --hour=11 --nostory --junctiondbg` 生成 `return_to_rv_hint_192646.png`，进程 EXIT=0、stderr 为空，日志包含 `[RETURNHINT] setup dist=46.1`、`[RETURNHINT] dist=46.1 dir=后方` 与 `SHOTSTAT draw_calls=2129 fps=72`，无 SCRIPT/PARSE/ERROR；截图底部可见“点「上下车」返回车内 · 房车在后方 46m”。
+
+**剩余**：当前方向按玩家朝向计算，未在小地图上额外画回车路线或房车图标；G/触屏回车仍是既有“结束地面玩家并回到车内”的抽象传送结算，不是沿土路步行返程。尚未自动化模拟走到 24m 内提示消失、靠近物资时提示让位和真实 G 回车的连续输入；后续可补小地图房车标记、返程路径线或搜空支路入口预告牌灰化。

@@ -297,6 +297,7 @@ var _jdbg_t := 0.0
 var _loot_autohold := false          # --loottest：无人值守自动按住 E，验收读条→面板全链路
 var _junction_pick := 0              # --junctionpick=1|2：无人值守自动做一次岔路抉择（验收补给点/风险倍率）
 var _parked_branch_hint_id := ""     # 驻车步行探索提示当前绑定的岔口，避免每帧重复打印
+var _return_hint_active := false     # 下车走远后的“返回房车”方向提示是否正在显示
 var _shift_cd := 0.0
 var _npc_gun_cfg: Dictionary = {}   # guns.json "npc_gunner" 节：射手弹匣/换弹/射界（首次用到时加载）
 var driver_figure: Node3D   # 主角驾驶位模型（坐姿 + 双手 IK 握方向盘）
@@ -321,6 +322,7 @@ var _shot_path := ""
 var _shot_t := 0.0
 var _shot_walk := false  # --shotrvwalk：截帧前先进车内行走
 var _shot_combat := false  # --shotcombat：截帧前先进下车战斗
+var _shot_return_hint := false  # --returnhint：下车后把玩家移远，验收返回房车提示
 var _shot_banner := false  # --banner：截帧瞬间强制显示尸潮横幅（验收红条+骷髅图标）
 var _shot_recruit := false # --shotrecruit：截帧瞬间弹出艾琳招募卡（验收参考图第 4 格）
 var _shot_sunroof := false # --shotsunroof：截帧前进车顶卧姿射击
@@ -444,6 +446,8 @@ func _ready() -> void:
 			_shot_walk = true
 		elif a == "--shotcombat":
 			_shot_combat = true
+		elif a == "--returnhint":
+			_shot_return_hint = true
 		elif a == "--banner":
 			_shot_banner = true
 		elif a == "--shotrecruit":
@@ -1205,6 +1209,13 @@ func _process(delta: float) -> void:
 					chief.set("wander_speed", 0.0)
 					chief.alert_horde()
 					print("CHIEFSPAWN ", chief.global_position)
+				if _shot_return_hint:
+					_shot_return_hint = false
+					# 沿玩家面朝方向移出车门 46m，稳定后由真实步行交互更新距离/方向提示。
+					_push_shot_player_forward(46.0)
+					var return_pb := get_player_body()
+					if return_pb != null and rv != null:
+						print("[RETURNHINT] setup dist=%.1f" % rv.global_position.distance_to(return_pb.global_position))
 				if _shot_loot != "":
 					_setup_shot_loot(_shot_loot)
 				# 等入场 toast 淡出，避免文字盖住画面；--loottest 要留够 3s 读条时间再截面板。
@@ -8731,6 +8742,7 @@ func _update_loot_interaction(delta: float) -> void:
 		if _loot_target != null and not looting:
 			_loot_target = null
 			hud.set_interact_prompt("")
+		_return_hint_active = false
 		_loot_hold = 0.0
 		return
 	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
@@ -8756,6 +8768,7 @@ func _update_loot_interaction(delta: float) -> void:
 	if _loot_target == null:
 		_loot_hold = 0.0
 		_loot_e = e
+		_update_return_hint(pb)
 		return
 	var label := String(_loot_target.label)
 	if _shot_loot_bar > 0.0:
@@ -9042,6 +9055,31 @@ func _update_parked_branch_hint() -> void:
 		hud.set_interact_prompt(text)
 		print("[BRANCHHINT] id=%s dz=%.1f settlement=%s loop=%s" % [
 			jid, best.get("z", 0.0) - rvz, is_settlement, is_loop])
+
+## 步行离车过远且附近没有搜刮点时，提示撤回房车；搜刮提示优先级更高。
+func _update_return_hint(pb: Node3D) -> void:
+	if hud == null or rv == null or not parked or looting:
+		return
+	var to_rv: Vector3 = rv.global_position - pb.global_position
+	to_rv.y = 0.0
+	var dist := to_rv.length()
+	if dist < ONFOOT_RETURN_HINT_RANGE:
+		if _return_hint_active:
+			_return_hint_active = false
+			hud.set_interact_prompt("")
+		return
+	var yaw := float(pb.get("aim_yaw"))
+	var local_dir: Vector3 = Basis(Vector3.UP, yaw).inverse() * to_rv
+	var bearing := atan2(local_dir.x, -local_dir.z)
+	var dir_names := ["前方", "右前方", "右侧", "右后方", "后方", "左后方", "左侧", "左前方"]
+	var dir_idx := wrapi(roundi(bearing / (PI * 0.25)), 0, dir_names.size())
+	var action := "点「上下车」返回车内" if DisplayServer.is_touchscreen_available() else "按 %s 返回车内" % key_name("combat")
+	var text := "%s · 房车在%s %dm" % [action, dir_names[dir_idx], int(round(dist))]
+	if not _return_hint_active:
+		_return_hint_active = true
+		print("[RETURNHINT] dist=%.1f dir=%s" % [dist, dir_names[dir_idx]])
+	if hud.interact_label.text != text:
+		hud.set_interact_prompt(text)
 
 ## 通用资源入库（搜刮/拾取共用）
 func _grant(kind: String, amount: float, mult := 1.0) -> void:
@@ -11420,6 +11458,7 @@ const DETOUR_SIGN_LEAD := 180.0 # 支路预告锈牌提前量（米）：牌入 
 const JUNCTION_CHOICE_SCAN := 150.0 # HUD 岔路预告扫描距离：约 5 秒车程，避免到 48m 才首次提示
 const JUNCTION_PICK_RANGE := 55.0   # 数字键抉择有效距离：临近岔口再确认，风险计时不会过早开始
 const PARKED_BRANCH_HINT_RANGE := 42.0 # 驻车后仍提示步行探索的岔口前后距离
+const ONFOOT_RETURN_HINT_RANGE := 24.0 # 下车离开房车超过该距离后显示返回提示
 
 ## 岔路哈希：同 index 恒定
 func _jh(n: int) -> float:
