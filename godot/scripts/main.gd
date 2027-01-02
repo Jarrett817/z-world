@@ -11689,6 +11689,139 @@ func _place_detour_sign(pname: String, z: float, side: float, face_col := Color(
 const BRANCH_TRAIL_STEP := 14.0
 const BRANCH_TRAIL_EDGE := 2.75
 
+## 支路尽头/折返点的废弃补给灯杆：高轮廓 + 琥珀灯 + 褪色旗，让玩家沿桩走到末端后仍能定位物资点。
+func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: String) -> void:
+	var root := Node3D.new()
+	root.add_to_group("consumable")
+	root.position = Vector3(pos.x, ground_height(pos.x, pos.z), pos.z)
+	root.rotation.y = yaw
+
+	var metal := StandardMaterial3D.new()
+	metal.albedo_color = Color(0.25, 0.21, 0.18)
+	metal.roughness = 0.92
+	metal.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	var dark_metal := StandardMaterial3D.new()
+	dark_metal.albedo_color = Color(0.12, 0.11, 0.10)
+	dark_metal.roughness = 0.88
+	var flag_mat := StandardMaterial3D.new()
+	flag_mat.albedo_color = Color(0.58, 0.24, 0.13)
+	flag_mat.roughness = 0.96
+	flag_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	var lamp_mat := StandardMaterial3D.new()
+	lamp_mat.albedo_color = Color(1.0, 0.62, 0.24)
+	lamp_mat.emission_enabled = true
+	lamp_mat.emission = Color(1.0, 0.43, 0.12)
+	lamp_mat.emission_energy_multiplier = 2.4
+	lamp_mat.roughness = 0.38
+	var strip_mat := StandardMaterial3D.new()
+	strip_mat.albedo_color = Color(0.82, 0.55, 0.24)
+	strip_mat.emission_enabled = true
+	strip_mat.emission = Color(1.0, 0.42, 0.10)
+	strip_mat.emission_energy_multiplier = 0.85
+	strip_mat.roughness = 0.5
+
+	var foot := MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	fm.size = Vector3(0.46, 0.16, 0.46)
+	foot.mesh = fm
+	foot.position.y = 0.08
+	foot.material_override = dark_metal
+	root.add_child(foot)
+
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.065
+	pm.bottom_radius = 0.105
+	pm.height = 3.8
+	pole.mesh = pm
+	pole.position.y = 1.98
+	pole.material_override = metal
+	root.add_child(pole)
+
+	var strip := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(0.055, 0.72, 0.025)
+	strip.mesh = sm
+	strip.position = Vector3(0.0, 1.62, 0.083)
+	strip.material_override = strip_mat
+	root.add_child(strip)
+
+	var arm := MeshInstance3D.new()
+	var am := BoxMesh.new()
+	am.size = Vector3(0.92, 0.07, 0.07)
+	arm.mesh = am
+	arm.position = Vector3(0.34, 3.62, 0.0)
+	arm.material_override = metal
+	root.add_child(arm)
+
+	var brace := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.055, 0.055, 0.72)
+	brace.mesh = bm
+	brace.position = Vector3(0.12, 3.42, 0.0)
+	brace.rotation.z = -0.62
+	brace.material_override = metal
+	root.add_child(brace)
+
+	var hanger := MeshInstance3D.new()
+	var hm := CylinderMesh.new()
+	hm.top_radius = 0.018
+	hm.bottom_radius = 0.018
+	hm.height = 0.22
+	hanger.mesh = hm
+	hanger.position = Vector3(0.72, 3.48, 0.0)
+	hanger.material_override = dark_metal
+	root.add_child(hanger)
+
+	var cap_top := MeshInstance3D.new()
+	var ctm := BoxMesh.new()
+	ctm.size = Vector3(0.34, 0.06, 0.34)
+	cap_top.mesh = ctm
+	cap_top.position = Vector3(0.72, 3.36, 0.0)
+	cap_top.material_override = dark_metal
+	root.add_child(cap_top)
+
+	var lamp := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.23, 0.29, 0.23)
+	lamp.mesh = lm
+	lamp.position = Vector3(0.72, 3.18, 0.0)
+	lamp.material_override = lamp_mat
+	root.add_child(lamp)
+
+	var cap_bottom := MeshInstance3D.new()
+	var cbm := BoxMesh.new()
+	cbm.size = Vector3(0.29, 0.05, 0.29)
+	cap_bottom.mesh = cbm
+	cap_bottom.position = Vector3(0.72, 3.01, 0.0)
+	cap_bottom.material_override = dark_metal
+	root.add_child(cap_bottom)
+
+	var flag := MeshInstance3D.new()
+	var flm := BoxMesh.new()
+	flm.size = Vector3(0.66, 0.36, 0.025)
+	flag.mesh = flm
+	flag.position = Vector3(-0.37, 3.43, 0.0)
+	flag.rotation.z = -0.08
+	flag.material_override = flag_mat
+	root.add_child(flag)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.62, 0.32)
+	light.light_energy = 1.55
+	light.omni_range = 8.5
+	light.position = Vector3(0.72, 3.15, 0.0)
+	light.shadow_enabled = false
+	root.add_child(light)
+
+	for child in root.get_children():
+		if child is MeshInstance3D:
+			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	add_child(root)
+	if _junction_dbg:
+		print("[BRANCHBEACON] id=%s loop=%s pos=(%.1f,%.1f)" % [jid, str(is_loop), pos.x, pos.z])
+
 ## 扫描进入视野的土路岔口，给步行探索段补低矮反光桩；只做引导，不做碰撞，避免挡住在支路步行搜刮的玩家。
 func _update_branch_trails() -> void:
 	if rv == null:
@@ -11834,6 +11967,23 @@ func _spawn_branch_trail(j: Dictionary) -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.add_to_group("consumable")
 		add_child(mmi)
+
+	# 聚落岔路末端本身有建筑和店招，荒野土路才补独立高灯杆，避免镇中心出现重复路标。
+	if not bool(j.get("settlement", false)) and path.size() >= 2:
+		var beacon_d := straight_length if is_loop else total_length
+		var bi := 0
+		while bi < path.size() - 2 and cumulative[bi + 1] < beacon_d:
+			bi += 1
+		var b_len := maxf(cumulative[bi + 1] - cumulative[bi], 0.001)
+		var b_f := clampf((beacon_d - cumulative[bi]) / b_len, 0.0, 1.0)
+		var beacon_center: Vector3 = path[bi].lerp(path[bi + 1], b_f)
+		var beacon_tan: Vector3 = path[bi + 1] - path[bi]
+		beacon_tan.y = 0.0
+		beacon_tan = beacon_tan.normalized()
+		var beacon_perp := Vector3(-beacon_tan.z, 0.0, beacon_tan.x)
+		var beacon_yaw := atan2(beacon_tan.x, beacon_tan.z)
+		_spawn_scavenger_beacon(beacon_center + beacon_perp * 4.1, beacon_yaw, is_loop, String(j.get("id", "")))
+
 	if _junction_dbg:
 		print("[BRANCHTRAIL] id=%s z=%.1f side=%.0f posts=%d len=%.1f path=%.1f loop=%s" % [
 			String(j.get("id", "")), zj, side, count, length, total_length, str(is_loop)])

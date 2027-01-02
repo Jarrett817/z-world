@@ -2620,3 +2620,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only --script` EXIT=0（`chk_branch_hint_main_142736.log`）。窗口化 `--jump=0.55 --shotrvwalk --crew=2 --hour=11 --nostory` 生成 `parked_branch_hint_142756.png`，EXIT=0、stderr 为空，日志输出 `[BRANCHHINT] id=grid:1 dz=-32.5 settlement=false loop=false` 与 `SHOTSTAT draw_calls=2488 fps=33`，无 SCRIPT/PARSE/ERROR；截图底部可见“土路岔口旁 · 点「上下车」下车，沿反光桩寻找尽头补给”。
 
 **剩余**：本轮只做驻车上下文提示和一键下车输入链路，尚未自动化验证下车后沿桩步行、到达 POI、E 搜刮与 G 回车的完整长流程；loop 支路若未经过行驶抉择，尽头物资仍少于普通 detour，后续可在首次下车时补确定性营地/搜刮点。还可继续加末端高灯杆、小地图支路高亮或步行离车过远时的回车指引。
+
+## 2027-01-02（四十九）· 荒野支路末端搜刮灯杆：反光桩的远距离收口
+
+本轮继续 B 类开放公路网，落实上一节剩余的“末端高灯杆”。双侧反光桩解决了沿土路步行时的近程边界，但桩高仅约 1.15m，玩家走到支路中段或夜间偏离土路后，仍缺少一个能从岔口/营地远处识别的终点轮廓。
+
+- `scripts/main.gd` 新增 `_spawn_scavenger_beacon()`：在荒野支路终点（loop 支路取直线段折返顶点）侧旁生成约 3.8m 高的旧金属灯杆，包含底座、锈蚀立杆、反光条、横臂、吊挂暖光灯箱、上下灯帽和褪色红橙布旗；灯箱使用自发光材质并配一盏无阴影、半径 8.5m 的暖色 OmniLight，不依赖外部模型/贴图。
+- `_spawn_branch_trail()` 在反光桩 MultiMesh 生成后按路径弧长定位终点/折返点，灯杆向路侧偏移 4.1m，朝向跟随土路切线；灯杆加入 `consumable` 组，随支路远离和场景回收一起释放。聚落 `town/gas` 岔路不重复放灯杆，避免与镇内建筑、店招和既有灯光重叠。
+- `--junctiondbg` 下新增 `[BRANCHBEACON] id=... loop=... pos=...` 日志，便于确认普通尽头与 loop 折返点的摆位；未新增截帧专用作弊生成路径，灯杆走的是真实支路扫描与 `_spawn_branch_trail()` 生成链。
+
+**验收**：`main.gd` `--check-only --script` EXIT=0（`chk_beacon_main_152810.log`）。窗口化 `--campprobe --junctiondbg --hour=17 --nostory` 生成 `branch_beacon_dusk_152929.png`，EXIT=0、stderr 为空，日志输出 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)` 与 `SHOTSTAT draw_calls=451 fps=90`，无 SCRIPT/PARSE/ERROR；黄昏画面中灯杆、暖光灯箱和红橙旗位于营地右侧。夜间对照帧 `branch_beacon_152834.png`（`--hour=19`）同样 EXIT=0，灯箱自发光与点光更明显。
+
+**剩余**：灯杆目前是静态程序化模型，尚未做远处 LOD/闪烁、到达后熄灭或被搜刮后的状态变化；小地图支路高亮、末端搜刮点与灯杆的精确偏移、loop 折返点物资密度仍需沿步行视角动态走查。后续可补“首次到达灯杆时生成确定性营地/搜刮箱”，或把同一位置同步到小地图。
