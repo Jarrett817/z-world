@@ -11693,6 +11693,9 @@ const BRANCH_TRAIL_EDGE := 2.75
 func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: String) -> void:
 	var root := Node3D.new()
 	root.add_to_group("consumable")
+	root.add_to_group("branch_beacon")
+	root.set_meta("branch_id", jid)
+	root.set_meta("loop", is_loop)
 	root.position = Vector3(pos.x, ground_height(pos.x, pos.z), pos.z)
 	root.rotation.y = yaw
 

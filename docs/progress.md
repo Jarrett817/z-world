@@ -2632,3 +2632,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only --script` EXIT=0（`chk_beacon_main_152810.log`）。窗口化 `--campprobe --junctiondbg --hour=17 --nostory` 生成 `branch_beacon_dusk_152929.png`，EXIT=0、stderr 为空，日志输出 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)` 与 `SHOTSTAT draw_calls=451 fps=90`，无 SCRIPT/PARSE/ERROR；黄昏画面中灯杆、暖光灯箱和红橙旗位于营地右侧。夜间对照帧 `branch_beacon_152834.png`（`--hour=19`）同样 EXIT=0，灯箱自发光与点光更明显。
 
 **剩余**：灯杆目前是静态程序化模型，尚未做远处 LOD/闪烁、到达后熄灭或被搜刮后的状态变化；小地图支路高亮、末端搜刮点与灯杆的精确偏移、loop 折返点物资密度仍需沿步行视角动态走查。后续可补“首次到达灯杆时生成确定性营地/搜刮箱”，或把同一位置同步到小地图。
+
+## 2027-01-02（五十）· 支路信标同步小地图：下车前的方向闭环
+
+本轮继续 B 类开放公路网，落实上一节剩余的“小地图支路高亮”。灯杆和反光桩只在玩家进入土路后提供近程引导；驻车提示虽然说明“沿反光桩寻找尽头补给”，但玩家下车前仍无法从 HUD 判断补给点在岔路的哪一侧、大概多远。
+
+- `scripts/main.gd` 的 `_spawn_scavenger_beacon()` 给灯杆根节点增加 `branch_beacon` 组，并写入 `branch_id`、`loop` 元数据；节点仍属于 `consumable`，随支路场景一起回收，不额外维护可能过期的世界坐标数组。
+- `scripts/hud.gd` 的圆形 `Minimap` 新增 `beacons` 数据源和 230m 显示范围：普通支路终点显示琥珀色实心点，loop 折返点预留为琥珀色空心环；超出雷达半径的点贴边显示，和主目标金菱形、红色尸点区分。`update_stats()` 每帧从 SceneTree 读取当前有效灯杆。
+- 聚落 `town/gas` 岔路仍不生成荒野灯杆，因此本轮小地图标记只覆盖荒野补给尽头；聚落继续使用既有固定目标、建筑轮廓和店招，避免把所有出口都标成同一类物资点。
+
+**验收**：`main.gd` 与 `hud.gd` 的 `--check-only --script` 均 EXIT=0（`chk_map_beacon_162623.log`、`chk_map_beacon_hud_162623.log`、修复后 `chk_map_beacon_fix_162733.log`）。首次运行截帧时 HUD 每帧报 `Nonexistent function 'get_nodes_in_group' in base 'Node3D'`，已改为 `main.get_tree().get_nodes_in_group("branch_beacon")`；修复后窗口化 `--jump=0.55 --shotrvwalk --crew=2 --hour=11 --nostory --junctiondbg` 生成 `branch_map_beacon_fixed_162751.png`，进程 EXIT=0、stderr 为空，日志包含 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)`、`[BRANCHHINT] id=grid:1 dz=-32.5 settlement=false loop=false` 与 `SHOTSTAT draw_calls=2512 fps=65`，无 SCRIPT/PARSE/ERROR。放大图 `zoom_branch_map_beacon_162751.png` 可见小地图左前侧琥珀色信标点，与中央尸点和顶部主目标菱形可区分。
+
+**剩余**：当前只标荒野灯杆，未画土路折线、聚落出口或玩家到灯杆的步行路线；灯杆被搜刮后也不会在小地图变灰/消失。loop 空心环仅完成绘制分支，尚未单独截帧；下车后沿桩步行、E 搜刮、G 回车的完整长流程仍需动态验收。

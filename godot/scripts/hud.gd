@@ -2993,6 +2993,7 @@ func update_stats(main: Node3D) -> void:
 		_mini.rv_pos = main.rv.global_position
 		_mini.heading = main.rv.rotation.y
 		_mini.zombies = main.get("zombies")
+		_mini.beacons = main.get_tree().get_nodes_in_group("branch_beacon")
 		var nxt: Array = main.next_places(1)
 		if not nxt.is_empty():
 			obj_name.text = "前往 " + String(nxt[0][0])
@@ -3271,7 +3272,9 @@ class Minimap extends Control:
 	var obj_pos := Vector3.ZERO
 	var obj_ok := false
 	var zombies: Array = []
+	var beacons: Array = []
 	const RNG_M := 130.0
+	const BEACON_RANGE := 230.0
 
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
@@ -3291,6 +3294,22 @@ class Minimap extends Control:
 			if p.length() > r - 2.0:
 				continue
 			draw_circle(c + p, 2.6, Color(0.88, 0.24, 0.18, 0.95))
+		for beacon in beacons:
+			if not is_instance_valid(beacon):
+				continue
+			var bd: Vector3 = (beacon as Node3D).global_position - rv_pos
+			var map_v := Vector2(bd.x, bd.z)
+			if map_v.length() > BEACON_RANGE:
+				continue
+			var bp := map_v / RNG_M * r
+			if bp.length() > r - 7.0:
+				bp = bp.normalized() * (r - 7.0)
+			var beacon_col := Color(1.0, 0.63, 0.20, 0.98)
+			draw_circle(c + bp, 4.1, Color(0.08, 0.06, 0.04, 0.82))
+			if beacon.has_meta("loop") and bool(beacon.get_meta("loop")):
+				draw_arc(c + bp, 2.7, 0.0, TAU, 20, beacon_col, 1.7, true)
+			else:
+				draw_circle(c + bp, 2.5, beacon_col)
 		if obj_ok:
 			var od: Vector3 = obj_pos - rv_pos
 			var op := Vector2(od.x, od.z) / RNG_M * r
