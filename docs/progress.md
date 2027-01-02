@@ -2644,3 +2644,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` 与 `hud.gd` 的 `--check-only --script` 均 EXIT=0（`chk_map_beacon_162623.log`、`chk_map_beacon_hud_162623.log`、修复后 `chk_map_beacon_fix_162733.log`）。首次运行截帧时 HUD 每帧报 `Nonexistent function 'get_nodes_in_group' in base 'Node3D'`，已改为 `main.get_tree().get_nodes_in_group("branch_beacon")`；修复后窗口化 `--jump=0.55 --shotrvwalk --crew=2 --hour=11 --nostory --junctiondbg` 生成 `branch_map_beacon_fixed_162751.png`，进程 EXIT=0、stderr 为空，日志包含 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)`、`[BRANCHHINT] id=grid:1 dz=-32.5 settlement=false loop=false` 与 `SHOTSTAT draw_calls=2512 fps=65`，无 SCRIPT/PARSE/ERROR。放大图 `zoom_branch_map_beacon_162751.png` 可见小地图左前侧琥珀色信标点，与中央尸点和顶部主目标菱形可区分。
 
 **剩余**：当前只标荒野灯杆，未画土路折线、聚落出口或玩家到灯杆的步行路线；灯杆被搜刮后也不会在小地图变灰/消失。loop 空心环仅完成绘制分支，尚未单独截帧；下车后沿桩步行、E 搜刮、G 回车的完整长流程仍需动态验收。
+
+## 2027-01-02（五十一）· 灯杆终点预置搜刮营地：步行探索也有物资收口
+
+本轮继续 B 类开放公路网。此前荒野终点的废车搜刮点和营地只在行驶岔路抉择按 `1` 时生成；玩家驻车后按提示下车、沿反光桩走到灯杆，可能只看到灯杆和土路，缺少可按 E 的物资点。
+
+- `scripts/main.gd` 新增 `_branch_supply_spawned` 与 `_ensure_branch_supply()`：按支路 id 幂等生成一个 `wreck` 搜刮点和既有 `_branch_camp()` 营地散件/火堆，避免土路流式生成与行驶抉择两条路径重复刷箱；`--junctiondbg` 下打印 `[BRANCHCACHE]` 坐标和物资格数。
+- `_spawn_branch_trail()` 在荒野灯杆定位后，于土路终点/loop 折返顶点调用同一补给入口；节点仍走 `consumable` 生命周期，随支路回收。`_spawn_loot_point()` 改为返回搜刮节点，并支持写入 `branch_id` 元数据，为后续“搜刮后同步灯杆/小地图状态”留关联。
+- 行驶中按 `1` 的旧分支改为调用 `_ensure_branch_supply()`：若土路流式生成时已建营地则直接复用，未生成时仍按原逻辑补建并提高风险。`--campprobe` 也改走该入口，截帧不再维护另一套直接刷物资的测试摆位。
+
+**验收**：`main.gd` `--check-only --script` EXIT=0（`chk_branch_cache_172819.log`）。窗口化 `--campprobe --junctiondbg --hour=17 --nostory` 生成 `branch_cache_dusk_172837.png`，进程 EXIT=0、stderr 为空，日志依次输出 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)`、`[BRANCHCACHE] id=grid:1 loop=false pos=(-43.3,-214.9) items=2`、`[BRANCHTRAIL] ... posts=14 len=76.6 path=75.0` 与 `SHOTSTAT draw_calls=461 fps=125`，无 SCRIPT/PARSE/ERROR；画面中灯杆、暖光搜刮箱、废车陈设、桶箱和营地火堆同处终点。
+
+**剩余**：本轮采用土路场景流式生成时预置补给，而非玩家首次靠近才懒加载；远处支路会多一份营地节点和火光 Tween，后续若移动端压力明显可改成距离触发。loop 支路旧 `_spawn_detour()` 的随机箱/尸群仍可能与新营地并存；按 `1` 幂等复用、下车沿桩 E 搜刮、拿空后灯杆熄灭/小地图变灰和 G 回车仍需完整长流程验收。

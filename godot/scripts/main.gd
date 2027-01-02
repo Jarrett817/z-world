@@ -288,6 +288,7 @@ var risk_mult := 1.0                 # 遇袭风险倍率（抄近路升高、�
 var _risk_t := 0.0                   # 风险倍率剩余时间
 var _junction_done: Dictionary = {}  # 已抉择过的岔口 z（避免同一岔口反复弹提示）
 var _branch_trails_marked: Dictionary = {}  # 已生成步行引导桩的土路岔口 id
+var _branch_supply_spawned: Dictionary = {}  # 已生成终点营地/搜刮点的荒野支路 id
 var _junction_cur := 0.0             # 当前待抉择岔口的 z（0 = 无）
 var _j_down := false                 # 数字键边沿检测
 var _junction_dbg := false           # --junctiondbg：打印岔口探测结果（无头验收用）
@@ -1797,8 +1798,8 @@ func _camp_probe_setup() -> void:
 	var n := int(floor(-rv.global_position.z / JUNCTION_EVERY)) + 1
 	var e := _branch_end(n)
 	if not _in_water(e.x, e.z):
-		_spawn_loot_point("wreck", e.x, e.z)
-		_branch_camp(e)
+		_update_branch_trails()
+		_ensure_branch_supply("grid:%d" % n, e, false)
 	_shot_cam_pos = Vector3(e.x + 7.5, ground_height(e.x + 7.5, e.z + 8.0) + 2.3, e.z + 8.0)
 	_shot_cam_look = Vector3(e.x + 1.0, ground_height(e.x, e.z) + 1.0, e.z - 1.0)
 	_shot_cam_fov = 58.0
@@ -8634,13 +8635,13 @@ func _loot_box(x: float, z: float) -> void:
 
 # ---------- 可交互搜刮点（步行 E 搜刮） ----------
 ## 在废弃车辆/便利店/民宅旁放一个可搜刮点；物资按 world.json loot 表加权生成
-func _spawn_loot_point(kind: String, x: float, z: float) -> void:
+func _spawn_loot_point(kind: String, x: float, z: float, branch_id := "") -> Node3D:
 	var cfg: Dictionary = _loot_cfg.get(kind, {})
 	if cfg.is_empty() or _in_water(x, z):
-		return
+		return null
 	var entries: Array = cfg.get("entries", [])
 	if entries.is_empty():
-		return
+		return null
 	var rolls: Array = cfg.get("rolls", [2, 2])
 	var mult := float(_pacing().get("loot_mult", 1.0))
 	var n := maxi(1, roundi(randi_range(int(rolls[0]), int(rolls[1])) * mult))
@@ -8665,6 +8666,9 @@ func _spawn_loot_point(kind: String, x: float, z: float) -> void:
 	p.position = Vector3(x, ground_height(x, z), z)
 	add_child(p)
 	p.setup(kind, String(cfg.get("label", kind)), contents)
+	if branch_id != "":
+		p.set_meta("branch_id", branch_id)
+	return p
 
 ## 按权重抽一条 loot 表项
 func _weighted_loot(entries: Array) -> Dictionary:
@@ -8930,10 +8934,9 @@ func _update_junction_choice(delta: float) -> void:
 		_junction_done[cand_id] = true
 		var end_pos: Vector3 = cand.get("end", Vector3.INF)
 		if not is_settlement and end_pos.x < INF:
-			# 网格荒野支路尽头补废车搜刮点：绕路才有物资，代价是被尸群盯上。
+			# 土路场景流式生成时可能已预置终点营地；这里走同一幂等入口，未生成时（如直接抉择）补建。
 			# 聚落岔路的物资/静态尸由 _town/_gas_station 自己生成，不能再往镇中心塞废车。
-			_spawn_loot_point("wreck", end_pos.x, end_pos.z)
-			_branch_camp(end_pos)
+			_ensure_branch_supply(cand_id, end_pos, bool(cand.get("loop", false)))
 		risk_mult = 1.5
 		_risk_t = 60.0
 		print("[JUNCPICK] detour id=%s z=%.1f end=(%.1f,%.1f) settlement=%s risk=%.2f loots=%d" % [
@@ -11439,6 +11442,22 @@ func _branch_camp(e: Vector3) -> void:
 	tw.tween_property(lt, "light_energy", 2.9, 0.55).set_trans(Tween.TRANS_SINE)
 	tw.tween_property(lt, "light_energy", 2.1, 0.75).set_trans(Tween.TRANS_SINE)
 
+## 荒野支路终点补给：灯杆/土路生成与行驶中按 1 绕路共用同一幂等入口，避免两套摆位重复刷箱。
+func _ensure_branch_supply(jid: String, center: Vector3, is_loop: bool) -> Node3D:
+	if jid == "" or _branch_supply_spawned.has(jid):
+		return null
+	if is_inf(center.x) or is_inf(center.z) or _in_water(center.x, center.z):
+		return null
+	var loot := _spawn_loot_point("wreck", center.x, center.z, jid)
+	if loot == null:
+		return null
+	_branch_camp(center)
+	_branch_supply_spawned[jid] = true
+	if _junction_dbg:
+		print("[BRANCHCACHE] id=%s loop=%s pos=(%.1f,%.1f) items=%d" % [
+			jid, str(is_loop), center.x, center.z, loot.items.size()])
+	return loot
+
 ## 到探索支路中心线的平面距离：直出段与回接贝塞尔和 terrain.gd 使用同一组参数
 func loop_road_distance(x: float, z: float) -> float:
 	var point := Vector2(x, z)
@@ -11985,7 +12004,9 @@ func _spawn_branch_trail(j: Dictionary) -> void:
 		beacon_tan = beacon_tan.normalized()
 		var beacon_perp := Vector3(-beacon_tan.z, 0.0, beacon_tan.x)
 		var beacon_yaw := atan2(beacon_tan.x, beacon_tan.z)
-		_spawn_scavenger_beacon(beacon_center + beacon_perp * 4.1, beacon_yaw, is_loop, String(j.get("id", "")))
+		var branch_id := String(j.get("id", ""))
+		_spawn_scavenger_beacon(beacon_center + beacon_perp * 4.1, beacon_yaw, is_loop, branch_id)
+		_ensure_branch_supply(branch_id, beacon_center, is_loop)
 
 	if _junction_dbg:
 		print("[BRANCHTRAIL] id=%s z=%.1f side=%.0f posts=%d len=%.1f path=%.1f loop=%s" % [
