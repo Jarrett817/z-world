@@ -2656,3 +2656,16 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`main.gd` `--check-only --script` EXIT=0（`chk_branch_cache_172819.log`）。窗口化 `--campprobe --junctiondbg --hour=17 --nostory` 生成 `branch_cache_dusk_172837.png`，进程 EXIT=0、stderr 为空，日志依次输出 `[BRANCHBEACON] id=grid:1 loop=false pos=(-40.8,-218.2)`、`[BRANCHCACHE] id=grid:1 loop=false pos=(-43.3,-214.9) items=2`、`[BRANCHTRAIL] ... posts=14 len=76.6 path=75.0` 与 `SHOTSTAT draw_calls=461 fps=125`，无 SCRIPT/PARSE/ERROR；画面中灯杆、暖光搜刮箱、废车陈设、桶箱和营地火堆同处终点。
 
 **剩余**：本轮采用土路场景流式生成时预置补给，而非玩家首次靠近才懒加载；远处支路会多一份营地节点和火光 Tween，后续若移动端压力明显可改成距离触发。loop 支路旧 `_spawn_detour()` 的随机箱/尸群仍可能与新营地并存；按 `1` 幂等复用、下车沿桩 E 搜刮、拿空后灯杆熄灭/小地图变灰和 G 回车仍需完整长流程验收。
+
+## 2027-01-02（五十二）· 搜刮完成联动信标熄灭：小地图同步已探索状态
+
+本轮继续 B 类开放公路网，补上一节列出的“拿空后灯杆熄灭/小地图变灰”。此前支路物资被拿完后搜刮箱直接消失，但终点灯杆仍保持暖光，小地图也继续显示可搜刮琥珀点，玩家无法区分“还没去”和“已经搜空”的支路。
+
+- `scripts/main.gd` 新增 `_branch_supply_depleted` 状态、`_find_branch_loot_point()`、`_mark_branch_supply_depleted()` 与 `_apply_branch_beacon_depleted()`：按 `branch_id` 找到灯杆，把灯箱自发光、点光和反光条压到接近熄灭；灯杆轮廓、旗帜和营地陈设保留，避免终点从世界中凭空消失。灯杆节点随地形回收后重建时也会按已搜空状态恢复。
+- `take_loot()` 拿走最后一件与 `take_loot_all()` 全部拿取时，都在 `queue_free()` 前调用 `_notify_branch_loot_depleted()`；只有带 `branch_id` 的荒野支路搜刮点会联动，普通商店/民宅搜刮点不受影响。
+- `scripts/hud.gd` 的小地图读取灯杆 `depleted` 元数据：已搜空点改为低对比灰色空心环加中心小点，未搜空普通终点仍是琥珀实心圆、loop 终点仍是琥珀空心环。
+- 新增 `--depletecamp` 截帧自检参数：`--campprobe` 生成真实营地后，通过 `take_loot_all()` 走完整全部拿取结算，验证物资消失、资源入账、灯杆熄灭和地图变灰，而不是测试脚本直接隐藏模型。
+
+**验收**：`main.gd`、`hud.gd` 的 `--check-only --script` 最终均 EXIT=0（`chk_beacon_depleted_main_182701.log`、`chk_beacon_depleted_hud_182701.log`、修复测试路径后的 `chk_beacon_depleted_fix_182834.log`）。首次 HUD 检查因 `var depleted :=` 无法从动态 meta 推断类型而解析失败，已改为显式 `bool`。窗口化 `--campprobe --depletecamp --junctiondbg --hour=17 --nostory` 生成 `branch_beacon_depleted_final_182847.png`，进程 EXIT=0、stderr 为空，日志包含 `[BRANCHCACHE] id=grid:1 items=2`、`[BRANCHDEPLETED] id=grid:1`、`SHOTSTAT draw_calls=427 fps=106`，无 SCRIPT/PARSE/ERROR；画面中搜刮发光箱已消失并显示 `+4 食物`，灯杆灯箱变暗，左上小地图放大图 `zoom_branch_beacon_depleted_182847.png` 可见灰色已完成标记。
+
+**剩余**：当前只在单次运行内存中记录搜空状态，尚未写入存档；重进游戏后营地物资和灯杆会按现有流式生成规则重置。单件拿空与一键全拿共用通知函数，但还没自动化模拟 E 读条、面板点击和 G 回车的完整输入长流程；后续可补“步行离车过远回车指引”或把已搜空支路在土路入口预告牌上做灰化/划线。

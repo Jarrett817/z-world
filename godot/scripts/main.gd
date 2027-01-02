@@ -289,6 +289,7 @@ var _risk_t := 0.0                   # 风险倍率剩余时间
 var _junction_done: Dictionary = {}  # 已抉择过的岔口 z（避免同一岔口反复弹提示）
 var _branch_trails_marked: Dictionary = {}  # 已生成步行引导桩的土路岔口 id
 var _branch_supply_spawned: Dictionary = {}  # 已生成终点营地/搜刮点的荒野支路 id
+var _branch_supply_depleted: Dictionary = {}  # 已拿空物资并熄灭信标的荒野支路 id
 var _junction_cur := 0.0             # 当前待抉择岔口的 z（0 = 无）
 var _j_down := false                 # 数字键边沿检测
 var _junction_dbg := false           # --junctiondbg：打印岔口探测结果（无头验收用）
@@ -372,6 +373,7 @@ var _shot_city := false     # --shotcity：截帧机位落到城区/聚落街道
 var _shot_skyline := false # --shotskyline：截帧机位看向远景天际线
 var _veg_probe := false    # --vegprobe：把新增/替换的实景素材并排摆在车前逐个验收
 var _camp_probe := false   # --campprobe：直接生成支路尽头营地并近距离验收
+var _camp_probe_depleted := false  # --depletecamp：营地验收帧直接呈现物资拿空、信标熄灭
 var _shot_loot := ""        # --shotloot[=store|house]：截帧前站到搜刮点前保留 E 提示
 var _shot_loot_bar := 0.0   # --lootbar=0.6：截帧时把搜刮读条固定在 60%（验收提示条，不弹面板）
 var _shot_over := false     # --overweight：截帧时把物资堆到超重（验收负重守卫/掉速）
@@ -613,6 +615,8 @@ func _ready() -> void:
 			_veg_probe = true
 		elif a == "--campprobe":
 			_camp_probe = true
+		elif a == "--depletecamp":
+			_camp_probe_depleted = true
 		elif a == "--perf":
 			_perf = true
 	if _perf:
@@ -1405,7 +1409,9 @@ func _process(delta: float) -> void:
 			if _camp_probe:
 				# --campprobe：生成支路尽头营地并近距离验收陈设与火光
 				_camp_probe = false
-				_camp_probe_setup()
+				var deplete_probe := _camp_probe_depleted
+				_camp_probe_depleted = false
+				_camp_probe_setup(deplete_probe)
 				_shot_at = 1.2
 				_shot_t = 0.0
 				return
@@ -1794,12 +1800,22 @@ func _shot_skyline_pose() -> void:
 	_shot_ft_n = 0
 
 ## --campprobe：在下一个岔口支路尽头生成营地，机位贴近验收陈设/火光/落地
-func _camp_probe_setup() -> void:
+func _camp_probe_setup(depleted := false) -> void:
 	var n := int(floor(-rv.global_position.z / JUNCTION_EVERY)) + 1
+	var jid := "grid:%d" % n
 	var e := _branch_end(n)
 	if not _in_water(e.x, e.z):
 		_update_branch_trails()
-		_ensure_branch_supply("grid:%d" % n, e, false)
+		_ensure_branch_supply(jid, e, false)
+		if depleted:
+			var loot := _find_branch_loot_point(jid)
+			if loot != null:
+				# 走真实“全部拿取”结算，而不是只隐藏箱子，顺带验证灯杆联动。
+				looting = true
+				_loot_target = loot
+				take_loot_all()
+			else:
+				_mark_branch_supply_depleted(jid)
 	_shot_cam_pos = Vector3(e.x + 7.5, ground_height(e.x + 7.5, e.z + 8.0) + 2.3, e.z + 8.0)
 	_shot_cam_look = Vector3(e.x + 1.0, ground_height(e.x, e.z) + 1.0, e.z - 1.0)
 	_shot_cam_fov = 58.0
@@ -8684,6 +8700,16 @@ func _weighted_loot(entries: Array) -> Dictionary:
 			return e
 	return entries[-1]
 
+## 按支路 id 找当前仍存在的搜刮点；供截帧自检和后续状态同步使用。
+func _find_branch_loot_point(jid: String) -> Node:
+	if jid == "":
+		return null
+	for p in get_tree().get_nodes_in_group("loot_point"):
+		if is_instance_valid(p) and p.has_meta("branch_id") \
+				and String(p.get_meta("branch_id", "")) == jid:
+			return p
+	return null
+
 ## 距离最近的搜刮点（步行且未开面板时）
 func _nearest_loot_point(pb: Node3D) -> Node:
 	var radius := float(_survival_cfg.get("search", {}).get("radius", 4.5))
@@ -8832,6 +8858,7 @@ func take_loot(idx: int) -> void:
 	_tutorial_looted = true
 	items.remove_at(idx)
 	if items.is_empty():
+		_notify_branch_loot_depleted(_loot_target)
 		_loot_target.queue_free()
 		close_loot()
 	else:
@@ -8845,9 +8872,18 @@ func take_loot_all() -> void:
 	for it in _loot_target.items:
 		_grant(String(it["kind"]), float(it["amount"]), mult)
 	_tutorial_looted = true
+	_notify_branch_loot_depleted(_loot_target)
 	_loot_target.items.clear()
 	_loot_target.queue_free()
 	close_loot()
+
+## 荒野支路物资拿空后，把对应灯杆标记为熄灭；普通室内搜刮点无 branch_id，不受影响。
+func _notify_branch_loot_depleted(loot: Node) -> void:
+	if loot == null or not is_instance_valid(loot) or not loot.has_meta("branch_id"):
+		return
+	var jid := String(loot.get_meta("branch_id", ""))
+	if jid != "":
+		_mark_branch_supply_depleted(jid)
 
 func close_loot() -> void:
 	if not looting:
@@ -11458,6 +11494,39 @@ func _ensure_branch_supply(jid: String, center: Vector3, is_loop: bool) -> Node3
 			jid, str(is_loop), center.x, center.z, loot.items.size()])
 	return loot
 
+## 物资拿空后按支路 id 熄灭灯杆；状态同时保留，供灯杆节点随地形重建后恢复。
+func _mark_branch_supply_depleted(jid: String) -> void:
+	if jid == "":
+		return
+	_branch_supply_depleted[jid] = true
+	for beacon in get_tree().get_nodes_in_group("branch_beacon"):
+		if not is_instance_valid(beacon):
+			continue
+		if String(beacon.get_meta("branch_id", "")) == jid:
+			_apply_branch_beacon_depleted(beacon, true)
+	if _junction_dbg:
+		print("[BRANCHDEPLETED] id=%s" % jid)
+
+## 熄灭/恢复灯杆的自发光、点光和反光条；只改材质参数，不删除灯杆轮廓。
+func _apply_branch_beacon_depleted(root: Node, depleted: bool) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	root.set_meta("depleted", depleted)
+	var lamp := root.get_node_or_null("Lamp") as MeshInstance3D
+	if lamp != null:
+		var lm := lamp.material_override as StandardMaterial3D
+		if lm != null:
+			lm.albedo_color = Color(0.20, 0.19, 0.17) if depleted else Color(1.0, 0.62, 0.24)
+			lm.emission_energy_multiplier = 0.04 if depleted else 2.4
+	var strip := root.get_node_or_null("ReflectiveStrip") as MeshInstance3D
+	if strip != null:
+		var sm := strip.material_override as StandardMaterial3D
+		if sm != null:
+			sm.emission_energy_multiplier = 0.03 if depleted else 0.85
+	var light := root.get_node_or_null("BeaconLight") as OmniLight3D
+	if light != null:
+		light.light_energy = 0.06 if depleted else 1.55
+
 ## 到探索支路中心线的平面距离：直出段与回接贝塞尔和 terrain.gd 使用同一组参数
 func loop_road_distance(x: float, z: float) -> float:
 	var point := Vector2(x, z)
@@ -11715,6 +11784,7 @@ func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: Strin
 	root.add_to_group("branch_beacon")
 	root.set_meta("branch_id", jid)
 	root.set_meta("loop", is_loop)
+	root.set_meta("depleted", _branch_supply_depleted.has(jid))
 	root.position = Vector3(pos.x, ground_height(pos.x, pos.z), pos.z)
 	root.rotation.y = yaw
 
@@ -11761,6 +11831,7 @@ func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: Strin
 	root.add_child(pole)
 
 	var strip := MeshInstance3D.new()
+	strip.name = "ReflectiveStrip"
 	var sm := BoxMesh.new()
 	sm.size = Vector3(0.055, 0.72, 0.025)
 	strip.mesh = sm
@@ -11804,6 +11875,7 @@ func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: Strin
 	root.add_child(cap_top)
 
 	var lamp := MeshInstance3D.new()
+	lamp.name = "Lamp"
 	var lm := BoxMesh.new()
 	lm.size = Vector3(0.23, 0.29, 0.23)
 	lamp.mesh = lm
@@ -11829,6 +11901,7 @@ func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: Strin
 	root.add_child(flag)
 
 	var light := OmniLight3D.new()
+	light.name = "BeaconLight"
 	light.light_color = Color(1.0, 0.62, 0.32)
 	light.light_energy = 1.55
 	light.omni_range = 8.5
@@ -11841,8 +11914,10 @@ func _spawn_scavenger_beacon(pos: Vector3, yaw: float, is_loop: bool, jid: Strin
 			child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	add_child(root)
+	if bool(root.get_meta("depleted", false)):
+		_apply_branch_beacon_depleted(root, true)
 	if _junction_dbg:
-		print("[BRANCHBEACON] id=%s loop=%s pos=(%.1f,%.1f)" % [jid, str(is_loop), pos.x, pos.z])
+		print("[BRANCHBEACON] id=%s loop=%s pos=(%.1f,%.1f) depleted=%s" % [jid, str(is_loop), pos.x, pos.z, str(bool(root.get_meta("depleted", false)))])
 
 ## 扫描进入视野的土路岔口，给步行探索段补低矮反光桩；只做引导，不做碰撞，避免挡住在支路步行搜刮的玩家。
 func _update_branch_trails() -> void:

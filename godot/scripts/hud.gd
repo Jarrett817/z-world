@@ -3304,9 +3304,13 @@ class Minimap extends Control:
 			var bp := map_v / RNG_M * r
 			if bp.length() > r - 7.0:
 				bp = bp.normalized() * (r - 7.0)
-			var beacon_col := Color(1.0, 0.63, 0.20, 0.98)
+			var depleted: bool = beacon.has_meta("depleted") and bool(beacon.get_meta("depleted"))
+			var beacon_col := Color(0.46, 0.44, 0.40, 0.72) if depleted else Color(1.0, 0.63, 0.20, 0.98)
 			draw_circle(c + bp, 4.1, Color(0.08, 0.06, 0.04, 0.82))
-			if beacon.has_meta("loop") and bool(beacon.get_meta("loop")):
+			if depleted:
+				draw_arc(c + bp, 2.7, 0.0, TAU, 20, beacon_col, 1.5, true)
+				draw_circle(c + bp, 1.0, beacon_col)
+			elif beacon.has_meta("loop") and bool(beacon.get_meta("loop")):
 				draw_arc(c + bp, 2.7, 0.0, TAU, 20, beacon_col, 1.7, true)
 			else:
 				draw_circle(c + bp, 2.5, beacon_col)
