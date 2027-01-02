@@ -2608,3 +2608,15 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\z-world\godot\tools\build_a
 **验收**：`sfx.gd`、`zombie.gd`、`main.gd` 的 `--check-only --script` 均 EXIT=0（`chk_blast_*_132521.log`）。窗口化 `--shotcombat --shotzombiekinds --zombiekind=BLOATER --zombiepose=Detonate --zombiephase=0.82 --zombiedist=8.6 --hour=11 --nostory` EXIT=0，`bloater_blast_sound_132543.png` 中爆尸配件已隐藏、地面保留爆点焦痕；日志为 `ZOMBIEDETONATE kind=BLOATER hidden=4 visible=0 blast_registered=true`、`SHOTSTAT draw_calls=2096 fps=57`，无 SCRIPT/PARSE/ERROR、`Missing SFX` 或 stderr 输出。
 
 **剩余**：当前只验证音色注册、爆炸调用路径和冻结画面，尚未戴耳机耳测低频量、3D 距离衰减、房车内闷音与多爆尸连锁时的 3D 音池抢占；手雷真实投掷爆炸、玩家受伤和房车震动的连续反馈也未录帧。后续可加末段心跳双响、连锁爆炸声部上限或距离越近越强的低频震屏。
+
+## 2027-01-02（四十八）· 驻车岔口步行引导：车内一键下车探索
+
+本轮回到 B 类开放公路网，补齐引导桩之后“玩家不知道何时下车”的断点。行驶中的岔路提示在 `parked` 后会随 `_update_junction_choice()` 提前返回，驻车起身时只剩通用操作 toast；玩家即使停在土路岔口旁，也不容易把“反光桩—下车—搜刮”连成一条路径。
+
+- `scripts/main.gd` 新增 `PARKED_BRANCH_HINT_RANGE=42m` 与 `_update_parked_branch_hint()`：驻车、非战斗、非剧情且设施面板关闭时，扫描车后 20m 到车前 42m 内最近的非十字路口；普通土路提示沿反光桩寻找尽头补给，loop 支路提示沿桩走回接土路，聚落岔口直接提示进入聚落搜刮。触屏设备显示“点「上下车」下车”，桌面显示实际 `combat` 键名；提示切换时打印一次 `[BRANCHHINT]`。
+- 修正车内行走时的 G 键路径：此前驻车起身後按 G 只会 `end_rv_walk()` 回驾驶座，需要再按一次 G 才生成地面玩家；现在驻车状态下从车内行走按 G 会连续完成“结束车内玩家 → `start_combat(0)` 下车”，与提示文案一致。行驶中代驾/车顶等原有分支不变。
+- 设施面板打开、进入战斗、剧情或重新出发时会清空驻车提示，避免和 E 设施面板、搜刮读条或行驶中的 1/2 岔路抉择互相覆盖。
+
+**验收**：`main.gd` `--check-only --script` EXIT=0（`chk_branch_hint_main_142736.log`）。窗口化 `--jump=0.55 --shotrvwalk --crew=2 --hour=11 --nostory` 生成 `parked_branch_hint_142756.png`，EXIT=0、stderr 为空，日志输出 `[BRANCHHINT] id=grid:1 dz=-32.5 settlement=false loop=false` 与 `SHOTSTAT draw_calls=2488 fps=33`，无 SCRIPT/PARSE/ERROR；截图底部可见“土路岔口旁 · 点「上下车」下车，沿反光桩寻找尽头补给”。
+
+**剩余**：本轮只做驻车上下文提示和一键下车输入链路，尚未自动化验证下车后沿桩步行、到达 POI、E 搜刮与 G 回车的完整长流程；loop 支路若未经过行驶抉择，尽头物资仍少于普通 detour，后续可在首次下车时补确定性营地/搜刮点。还可继续加末端高灯杆、小地图支路高亮或步行离车过远时的回车指引。

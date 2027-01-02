@@ -294,6 +294,7 @@ var _junction_dbg := false           # --junctiondbg：打印岔口探测结果�
 var _jdbg_t := 0.0
 var _loot_autohold := false          # --loottest：无人值守自动按住 E，验收读条→面板全链路
 var _junction_pick := 0              # --junctionpick=1|2：无人值守自动做一次岔路抉择（验收补给点/风险倍率）
+var _parked_branch_hint_id := ""     # 驻车步行探索提示当前绑定的岔口，避免每帧重复打印
 var _shift_cd := 0.0
 var _npc_gun_cfg: Dictionary = {}   # guns.json "npc_gunner" 节：射手弹匣/换弹/射界（首次用到时加载）
 var driver_figure: Node3D   # 主角驾驶位模型（坐姿 + 双手 IK 握方向盘）
@@ -1454,7 +1455,10 @@ func _process(delta: float) -> void:
 		if combat_active:
 			end_combat()
 		elif rv_walk_active:
+			# 驻车时车内按 G 的目标是下车：直接结束车内行走并生成地面玩家，避免“先回座、再按一次”。
 			end_rv_walk()
+			if parked:
+				start_combat(0)
 		elif parked:
 			start_combat(0)
 	_g_down = gk
@@ -1542,6 +1546,7 @@ func _process(delta: float) -> void:
 	if e and not _e_down and parked and not game_over:
 		set_facilities_ui(not facilities_visible)
 	_e_down = e
+	_update_parked_branch_hint()
 	if rv_walk_active:
 		# 车内行走：相机由玩家节点接管，显隐在 start/end 里一次性设好
 		return
@@ -8956,6 +8961,49 @@ func _update_junction_choice(delta: float) -> void:
 	else:
 		hud.set_interact_prompt("岔路口 %dm：1 绕进支路找补给（危险↑）  2 直行通过（稳）" % int(ahead))
 
+## 驻车且未开设施面板时，把最近的土路/聚落岔口转成“下车步行探索”提示。
+## 行驶中的 1/2 抉择由 _update_junction_choice 负责；驻车后该函数会提前 return，避免旧提示停在“按 1”。
+func _update_parked_branch_hint() -> void:
+	if hud == null:
+		return
+	if not parked or combat_active or story_active or game_over or facilities_visible:
+		if _parked_branch_hint_id != "":
+			_parked_branch_hint_id = ""
+			hud.set_interact_prompt("")
+		return
+	var rvz := rv.global_position.z
+	var best: Dictionary = {}
+	var best_abs := INF
+	for j in junctions_in(rvz + 20.0, rvz - PARKED_BRANCH_HINT_RANGE):
+		if int(j.get("kind", 1)) == 1:
+			continue
+		var jz := float(j.get("z", 0.0))
+		var dz := jz - rvz  # 负=车头前方，正=车后
+		if dz > 18.0 or dz < -PARKED_BRANCH_HINT_RANGE:
+			continue
+		var ad := absf(dz)
+		if ad < best_abs:
+			best_abs = ad
+			best = j
+	if best.is_empty():
+		if _parked_branch_hint_id != "":
+			_parked_branch_hint_id = ""
+			hud.set_interact_prompt("")
+		return
+	var jid := String(best.get("id", ""))
+	var is_settlement := bool(best.get("settlement", false))
+	var is_loop := bool(best.get("loop", false))
+	var place_name := String(best.get("name", ""))
+	var lead := place_name if place_name != "" else ("聚落" if is_settlement else "土路")
+	var action := "点「上下车」下车" if DisplayServer.is_touchscreen_available() else "按 %s 下车" % key_name("combat")
+	var goal := "进入聚落搜刮" if is_settlement else ("沿反光桩走回接土路" if is_loop else "沿反光桩寻找尽头补给")
+	var text := "%s岔口旁 · %s，%s" % [lead, action, goal]
+	if _parked_branch_hint_id != jid or hud.interact_label.text != text:
+		_parked_branch_hint_id = jid
+		hud.set_interact_prompt(text)
+		print("[BRANCHHINT] id=%s dz=%.1f settlement=%s loop=%s" % [
+			jid, best.get("z", 0.0) - rvz, is_settlement, is_loop])
+
 ## 通用资源入库（搜刮/拾取共用）
 func _grant(kind: String, amount: float, mult := 1.0) -> void:
 	var g := amount * mult
@@ -11332,6 +11380,7 @@ const JUNCTION_EVERY := 170.0   # 岔路间距基准（米）
 const DETOUR_SIGN_LEAD := 180.0 # 支路预告锈牌提前量（米）：牌入 260m 视野时支路条带已在地形窗口内
 const JUNCTION_CHOICE_SCAN := 150.0 # HUD 岔路预告扫描距离：约 5 秒车程，避免到 48m 才首次提示
 const JUNCTION_PICK_RANGE := 55.0   # 数字键抉择有效距离：临近岔口再确认，风险计时不会过早开始
+const PARKED_BRANCH_HINT_RANGE := 42.0 # 驻车后仍提示步行探索的岔口前后距离
 
 ## 岔路哈希：同 index 恒定
 func _jh(n: int) -> float:
